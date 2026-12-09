@@ -1,0 +1,628 @@
+"""Automated source monitor that checks pending blockers and triggers iPhone alerts."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+from typing import Any, Protocol
+from zoneinfo import ZoneInfo
+
+from household.config import get_admin, get_members, get_shared_scope
+from household.db import connect
+from household.engine import (
+    HouseholdEngine,
+    parse_iso,
+    parse_reminder_iso,
+    utc_now,
+)
+from household.gmail_client import GmailAuthError, ReadOnlyGmailClient
+from household.notifications import NotificationService
+
+
+class GmailSearcher(Protocol):
+    def search_messages(
+        self,
+        query: str,
+        *,
+        max_results: int = 10,
+        include_body: bool = False,
+    ) -> list[dict[str, Any]]: ...
+
+
+def _after_epoch_clause(created_at: str | None) -> str:
+    """Build a Gmail `after:<unix_ts>` filter so blockers only match newly arrived mail."""
+    dt: datetime | None = parse_iso(created_at)
+    if dt is None:
+        return ""
+    return f"after:{int(dt.timestamp())}"
+
+
+def _last_gmail_auth_event(engine: HouseholdEngine) -> tuple[str, datetime | None] | None:
+    """Return (action, created_at_dt) for the latest gmail_auth system log entry."""
+    with connect(engine.db_path) as conn:
+        row = conn.execute(
+            "SELECT action, created_at FROM activity_log "
+            "WHERE entity_type = 'system' AND entity_id = 'gmail_auth' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    if not row:
+        return None
+    return str(row["action"]), parse_iso(row["created_at"])
+
+
+def _log_gmail_auth_event(
+    engine: HouseholdEngine,
+    action: str,
+    *,
+    now_iso: str,
+    details: dict[str, Any] | None = None,
+) -> None:
+    with connect(engine.db_path) as conn:
+        conn.execute(
+            "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+            "VALUES ('system', 'gmail_auth', ?, 'gmail-monitor', ?, ?)",
+            (action, json.dumps(details or {}, sort_keys=True), now_iso),
+        )
+
+
+def _maybe_send_gmail_auth_alert(
+    engine: HouseholdEngine,
+    notifier: NotificationService | None,
+    *,
+    error_message: str,
+    alert_scope: str,
+    cooldown_hours: float,
+    now: datetime,
+    dry_run: bool,
+) -> tuple[bool, int]:
+    """Send a deduplicated push alert when Gmail OAuth fails to refresh."""
+    if dry_run or notifier is None:
+        return False, 0
+
+    last = _last_gmail_auth_event(engine)
+    if last is not None:
+        last_action, last_dt = last
+        if (
+            last_action == "auth_alert_sent"
+            and last_dt is not None
+            and (now - last_dt) < timedelta(hours=cooldown_hours)
+        ):
+            return False, 0
+
+    push_res = notifier.send_push(
+        title="Gmail Re-Auth Needed",
+        body="Gmail access expired or failed to refresh. Run `hh gmail auth` on your Mac to restore email monitoring.",
+        scope=alert_scope,
+        url="/",
+    )
+    sent = int(push_res.get("sent", 0))
+    _log_gmail_auth_event(
+        engine,
+        "auth_alert_sent",
+        now_iso=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        details={"error": error_message, "scope": alert_scope, "sent": sent},
+    )
+    return True, sent
+
+
+def check_email_blockers(
+    engine: HouseholdEngine,
+    gmail: GmailSearcher,
+    *,
+    notifier: NotificationService | None = None,
+    dry_run: bool = False,
+    alert_scope: str | None = None,
+    auth_alert_cooldown_hours: float = 24.0,
+    as_of: datetime | None = None,
+) -> dict[str, Any]:
+    """Check all pending `email` dependencies against Gmail (read-only).
+
+    When a matching email arrives:
+    1. Marks the dependency satisfied (with matched email metadata).
+    2. If the task is now unblocked and `notifier` is provided, pushes an alert
+       to the task's scope.
+    3. If Gmail OAuth fails to refresh (`GmailAuthError`), sends a deduplicated push
+       alert (at most once per `auth_alert_cooldown_hours`, resetting on recovery).
+    """
+    resolved_alert_scope = alert_scope or get_admin()
+    now = as_of or utc_now()
+    pending = engine.list_pending_external_dependencies(dep_type="email")
+
+    checked = 0
+    cleared: list[dict[str, Any]] = []
+    unblocked_tasks: list[dict[str, Any]] = []
+    notifications_sent = 0
+    errors: list[str] = []
+    auth_error: str | None = None
+    auth_alert_sent = False
+
+    # Proactively verify Gmail OAuth even if there are 0 pending email blockers
+    verify_fn = getattr(gmail, "verify_auth", None)
+    if callable(verify_fn):
+        try:
+            verify_fn()
+        except GmailAuthError as exc:
+            auth_error = str(exc)
+            errors.append(f"gmail-auth: {exc}")
+            auth_alert_sent, sent = _maybe_send_gmail_auth_alert(
+                engine,
+                notifier,
+                error_message=auth_error,
+                alert_scope=resolved_alert_scope,
+                cooldown_hours=auth_alert_cooldown_hours,
+                now=now,
+                dry_run=dry_run,
+            )
+            notifications_sent += sent
+
+    if auth_error is None:
+        for dep in pending:
+            source_query = (dep.get("source_query") or "").strip()
+            if not source_query:
+                continue
+
+            checked += 1
+            meta = dep.get("metadata") or {}
+            match_existing = bool(meta.get("match_existing", False))
+            query = source_query
+            if not match_existing and "after:" not in query.lower():
+                after_clause = _after_epoch_clause(dep.get("created_at"))
+                if after_clause:
+                    query = f"({source_query}) {after_clause}"
+
+            try:
+                matches = gmail.search_messages(query, max_results=3)
+            except GmailAuthError as exc:
+                auth_error = str(exc)
+                errors.append(f"gmail-auth: {exc}")
+                auth_alert_sent, sent = _maybe_send_gmail_auth_alert(
+                    engine,
+                    notifier,
+                    error_message=auth_error,
+                    alert_scope=resolved_alert_scope,
+                    cooldown_hours=auth_alert_cooldown_hours,
+                    now=now,
+                    dry_run=dry_run,
+                )
+                notifications_sent += sent
+                break
+            except Exception as exc:
+                errors.append(f"dep {dep['id']}: {exc}")
+                continue
+
+            if not matches:
+                continue
+
+            top = matches[0]
+            match_info = {
+                "dependency_id": dep["id"],
+                "task_id": dep["task_id"],
+                "task_title": dep.get("task_title", ""),
+                "gmail_message_id": top["id"],
+                "gmail_subject": top.get("subject", ""),
+                "gmail_from": top.get("from", ""),
+                "gmail_date": top.get("date", ""),
+            }
+
+            if dry_run:
+                cleared.append({**match_info, "dry_run": True})
+                continue
+
+            res = engine.resolve_dependency(
+                dep["id"],
+                status="satisfied",
+                satisfied_by="gmail-monitor",
+                note=f"Matched email '{top.get('subject', '')}' from {top.get('from', '')}",
+                metadata={
+                    "gmail_message_id": top["id"],
+                    "gmail_thread_id": top.get("thread_id", ""),
+                    "gmail_subject": top.get("subject", ""),
+                    "gmail_from": top.get("from", ""),
+                    "gmail_date": top.get("date", ""),
+                },
+            )
+            cleared.append(match_info)
+
+            if res["task_now_actionable"] and res["task"]:
+                task = res["task"]
+                unblocked_tasks.append(task)
+                if notifier is not None:
+                    push_res = notifier.send_push(
+                        title="Task Unblocked",
+                        body=f"{task['title']} — email arrived: {top.get('subject', '(no subject)')}",
+                        scope=task["scope"],
+                        url="/",
+                    )
+                    notifications_sent += push_res.get("sent", 0)
+
+    if auth_error is None and not dry_run:
+        last = _last_gmail_auth_event(engine)
+        if last is not None and last[0] == "auth_alert_sent":
+            _log_gmail_auth_event(
+                engine,
+                "auth_recovered",
+                now_iso=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            )
+
+    return {
+        "pending_email_blockers": len(pending),
+        "checked": checked,
+        "cleared_count": len(cleared),
+        "cleared": cleared,
+        "unblocked_tasks": [
+            {"id": t["id"], "title": t["title"], "scope": t["scope"]}
+            for t in unblocked_tasks
+        ],
+        "notifications_sent": notifications_sent,
+        "auth_error": auth_error,
+        "auth_alert_sent": auth_alert_sent,
+        "errors": errors,
+        "dry_run": dry_run,
+    }
+
+
+def run_default_email_monitor(*, dry_run: bool = False, notify: bool = True) -> dict[str, Any]:
+    """Convenience entrypoint for CLI, MCP, and OpenClaw cron."""
+    engine = HouseholdEngine()
+    gmail = ReadOnlyGmailClient()
+    notifier = NotificationService() if notify else None
+    return check_email_blockers(engine, gmail, notifier=notifier, dry_run=dry_run)
+
+
+def check_task_reminders(
+    engine: HouseholdEngine,
+    *,
+    notifier: NotificationService | None = None,
+    dry_run: bool = False,
+    as_of: datetime | None = None,
+) -> dict[str, Any]:
+    """Check open tasks for due explicit `remind_at` timestamps and 24h `due_at` alerts.
+
+    - Explicit `remind_at`: fires once when `remind_at <= now` and `reminded_at` is unset.
+    - Automatic 24h due-soon alert: fires once when `due_at <= now + 24h`, `due_reminded_at`
+      is unset, and no explicit reminder has already fired for this task.
+    - Routes push notifications automatically by `task["scope"]` (member scope or Shared).
+    """
+    now = as_of or utc_now()
+    now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    tasks = engine.list_tasks(as_of=now)
+
+    fired: list[dict[str, Any]] = []
+    notifications_sent = 0
+    errors: list[str] = []
+
+    for task in tasks:
+        if task["status"] not in ("todo", "in_progress"):
+            continue
+        if not task.get("is_actionable"):
+            continue
+
+        remind_at_raw = task.get("remind_at")
+        reminded_at = task.get("reminded_at")
+        due_at_raw = task.get("due_at")
+        due_reminded_at = task.get("due_reminded_at")
+
+        trigger_kind: str | None = None
+        push_scope = task["scope"]
+        title = "Reminder"
+        body = task["title"]
+
+        task_tz = ZoneInfo(engine.get_timezone(task["scope"]))
+        remind_dt = parse_reminder_iso(remind_at_raw, tz=task_tz) if remind_at_raw else None
+        if remind_dt is not None and not reminded_at and remind_dt <= now:
+            trigger_kind = "remind_at"
+            title = "Reminder"
+            if task.get("project_title"):
+                body = f"{task['title']} ({task['project_title']})"
+        else:
+            due_dt = parse_iso(due_at_raw, tz=task_tz, end_of_day=True) if due_at_raw else None
+            if (
+                due_dt is not None
+                and not due_reminded_at
+                and not reminded_at
+                and due_dt <= now + timedelta(days=1)
+            ):
+                # Morning briefing covers due-today & due-tomorrow; only send separate
+                # 24h due_soon alerts to member(s) who have Morning Briefing turned off.
+                members = get_members()
+                member_lows = {m.lower() for m in members}
+                shared_low = get_shared_scope().lower()
+                if shared_low and task["scope"].lower() == shared_low:
+                    disabled = [
+                        m
+                        for m in members
+                        if not engine.get_digest_settings(m)["enabled"]
+                    ]
+                    if not disabled:
+                        continue
+                    push_scope = get_shared_scope() if len(disabled) == len(members) else disabled[0]
+                elif task["scope"].lower() in member_lows:
+                    if engine.get_digest_settings(task["scope"])["enabled"]:
+                        continue
+                trigger_kind = "due_soon"
+                title = "Due Soon"
+                body = f"{task['title']} — due {due_at_raw}"
+
+        if not trigger_kind:
+            continue
+
+        entry = {
+            "task_id": task["id"],
+            "title": task["title"],
+            "scope": push_scope,
+            "kind": trigger_kind,
+            "dry_run": dry_run,
+        }
+        fired.append(entry)
+
+        if dry_run:
+            continue
+
+        try:
+            if notifier is not None:
+                push_res = notifier.send_push(
+                    title=title,
+                    body=body,
+                    scope=push_scope,
+                    url="/",
+                )
+                notifications_sent += push_res.get("sent", 0)
+            meta_update = (
+                {"reminded_at": now_iso}
+                if trigger_kind == "remind_at"
+                else {"due_reminded_at": now_iso}
+            )
+            engine.update_task(
+                task["id"],
+                metadata=meta_update,
+                actor="reminder-monitor",
+            )
+        except Exception as exc:
+            errors.append(f"task {task['id']}: {exc}")
+
+    return {
+        "checked_tasks": len(tasks),
+        "triggered_count": len(fired),
+        "triggered": fired,
+        "notifications_sent": notifications_sent,
+        "errors": errors,
+        "dry_run": dry_run,
+    }
+
+
+def run_default_reminder_monitor(*, dry_run: bool = False, notify: bool = True) -> dict[str, Any]:
+    """Convenience entrypoint for CLI, MCP, and 5-minute OpenClaw cron."""
+    engine = HouseholdEngine()
+    notifier = NotificationService() if notify else None
+    return check_task_reminders(engine, notifier=notifier, dry_run=dry_run)
+
+
+def _short_title(text: str, max_len: int = 40) -> str:
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= max_len:
+        return clean
+    return clean[: max_len - 1].rstrip() + "…"
+
+
+def build_morning_briefing(
+    engine: HouseholdEngine,
+    scope: str,
+    *,
+    as_of: datetime | None = None,
+    max_items: int = 5,
+) -> dict[str, Any]:
+    """Build a compact, iOS-friendly morning briefing for one household member.
+
+    Order (deduplicated — each actionable task appears at most once):
+      1. Overdue & Due Today
+      2. Newly Visible Today (defer_until == today or date blocker unlocked today)
+      3. High Priority
+      4. Due Tomorrow (24h heads-up)
+
+    Explicit `remind_at` tasks scheduled for another time are intentionally omitted
+    here unless they also qualify under one of the buckets above.
+    """
+    now = as_of or utc_now()
+    tz = ZoneInfo(engine.get_timezone(scope))
+    local_now = now.astimezone(tz)
+    local_today = local_now.date()
+    local_tomorrow = local_today + timedelta(days=1)
+
+    actions = engine.next_actions(scope=scope, include_shared=True, as_of=now)
+
+    due_today: list[dict[str, Any]] = []
+    new_today: list[dict[str, Any]] = []
+    high_priority: list[dict[str, Any]] = []
+    due_tomorrow: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _local_date(iso_str: str | None) -> Any:
+        if not iso_str:
+            return None
+        dt = parse_iso(iso_str, tz=tz)
+        return dt.astimezone(tz).date() if dt is not None else None
+
+    for task in actions:
+        tid = task["id"]
+        due_d = _local_date(task.get("due_at"))
+        defer_d = _local_date(task.get("defer_until"))
+        unlocked_today = defer_d == local_today
+        if not unlocked_today:
+            for dep in task.get("dependencies") or []:
+                if dep.get("dep_type") == "date" and dep.get("unlock_at"):
+                    if _local_date(dep.get("unlock_at")) == local_today:
+                        unlocked_today = True
+                        break
+
+        if due_d is not None and due_d <= local_today:
+            seen.add(tid)
+            due_today.append(
+                {
+                    "id": tid,
+                    "title": task["title"],
+                    "overdue": due_d < local_today,
+                    "due_at": task.get("due_at"),
+                }
+            )
+        elif unlocked_today:
+            seen.add(tid)
+            new_today.append({"id": tid, "title": task["title"]})
+        elif task.get("effective_priority") == "high":
+            seen.add(tid)
+            high_priority.append({"id": tid, "title": task["title"]})
+        elif due_d == local_tomorrow:
+            seen.add(tid)
+            due_tomorrow.append(
+                {"id": tid, "title": task["title"], "due_at": task.get("due_at")}
+            )
+
+    total = len(due_today) + len(new_today) + len(high_priority) + len(due_tomorrow)
+    if total == 0:
+        return {
+            "scope": scope,
+            "local_date": local_today.isoformat(),
+            "total": 0,
+            "title": "",
+            "body": "",
+            "sections": {
+                "due_today": [],
+                "new_today": [],
+                "high_priority": [],
+                "due_tomorrow": [],
+            },
+        }
+
+    # Format compact 1-line sections within iOS push length budget
+    sections_spec = [
+        ("Due", due_today),
+        ("New", new_today),
+        ("High", high_priority),
+        ("Tomorrow", due_tomorrow),
+    ]
+    lines: list[str] = []
+    remaining_slots = max_items
+    omitted = 0
+
+    for label, bucket in sections_spec:
+        if not bucket:
+            continue
+        if remaining_slots <= 0:
+            omitted += len(bucket)
+            continue
+        take = bucket[:remaining_slots]
+        omitted += max(0, len(bucket) - len(take))
+        remaining_slots -= len(take)
+        formatted = [
+            f"{_short_title(item['title'])} (overdue)" if item.get("overdue") else _short_title(item["title"])
+            for item in take
+        ]
+        lines.append(f"{label}: {', '.join(formatted)}")
+
+    if omitted > 0 and lines:
+        lines[-1] = f"{lines[-1]} (+{omitted} more)"
+
+    title = f"Morning Briefing — {total} item{'s' if total != 1 else ''}"
+    body = "\n".join(lines)
+    return {
+        "scope": scope,
+        "local_date": local_today.isoformat(),
+        "total": total,
+        "title": title,
+        "body": body,
+        "sections": {
+            "due_today": due_today,
+            "new_today": new_today,
+            "high_priority": high_priority,
+            "due_tomorrow": due_tomorrow,
+        },
+    }
+
+
+def check_morning_briefings(
+    engine: HouseholdEngine,
+    *,
+    notifier: NotificationService | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+    scopes: list[str] | None = None,
+    as_of: datetime | None = None,
+    window_minutes: int = 120,
+) -> dict[str, Any]:
+    """Evaluate and send per-member morning briefings when due in each member's timezone."""
+    now = as_of or utc_now()
+    target_scopes = scopes or list(get_members())
+    results: list[dict[str, Any]] = []
+    sent_count = 0
+    notifications_sent = 0
+    errors: list[str] = []
+
+    for scope in target_scopes:
+        cfg = engine.get_digest_settings(scope)
+        tz = ZoneInfo(cfg["timezone"])
+        local_now = now.astimezone(tz)
+        local_today_str = local_now.date().isoformat()
+
+        if not force:
+            if not cfg["enabled"]:
+                results.append({"scope": scope, "sent": False, "reason": "disabled"})
+                continue
+            if cfg["last_sent_date"] == local_today_str:
+                results.append({"scope": scope, "sent": False, "reason": "already_sent_today"})
+                continue
+            hh, mm = (int(x) for x in cfg["time"].split(":"))
+            target_dt = local_now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            delta_min = (local_now - target_dt).total_seconds() / 60.0
+            if delta_min < 0 or delta_min > window_minutes:
+                results.append(
+                    {
+                        "scope": scope,
+                        "sent": False,
+                        "reason": "outside_window",
+                        "local_time": local_now.strftime("%H:%M"),
+                        "target_time": cfg["time"],
+                    }
+                )
+                continue
+
+        briefing = build_morning_briefing(engine, scope, as_of=now)
+        if briefing["total"] == 0:
+            results.append({"scope": scope, "sent": False, "reason": "nothing_to_report"})
+            continue
+
+        entry: dict[str, Any] = {
+            "scope": scope,
+            "sent": not dry_run,
+            "dry_run": dry_run,
+            "total": briefing["total"],
+            "title": briefing["title"],
+            "body": briefing["body"],
+            "local_date": local_today_str,
+        }
+
+        if dry_run:
+            results.append(entry)
+            continue
+
+        try:
+            if notifier is not None:
+                push_res = notifier.send_push(
+                    title=briefing["title"],
+                    body=briefing["body"],
+                    scope=scope,
+                    url="/",
+                )
+                notifications_sent += push_res.get("sent", 0)
+            engine.mark_digest_sent(scope, local_today_str)
+            sent_count += 1
+            results.append(entry)
+        except Exception as exc:
+            errors.append(f"digest {scope}: {exc}")
+            results.append({**entry, "sent": False, "error": str(exc)})
+
+    return {
+        "sent_count": sent_count,
+        "notifications_sent": notifications_sent,
+        "results": results,
+        "errors": errors,
+        "dry_run": dry_run,
+    }

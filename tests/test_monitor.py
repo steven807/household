@@ -1,0 +1,409 @@
+"""Unit tests for strictly read-only Gmail query policy and automated blocker monitor."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+from google.auth.exceptions import RefreshError
+
+from household.engine import HouseholdEngine
+from household.gmail_client import (
+    GmailAuthError,
+    GmailPolicy,
+    READONLY_SCOPES,
+    ReadOnlyGmailClient,
+    build_effective_query,
+)
+from household.monitor import (
+    build_morning_briefing,
+    check_email_blockers,
+    check_morning_briefings,
+    check_task_reminders,
+)
+
+
+class _FakeGmail:
+    def __init__(self, responses: dict[str, list[dict[str, Any]]]) -> None:
+        self.responses = responses
+        self.seen_queries: list[str] = []
+
+    def search_messages(
+        self,
+        query: str,
+        *,
+        max_results: int = 10,
+        include_body: bool = False,
+    ) -> list[dict[str, Any]]:
+        self.seen_queries.append(query)
+        for key, msgs in self.responses.items():
+            if key in query:
+                return msgs[:max_results]
+        return []
+
+
+class _FakeNotifier:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    def send_push(
+        self,
+        title: str,
+        body: str,
+        *,
+        scope: str = "Shared",
+        url: str = "/",
+    ) -> dict[str, Any]:
+        self.sent.append({"title": title, "body": body, "scope": scope, "url": url})
+        return {"sent": 1, "matched_devices": 1, "removed_expired": 0, "errors": []}
+
+
+def test_readonly_scope_and_query_policy() -> None:
+    assert READONLY_SCOPES == ["https://www.googleapis.com/auth/gmail.readonly"]
+
+    policy = GmailPolicy(base_query="in:inbox", exclude_queries=["category:promotions"])
+    assert (
+        build_effective_query("from:attorney@firm.com", policy)
+        == "in:inbox (from:attorney@firm.com) -(category:promotions)"
+    )
+    # Explicit label: query skips duplicating in:inbox
+    assert (
+        build_effective_query("label:legal-trust", policy)
+        == "(label:legal-trust) -(category:promotions)"
+    )
+
+
+def test_email_blocker_monitor_clears_and_notifies(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "monitor_test.db")
+    task = engine.create_task("Review updated trust draft", scope="Shared")
+    dep = engine.add_dependency(
+        task["id"],
+        "email",
+        description="Waiting for attorney draft email",
+        source_query="from:attorney@firm.com trust",
+    )
+    assert not engine.get_task(task["id"])["is_actionable"]
+
+    fake_gmail = _FakeGmail(
+        {
+            "from:attorney@firm.com": [
+                {
+                    "id": "msg-abc-123",
+                    "thread_id": "thr-1",
+                    "from": "Attorney <attorney@firm.com>",
+                    "subject": "Updated Trust Draft Attached",
+                    "date": "Sat, 5 Dec 2026 11:00:00 -0800",
+                    "snippet": "Please review...",
+                }
+            ]
+        }
+    )
+    fake_notifier = _FakeNotifier()
+
+    # Dry run should detect the match without modifying DB or sending alerts
+    dry = check_email_blockers(engine, fake_gmail, notifier=fake_notifier, dry_run=True)  # type: ignore[arg-type]
+    assert dry["cleared_count"] == 1
+    assert dry["dry_run"] is True
+    assert fake_notifier.sent == []
+    assert not engine.get_task(task["id"])["is_actionable"]
+
+    # Live run should clear blocker, unblock task, and push notification
+    live = check_email_blockers(engine, fake_gmail, notifier=fake_notifier, dry_run=False)  # type: ignore[arg-type]
+    assert live["cleared_count"] == 1
+    assert live["notifications_sent"] == 1
+    assert [t["id"] for t in live["unblocked_tasks"]] == [task["id"]]
+    assert engine.get_task(task["id"])["is_actionable"] is True
+    assert fake_notifier.sent[0]["scope"] == "Shared"
+    assert "Updated Trust Draft Attached" in fake_notifier.sent[0]["body"]
+
+    # Second run finds no remaining pending email blockers
+    again = check_email_blockers(engine, fake_gmail, notifier=fake_notifier, dry_run=False)  # type: ignore[arg-type]
+    assert again["pending_email_blockers"] == 0
+    assert again["cleared_count"] == 0
+    assert dep["id"] == live["cleared"][0]["dependency_id"]
+
+
+def test_task_reminders_explicit_and_due_soon(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "reminders_test.db")
+    notifier = _FakeNotifier()
+
+    t_rem = engine.create_task(
+        "Call dentist",
+        scope="Bob",
+        remind_at="2026-12-06T17:00:00Z",
+    )
+    t_due = engine.create_task(
+        "Submit FSA receipt",
+        scope="Alice",
+        due_at="2026-12-07T12:00:00Z",
+    )
+
+    # Before either is due -> nothing fires
+    t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    r0 = check_task_reminders(engine, notifier=notifier, as_of=t0)  # type: ignore[arg-type]
+    assert r0["triggered_count"] == 0
+    assert notifier.sent == []
+
+    # At 17:05Z -> t_rem fires (Bob) AND t_due enters 24h window (Alice)
+    t1 = datetime(2026, 12, 6, 17, 5, tzinfo=timezone.utc)
+    r1 = check_task_reminders(engine, notifier=notifier, as_of=t1)  # type: ignore[arg-type]
+    assert r1["triggered_count"] == 2
+    assert r1["notifications_sent"] == 2
+    by_id = {x["task_id"]: x for x in r1["triggered"]}
+    assert by_id[t_rem["id"]]["kind"] == "remind_at"
+    assert by_id[t_due["id"]]["kind"] == "due_soon"
+    assert {m["scope"] for m in notifier.sent} == {"Bob", "Alice"}
+
+    # Second run at 17:10Z -> neither fires again
+    r2 = check_task_reminders(engine, notifier=notifier, as_of=datetime(2026, 12, 6, 17, 10, tzinfo=timezone.utc))  # type: ignore[arg-type]
+    assert r2["triggered_count"] == 0
+
+    # Snooze/reschedule t_rem -> resets reminded_at and fires at new time
+    engine.update_task(t_rem["id"], remind_at="2026-12-06T19:00:00Z")
+    r3 = check_task_reminders(engine, notifier=notifier, as_of=datetime(2026, 12, 6, 19, 1, tzinfo=timezone.utc))  # type: ignore[arg-type]
+    assert r3["triggered_count"] == 1
+    assert r3["triggered"][0]["task_id"] == t_rem["id"]
+
+    # Blocked task must NOT fire reminders (neither remind_at nor due_soon)
+    t_blocked = engine.create_task(
+        "Blocked task with reminder",
+        scope="Alice",
+        due_at="2026-12-06T20:00:00Z",
+        remind_at="2026-12-06T18:00:00Z",
+    )
+    engine.add_dependency(t_blocked["id"], "task", target_task_id=t_rem["id"])
+    r4 = check_task_reminders(engine, notifier=notifier, as_of=datetime(2026, 12, 6, 19, 30, tzinfo=timezone.utc))  # type: ignore[arg-type]
+    assert r4["triggered_count"] == 0
+
+
+class _AuthFailingGmail:
+    def __init__(self, *, fail: bool = True) -> None:
+        self.fail = fail
+
+    def verify_auth(self) -> None:
+        if self.fail:
+            raise GmailAuthError("Gmail OAuth token refresh failed (invalid_grant). Re-run `hh gmail auth`.")
+
+    def search_messages(
+        self,
+        query: str,
+        *,
+        max_results: int = 10,
+        include_body: bool = False,
+    ) -> list[dict[str, Any]]:
+        self.verify_auth()
+        return []
+
+
+def test_gmail_auth_error_triggers_deduplicated_push_alert(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "auth_alert.db")
+    task = engine.create_task("Wait for receipt", scope="Alice")
+    engine.add_dependency(task["id"], "email", source_query="from:billing@example.com")
+
+    gmail = _AuthFailingGmail(fail=True)
+    notifier = _FakeNotifier()
+    t0 = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+
+    # First failure -> sends push alert
+    r1 = check_email_blockers(engine, gmail, notifier=notifier, as_of=t0)  # type: ignore[arg-type]
+    assert r1["auth_error"] is not None
+    assert r1["auth_alert_sent"] is True
+    assert r1["notifications_sent"] == 1
+    assert len(notifier.sent) == 1
+    assert notifier.sent[0]["title"] == "Gmail Re-Auth Needed"
+    assert notifier.sent[0]["scope"] == "Alice"
+
+    # 15 minutes later -> deduplicated (no spam)
+    r2 = check_email_blockers(
+        engine, gmail, notifier=notifier, as_of=t0 + timedelta(minutes=15)  # type: ignore[arg-type]
+    )
+    assert r2["auth_error"] is not None
+    assert r2["auth_alert_sent"] is False
+    assert r2["notifications_sent"] == 0
+    assert len(notifier.sent) == 1
+
+    # 25 hours later -> cooldown elapsed, sends reminder alert again
+    r3 = check_email_blockers(
+        engine, gmail, notifier=notifier, as_of=t0 + timedelta(hours=25)  # type: ignore[arg-type]
+    )
+    assert r3["auth_alert_sent"] is True
+    assert len(notifier.sent) == 2
+
+    # Auth recovers -> clears alert state so a future failure alerts immediately
+    gmail.fail = False
+    r4 = check_email_blockers(
+        engine, gmail, notifier=notifier, as_of=t0 + timedelta(hours=26)  # type: ignore[arg-type]
+    )
+    assert r4["auth_error"] is None
+    assert r4["auth_alert_sent"] is False
+
+    gmail.fail = True
+    r5 = check_email_blockers(
+        engine, gmail, notifier=notifier, as_of=t0 + timedelta(hours=26, minutes=15)  # type: ignore[arg-type]
+    )
+    assert r5["auth_alert_sent"] is True
+    assert len(notifier.sent) == 3
+
+
+def test_gmail_auth_checked_even_without_pending_blockers(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "no_blockers_auth.db")
+    gmail = _AuthFailingGmail(fail=True)
+    notifier = _FakeNotifier()
+    t0 = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+
+    res = check_email_blockers(engine, gmail, notifier=notifier, as_of=t0)  # type: ignore[arg-type]
+    assert res["pending_email_blockers"] == 0
+    assert res["auth_error"] is not None
+    assert res["auth_alert_sent"] is True
+    assert len(notifier.sent) == 1
+
+
+def test_gmail_client_wraps_refresh_error_as_gmail_auth_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token_path = tmp_path / "gmail_token.json"
+    token_path.write_text("{}", encoding="utf-8")
+
+    class _ExpiredCreds:
+        expired = True
+        refresh_token = "1//stale-refresh-token"
+        valid = False
+
+        def refresh(self, request: Any) -> None:
+            raise RefreshError("invalid_grant: Token has been expired or revoked.")
+
+    monkeypatch.setattr(
+        "household.gmail_client.Credentials.from_authorized_user_file",
+        lambda path, scopes: _ExpiredCreds(),
+    )
+
+    client = ReadOnlyGmailClient(token_path=token_path)
+    with pytest.raises(GmailAuthError, match="invalid_grant"):
+        client.verify_auth()
+
+
+def test_floating_wall_clock_reminder_respects_member_timezone(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "tz_reminders.db")
+    engine.set_timezone("America/Los_Angeles", scope="Alice", set_default_if_unset=True)
+    notifier = _FakeNotifier()
+
+    t = engine.create_task("Take meds", scope="Alice", remind_at="2026-12-20T08:00")
+    assert t["remind_at"] == "2026-12-20T08:00"
+
+    # 08:05Z is 12:05 AM PST -> must NOT fire yet
+    r_early = check_task_reminders(
+        engine, notifier=notifier, as_of=datetime(2026, 12, 20, 8, 5, tzinfo=timezone.utc)  # type: ignore[arg-type]
+    )
+    assert r_early["triggered_count"] == 0
+
+    # 16:05Z is 8:05 AM PST -> fires!
+    r_due = check_task_reminders(
+        engine, notifier=notifier, as_of=datetime(2026, 12, 20, 16, 5, tzinfo=timezone.utc)  # type: ignore[arg-type]
+    )
+    assert r_due["triggered_count"] == 1
+    assert r_due["triggered"][0]["task_id"] == t["id"]
+
+
+def test_morning_briefing_ordering_dedup_timezone_and_quiet_day(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "digest_test.db")
+    engine.set_timezone("America/Los_Angeles", scope="Alice", set_default_if_unset=True)
+    engine.set_timezone("America/Los_Angeles", scope="Bob")
+    engine.set_digest_settings("Alice", enabled=True, time="08:00")
+    engine.set_digest_settings("Bob", enabled=True, time="08:00")
+    notifier = _FakeNotifier()
+
+    # 1. Overdue & high-priority -> should only appear in Due (deduplicated)
+    engine.create_task("Pay water bill", scope="Alice", priority="high", due_at="2026-12-07")
+    # 2. Newly visible today via defer_until
+    engine.create_task("Call plumber", scope="Alice", priority="medium", defer_until="2026-12-08")
+    # 3. High priority with no due date
+    engine.create_task("Backup photos", scope="Shared", priority="high")
+    # 4. Due tomorrow (24h heads-up)
+    engine.create_task("Return library books", scope="Alice", priority="medium", due_at="2026-12-09")
+    # 5. Medium task with explicit remind_at later today -> must NOT be pulled into morning briefing
+    engine.create_task("Afternoon walk", scope="Alice", priority="medium", remind_at="2026-12-08T15:00")
+
+    # 2026-12-08 07:30 PST = 15:30Z -> outside window (too early)
+    early = check_morning_briefings(
+        engine,
+        notifier=notifier,  # type: ignore[arg-type]
+        as_of=datetime(2026, 12, 8, 15, 30, tzinfo=timezone.utc),
+    )
+    assert early["sent_count"] == 0
+
+    # 2026-12-08 08:05 PST = 16:05Z -> fires for Alice and Bob (Bob sees Shared high-prio)
+    on_time = check_morning_briefings(
+        engine,
+        notifier=notifier,  # type: ignore[arg-type]
+        as_of=datetime(2026, 12, 8, 16, 5, tzinfo=timezone.utc),
+    )
+    assert on_time["sent_count"] == 2
+    assert on_time["notifications_sent"] == 2
+
+    alice_push = next(m for m in notifier.sent if m["scope"] == "Alice")
+    assert alice_push["title"] == "Morning Briefing — 4 items"
+    lines = alice_push["body"].splitlines()
+    assert lines[0] == "Due: Pay water bill (overdue)"
+    assert lines[1] == "New: Call plumber"
+    assert lines[2] == "High: Backup photos"
+    assert lines[3] == "Tomorrow: Return library books"
+    assert "Afternoon walk" not in alice_push["body"]
+
+    # Second run at 08:15 PST -> already sent today, must not duplicate
+    again = check_morning_briefings(
+        engine,
+        notifier=notifier,  # type: ignore[arg-type]
+        as_of=datetime(2026, 12, 8, 16, 15, tzinfo=timezone.utc),
+    )
+    assert again["sent_count"] == 0
+
+    # Quiet day for a fresh member with 0 matching items -> skipped
+    quiet_engine = HouseholdEngine(db_path=tmp_path / "quiet.db")
+    quiet_engine.set_timezone("America/Los_Angeles", scope="Alice", set_default_if_unset=True)
+    quiet_engine.set_digest_settings("Alice", enabled=True, time="08:00")
+    quiet_engine.create_task("Low prio someday", scope="Alice", priority="low")
+    b = build_morning_briefing(
+        quiet_engine, "Alice", as_of=datetime(2026, 12, 8, 16, 5, tzinfo=timezone.utc)
+    )
+    assert b["total"] == 0
+    q_res = check_morning_briefings(
+        quiet_engine,
+        notifier=notifier,  # type: ignore[arg-type]
+        scopes=["Alice"],
+        as_of=datetime(2026, 12, 8, 16, 5, tzinfo=timezone.utc),
+    )
+    assert q_res["sent_count"] == 0
+    assert q_res["results"][0]["reason"] == "nothing_to_report"
+
+
+def test_due_soon_suppressed_when_morning_briefing_enabled(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "due_soon_coord.db")
+    # Alice turns ON Morning Briefing; Bob keeps it OFF
+    engine.set_digest_settings("Alice", enabled=True, time="08:00")
+    engine.set_digest_settings("Bob", enabled=False, time="08:00")
+    notifier = _FakeNotifier()
+
+    t_alice_due = engine.create_task("Alice due", scope="Alice", due_at="2026-12-07T12:00:00Z")
+    t_alice_rem = engine.create_task("Alice explicit", scope="Alice", remind_at="2026-12-06T17:00:00Z")
+    t_shared_due = engine.create_task("Shared due", scope="Shared", due_at="2026-12-07T12:00:00Z")
+
+    res = check_task_reminders(
+        engine,
+        notifier=notifier,  # type: ignore[arg-type]
+        as_of=datetime(2026, 12, 6, 17, 5, tzinfo=timezone.utc),
+    )
+    by_id = {x["task_id"]: x for x in res["triggered"]}
+    # Alice's due_soon is suppressed (covered by Morning Briefing)
+    assert t_alice_due["id"] not in by_id
+    # Alice's explicit remind_at STILL fires
+    assert by_id[t_alice_rem["id"]]["kind"] == "remind_at"
+    assert by_id[t_alice_rem["id"]]["scope"] == "Alice"
+    # Shared due_soon routes ONLY to Bob (since Alice has Morning Briefing ON)
+    assert by_id[t_shared_due["id"]]["kind"] == "due_soon"
+    assert by_id[t_shared_due["id"]]["scope"] == "Bob"
+
+
+
+

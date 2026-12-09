@@ -1,0 +1,4 @@
+{
+  "members": ["Alice", "Bob"],
+  "admin": "Alice"
+}

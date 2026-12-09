@@ -1,0 +1,597 @@
+"""Tests for the FastAPI Next Actions dashboard, PWA assets, and Web Push endpoints."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from household.web import create_app
+
+
+def _make_client(tmp_path: Path) -> TestClient:
+    async def fake_runner(message: str, sender: str) -> str:
+        return f"Handled for {sender}: {message}"
+
+    app = create_app(
+        db_path=tmp_path / "web_test.db",
+        vapid_keys_path=tmp_path / "vapid_keys.json",
+        openclaw_runner=fake_runner,
+    )
+    return TestClient(app)
+
+
+def test_pwa_static_assets(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    assert client.get("/").status_code == 200
+    assert "Household" in client.get("/").text
+    assert client.get("/manifest.webmanifest").status_code == 200
+    assert client.get("/sw.js").status_code == 200
+    assert client.get("/icon.svg").status_code == 200
+    assert client.get("/api/health").json() == {"status": "ok"}
+    v1 = client.get("/api/version").json()["version"]
+    client.post("/api/tasks", json={"title": "Trigger version bump", "actor": "Alice"})
+    v2 = client.get("/api/version").json()["version"]
+    assert v1 != v2
+
+
+def test_tasks_projects_blockers_flow(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    # Create a Shared project
+    p = client.post(
+        "/api/projects",
+        json={"title": "Insurance Claim", "scope": "Shared", "actor": "Alice"},
+    ).json()
+    assert p["id"] == "p-1"
+
+    # Create tasks: one for Alice, one for Bob blocked by Alice's task
+    t1 = client.post(
+        "/api/tasks",
+        json={"title": "Upload roof photos", "project_id": p["id"], "actor": "Alice"},
+    ).json()
+    assert t1["scope"] == "Alice"
+
+    t2 = client.post(
+        "/api/tasks",
+        json={"title": "Review settlement offer", "project_id": p["id"], "actor": "Bob"},
+    ).json()
+    assert t2["scope"] == "Bob"
+
+    dep_res = client.post(
+        f"/api/tasks/{t2['id']}/dependencies",
+        json={"dep_type": "task", "target_task_id": t1["id"], "actor": "Alice"},
+    )
+    assert dep_res.status_code == 201
+
+    # Next actions should only include t1
+    next_items = client.get("/api/next-actions").json()
+    assert [t["id"] for t in next_items] == [t1["id"]]
+
+    # Blocked tasks should include t2
+    blocked = client.get("/api/tasks?only_blocked=true").json()
+    assert [t["id"] for t in blocked] == [t2["id"]]
+
+    # Complete t1 -> t2 becomes newly unblocked
+    done_res = client.post(f"/api/tasks/{t1['id']}/complete", json={"actor": "Alice"}).json()
+    assert [t["id"] for t in done_res["newly_unblocked"]] == [t2["id"]]
+
+    # Move project scope
+    move_res = client.post(
+        f"/api/projects/{p['id']}/move",
+        json={"new_scope": "Alice", "cascade_tasks": "none", "actor": "Alice"},
+    ).json()
+    assert move_res["to_scope"] == "Alice"
+
+    # Update project status & notes -> on_hold hides its tasks from next-actions
+    upd_res = client.patch(
+        f"/api/projects/{p['id']}",
+        json={"status": "on_hold", "metadata": {"notes": "Policy #12345"}, "actor": "Alice"},
+    )
+    assert upd_res.status_code == 200
+    assert upd_res.json()["status"] == "on_hold"
+    assert upd_res.json()["metadata"]["notes"] == "Policy #12345"
+    assert client.get("/api/next-actions").json() == []
+
+    # Update task notes & priority
+    t_upd = client.patch(
+        f"/api/tasks/{t2['id']}",
+        json={"priority": "high", "metadata": {"notes": "Call adjuster at 555-0199"}, "actor": "Bob"},
+    )
+    assert t_upd.status_code == 200
+    assert t_upd.json()["effective_priority"] == "high"
+    assert t_upd.json()["metadata"]["notes"] == "Call adjuster at 555-0199"
+
+    # Repeating task via API: create -> complete rolls same task ID forward -> reopen rolls back
+    t_rep = client.post(
+        "/api/tasks",
+        json={
+            "title": "Water plants",
+            "actor": "Bob",
+            "recurrence": {"frequency": "weekly", "interval": 1, "mode": "after_completion", "lead_days": 0},
+        },
+    ).json()
+    assert t_rep["recurrence"]["frequency"] == "weekly"
+    rep_done = client.post(f"/api/tasks/{t_rep['id']}/complete", json={"actor": "Bob"}).json()
+    assert rep_done["rolled_in_place"] is True
+    assert rep_done["next_occurrence"]["id"] == t_rep["id"]
+    assert rep_done["task"]["status"] == "todo"
+    assert rep_done["task"]["last_completed_at"] is not None
+
+    # Smart reopen via API rolls back the in-place repeat completion
+    reopen = client.post(f"/api/tasks/{t_rep['id']}/reopen", json={"actor": "Bob"})
+    assert reopen.status_code == 200
+    assert reopen.json()["rolled_back"] is True
+    assert reopen.json()["task"]["status"] == "todo"
+    assert reopen.json()["task"]["due_at"] is None
+
+    # Re-complete then stop repeating via clear_recurrence
+    rep_done2 = client.post(f"/api/tasks/{t_rep['id']}/complete", json={"actor": "Bob"}).json()
+    assert rep_done2["next_occurrence"]["id"] == t_rep["id"]
+    stopped = client.patch(f"/api/tasks/{t_rep['id']}", json={"clear_recurrence": True, "actor": "Bob"}).json()
+    assert stopped["recurrence"] is None
+
+    # Delete task & project via API
+    del_t = client.delete(f"/api/tasks/{t_rep['id']}?actor=Bob")
+    assert del_t.status_code == 200 and del_t.json()["deleted"] is True
+    del_p = client.delete(f"/api/projects/{p['id']}?delete_tasks=true&actor=Alice")
+    assert del_p.status_code == 200 and del_p.json()["deleted"] is True
+
+
+def test_agent_and_push_endpoints(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    agent_res = client.post(
+        "/api/agent",
+        json={"message": "What is next?", "sender": "Bob"},
+    )
+    assert agent_res.status_code == 200
+    assert agent_res.json() == {"sender": "Bob", "reply": "Handled for Bob: What is next?"}
+
+    vapid = client.get("/api/push/vapid-public-key")
+    assert vapid.status_code == 200
+    assert len(vapid.json()["publicKey"]) > 40
+
+    sub = client.post(
+        "/api/push/subscribe",
+        json={
+            "scope": "Bob",
+            "subscription": {
+                "endpoint": "https://web.push.apple.com/test-endpoint",
+                "keys": {"p256dh": "test-p256dh", "auth": "test-auth"},
+            },
+        },
+    )
+    assert sub.status_code == 200
+    assert sub.json()["scope"] == "Bob"
+
+
+def test_checklist_ops_endpoint_merges_concurrent_edits(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    task = client.post(
+        "/api/tasks",
+        json={
+            "title": "Trader Joe's",
+            "scope": "Shared",
+            "metadata": {"checklist": [{"text": "Bananas", "done": False}, {"text": "Oat milk", "done": False}]},
+            "actor": "Alice",
+        },
+    ).json()
+    items = task["metadata"]["checklist"]
+    bananas_id = items[0]["id"]
+    oat_id = items[1]["id"]
+
+    # Device 1 (Alice) checks Bananas and adds Pasta
+    r1 = client.post(
+        f"/api/tasks/{task['id']}/checklist",
+        json={
+            "ops": [
+                {"op": "set_done", "id": bananas_id, "done": True},
+                {"op": "add", "text": "Pasta"},
+            ],
+            "actor": "Alice",
+        },
+    )
+    assert r1.status_code == 200
+
+    # Device 2 (Bob) checks Oat milk and adds Salsa
+    r2 = client.post(
+        f"/api/tasks/{task['id']}/checklist",
+        json={
+            "ops": [
+                {"op": "set_done", "id": oat_id, "done": True},
+                {"op": "add", "text": "Salsa"},
+            ],
+            "actor": "Bob",
+        },
+    )
+    assert r2.status_code == 200
+
+    # Editing notes via PATCH must not clobber the checklist
+    r3 = client.patch(
+        f"/api/tasks/{task['id']}",
+        json={"metadata": {"notes": "Bring reusable bags"}, "actor": "Alice"},
+    )
+    assert r3.status_code == 200
+    merged = {it["text"]: it["done"] for it in r3.json()["metadata"]["checklist"]}
+    assert merged == {"Bananas": True, "Oat milk": True, "Pasta": False, "Salsa": False}
+    assert r3.json()["metadata"]["notes"] == "Bring reusable bags"
+
+
+def test_agent_reset_endpoint(tmp_path: Path) -> None:
+    reset_calls: list[str] = []
+
+    async def fake_resetter(sender: str) -> dict[str, object]:
+        reset_calls.append(sender)
+        return {"sender": sender, "session_key": f"agent:main:web-{sender.lower()}", "reset": True}
+
+    app = create_app(
+        db_path=tmp_path / "web_reset_test.db",
+        vapid_keys_path=tmp_path / "vapid.json",
+        openclaw_resetter=fake_resetter,
+    )
+    client = TestClient(app)
+
+    res = client.post("/api/agent/reset", json={"sender": "Alice"})
+    assert res.status_code == 200
+    assert res.json() == {"sender": "Alice", "session_key": "agent:main:web-alice", "reset": True}
+    assert reset_calls == ["Alice"]
+
+
+def test_trash_list_restore_and_empty_endpoints(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    p = client.post("/api/projects", json={"title": "Patio", "scope": "Shared"}).json()
+    t = client.post("/api/tasks", json={"title": "Order chairs", "project_id": p["id"]}).json()
+
+    # Soft-delete task
+    d = client.delete(f"/api/tasks/{t['id']}?actor=Alice")
+    assert d.status_code == 200 and d.json()["trashed"] is True
+    assert client.get("/api/tasks").json() == []
+
+    # Visible in /api/trash
+    trash = client.get("/api/trash").json()
+    assert [x["id"] for x in trash["tasks"]] == [t["id"]]
+
+    # Restore task
+    r = client.post(f"/api/tasks/{t['id']}/restore", json={"actor": "Alice"})
+    assert r.status_code == 200 and r.json()["restored"] is True
+    assert [x["id"] for x in client.get("/api/tasks").json()] == [t["id"]]
+
+    # Soft-delete project + tasks, then empty trash
+    client.delete(f"/api/projects/{p['id']}?delete_tasks=true&actor=Alice")
+    assert len(client.get("/api/trash").json()["projects"]) == 1
+    empty = client.post("/api/trash/empty", json={"actor": "Alice"})
+    assert empty.status_code == 200
+    assert empty.json()["deleted_projects"] == 1
+    assert empty.json()["deleted_tasks"] == 1
+    assert client.get("/api/trash").json() == {"projects": [], "tasks": []}
+
+
+def test_stale_edit_returns_409_conflict_and_allows_force_overwrite(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    p = client.post("/api/projects", json={"title": "Paint", "scope": "Shared"}).json()
+    t = client.post("/api/tasks", json={"title": "Buy rollers", "project_id": p["id"]}).json()
+
+    # Stale PATCH on task -> 409 Conflict with current snapshot
+    r_conflict = client.patch(
+        f"/api/tasks/{t['id']}",
+        json={
+            "title": "Stale edit",
+            "expected_updated_at": "2020-01-01T00:00:00Z",
+            "actor": "Bob",
+        },
+    )
+    assert r_conflict.status_code == 409
+    assert r_conflict.json()["detail"]["current"]["title"] == "Buy rollers"
+
+    # Force overwrite (no expected_updated_at) -> 200 OK
+    r_force = client.patch(
+        f"/api/tasks/{t['id']}",
+        json={"title": "Buy rollers & tape", "actor": "Bob"},
+    )
+    assert r_force.status_code == 200
+    assert r_force.json()["title"] == "Buy rollers & tape"
+
+    # Stale PATCH on project -> 409 Conflict
+    rp_conflict = client.patch(
+        f"/api/projects/{p['id']}",
+        json={
+            "title": "Stale project",
+            "expected_updated_at": "2020-01-01T00:00:00Z",
+            "actor": "Alice",
+        },
+    )
+    assert rp_conflict.status_code == 409
+    assert rp_conflict.json()["detail"]["current"]["title"] == "Paint"
+
+
+def test_timezone_settings_endpoint(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    r_set = client.post(
+        "/api/settings/timezone",
+        json={"timezone": "America/Los_Angeles", "scope": "Alice", "set_default_if_unset": True},
+    )
+    assert r_set.status_code == 200
+    assert r_set.json()["default"] == "America/Los_Angeles"
+    assert r_set.json()["scopes"]["alice"] == "America/Los_Angeles"
+
+    r_get = client.get("/api/settings/timezone")
+    assert r_get.status_code == 200
+    assert r_get.json()["default"] == "America/Los_Angeles"
+
+    r_bad = client.post("/api/settings/timezone", json={"timezone": "Mars/Olympus"})
+    assert r_bad.status_code == 400
+
+
+def test_update_dependency_and_gmail_test_query_endpoints(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    client = _make_client(tmp_path)
+    t = client.post("/api/tasks", json={"title": "Sign contract", "scope": "Alice"}).json()
+    dep = client.post(
+        f"/api/tasks/{t['id']}/dependencies",
+        json={"dep_type": "email", "description": "Waiting on Acme", "source_query": "eSign Acme"},
+    ).json()
+
+    r_upd = client.patch(
+        f"/api/dependencies/{dep['id']}",
+        json={"source_query": "eSign OR (Acme eDelivery)", "actor": "Alice"},
+    )
+    assert r_upd.status_code == 200
+    assert r_upd.json()["source_query"] == "eSign OR (Acme eDelivery)"
+
+    # Test read-only Gmail query preview endpoint with mocked search_messages
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        "household.web.ReadOnlyGmailClient.search_messages",
+        lambda self, q, max_results=3, include_body=False: [
+            {"id": "m1", "subject": "eSign eDelivery Ready", "from": "noreply@acme.example.com", "date": "Mon"}
+        ],
+    )
+    r_test = client.get("/api/gmail/test-query?q=eSign+OR+Acme")
+    assert r_test.status_code == 200
+    body = r_test.json()
+    assert body["count"] == 1
+    assert body["matches"][0]["subject"] == "eSign eDelivery Ready"
+
+
+def test_activity_log_endpoint_and_filters(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    t = client.post("/api/tasks", json={"title": "Check mail", "actor": "Alice"}).json()
+    dep = client.post(
+        f"/api/tasks/{t['id']}/dependencies",
+        json={"dep_type": "email", "description": "Wait for mail", "source_query": "from:test@example.com"},
+    ).json()
+    client.post(
+        f"/api/dependencies/{dep['id']}/resolve",
+        json={"status": "satisfied", "satisfied_by": "gmail-monitor", "note": "Matched email 'Hello'"},
+    )
+
+    all_events = client.get("/api/activity?limit=20").json()
+    assert len(all_events) >= 3
+    assert all_events[0]["actor"] == "gmail-monitor"
+    assert all_events[0]["details"]["note"] == "Matched email 'Hello'"
+
+    auto_only = client.get("/api/activity?automations_only=true").json()
+    assert len(auto_only) == 1
+    assert auto_only[0]["entity_type"] == "dependency"
+
+    # Cursor pagination with limit + before_id
+    page1 = client.get("/api/activity?limit=2").json()
+    assert len(page1) == 2
+    page2 = client.get(f"/api/activity?limit=2&before_id={page1[-1]['id']}").json()
+    assert len(page2) >= 1
+    assert all(ev["id"] < page1[-1]["id"] for ev in page2)
+
+
+def test_send_push_logs_to_activity_log(tmp_path: Path, monkeypatch: object) -> None:
+    client = _make_client(tmp_path)
+    client.post(
+        "/api/push/subscribe",
+        json={
+            "scope": "Alice",
+            "subscription": {
+                "endpoint": "https://web.push.apple.com/test-log-endpoint",
+                "keys": {"p256dh": "k1", "auth": "a1"},
+            },
+        },
+    )
+    monkeypatch.setattr("household.notifications.webpush", lambda **kwargs: None)  # type: ignore[attr-defined]
+
+    r = client.post(
+        "/api/push/test",
+        json={"scope": "Alice", "title": "Task Unblocked", "body": "Email arrived"},
+    )
+    assert r.status_code == 200
+    assert r.json()["sent"] == 1
+
+    auto_events = client.get("/api/activity?automations_only=true").json()
+    assert len(auto_events) == 1
+    ev = auto_events[0]
+    assert ev["entity_type"] == "notification"
+    assert ev["entity_id"] == "Alice"
+    assert ev["action"] == "push_sent"
+    assert ev["details"]["title"] == "Task Unblocked"
+    assert ev["details"]["body"] == "Email arrived"
+    assert ev["details"]["sent"] == 1
+
+
+def test_cross_user_assignment_and_unblock_notifications(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    client = _make_client(tmp_path)
+    pushes: list[dict[str, str]] = []
+
+    def fake_send_push(
+        self: object, title: str, body: str, *, scope: str = "Shared", url: str = "/"
+    ) -> dict[str, object]:
+        pushes.append({"title": title, "body": body, "scope": scope})
+        return {"scope": scope, "matched_devices": 1, "sent": 1, "removed_expired": 0, "errors": []}
+
+    monkeypatch.setattr("household.notifications.NotificationService.send_push", fake_send_push)  # type: ignore[attr-defined]
+
+    # 1. Alice creates a Alice task -> NO self-notification
+    t_self = client.post("/api/tasks", json={"title": "Buy coffee", "scope": "Alice", "actor": "Alice"}).json()
+    assert pushes == []
+
+    # 2. Alice creates a Bob task -> notifies Bob
+    t_for_bob = client.post(
+        "/api/tasks", json={"title": "Review insurance form", "scope": "Bob", "actor": "Alice"}
+    ).json()
+    assert len(pushes) == 1
+    assert pushes[-1]["scope"] == "Bob"
+    assert pushes[-1]["title"] == "New Task from Alice"
+
+    # 3. Alice creates a Shared task -> notifies ONLY Bob (not Alice)
+    client.post("/api/tasks", json={"title": "Pick up dry cleaning", "scope": "Shared", "actor": "Alice"})
+    assert len(pushes) == 2
+    assert pushes[-1]["scope"] == "Bob"
+    assert pushes[-1]["title"] == "New Shared Task from Alice"
+
+    # 4. Bob reassigns a task to Alice -> notifies Alice
+    client.patch(
+        f"/api/tasks/{t_for_bob['id']}",
+        json={"scope": "Alice", "actor": "Bob"},
+    )
+    assert len(pushes) == 3
+    assert pushes[-1]["scope"] == "Alice"
+    assert pushes[-1]["title"] == "Task Assigned to You"
+
+    # 5. Alice completes t_self which unblocks a Bob task -> notifies Bob
+    t_blocked_j = client.post(
+        "/api/tasks", json={"title": "Make espresso", "scope": "Bob", "actor": "Bob"}
+    ).json()
+    assert len(pushes) == 3  # Bob created her own task -> no notification
+    client.post(
+        f"/api/tasks/{t_blocked_j['id']}/dependencies",
+        json={"dep_type": "task", "target_task_id": t_self["id"], "actor": "Alice"},
+    )
+    client.post(f"/api/tasks/{t_self['id']}/complete", json={"actor": "Alice"})
+    assert len(pushes) == 4
+    assert pushes[-1]["scope"] == "Bob"
+    assert pushes[-1]["title"] == "Task Unblocked"
+    assert "Make espresso" in pushes[-1]["body"]
+    assert "Buy coffee" in pushes[-1]["body"]
+
+
+def test_digest_settings_endpoints(tmp_path: Path) -> None:
+    app = create_app(db_path=tmp_path / "web_digest.db")
+    client = TestClient(app)
+
+    r0 = client.get("/api/settings/digest?scope=Alice")
+    assert r0.status_code == 200
+    assert r0.json()["enabled"] is False
+    assert r0.json()["time"] == "08:00"
+
+    r1 = client.post(
+        "/api/settings/digest",
+        json={"scope": "Alice", "enabled": True, "time": "07:30", "actor": "Alice"},
+    )
+    assert r1.status_code == 200
+    assert r1.json()["enabled"] is True
+    assert r1.json()["time"] == "07:30"
+
+    # Bob remains independent
+    r_all = client.get("/api/settings/digest")
+    assert r_all.status_code == 200
+    assert r_all.json()["Alice"]["enabled"] is True
+    assert r_all.json()["Bob"]["enabled"] is False
+
+    # Invalid HH:MM returns 400
+    bad = client.post(
+        "/api/settings/digest",
+        json={"scope": "Alice", "time": "25:99", "actor": "Alice"},
+    )
+    assert bad.status_code == 400
+
+
+def test_task_tags_endpoints(tmp_path: Path) -> None:
+    app = create_app(db_path=tmp_path / "web_tags.db")
+    client = TestClient(app)
+
+    t1 = client.post(
+        "/api/tasks",
+        json={"title": "Polish README", "scope": "Alice", "tags": ["#Distribute", "docs"]},
+    ).json()
+    assert t1["tags"] == ["distribute", "docs"]
+
+    t2 = client.post(
+        "/api/tasks",
+        json={"title": "Buy milk", "scope": "Alice"},
+    ).json()
+    assert t2["tags"] == []
+
+    # Filter via ?tag=
+    filtered = client.get("/api/tasks?tag=distribute").json()
+    assert [t["id"] for t in filtered] == [t1["id"]]
+
+    # GET /api/tags
+    tags = client.get("/api/tags").json()
+    assert {x["tag"]: x["count"] for x in tags} == {"distribute": 1, "docs": 1}
+
+    # PATCH tags
+    patched = client.patch(
+        f"/api/tasks/{t2['id']}",
+        json={"tags": ["errand", "distribute"], "actor": "Alice"},
+    ).json()
+    assert patched["tags"] == ["errand", "distribute"]
+    tags2 = client.get("/api/tags").json()
+    assert tags2[0] == {"tag": "distribute", "count": 2}
+
+
+def test_configurable_members_and_scopes_api_and_notifications(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import pytest
+
+    from household.config import get_household_config
+    from household.engine import default_scope_for_actor
+
+    # 1. File-based config with 3 members (Shared is always included automatically)
+    cfg_path = tmp_path / "household_config.json"
+    cfg_path.write_text(
+        json.dumps({"members": ["Alice", "Bob", "Carol"], "admin": "Bob"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_path))
+
+    app = create_app(db_path=tmp_path / "cfg3.db")
+    client = TestClient(app)
+    r = client.get("/api/config")
+    assert r.status_code == 200
+    assert r.json() == {
+        "members": ["Alice", "Bob", "Carol"],
+        "shared_scope": "Shared",
+        "scopes": ["Alice", "Bob", "Carol", "Shared"],
+        "admin": "Bob",
+    }
+    assert default_scope_for_actor("alice") == "Alice"
+    assert default_scope_for_actor("unknown") == "Shared"
+    assert default_scope_for_actor(None) == "Shared"
+
+    # 2. 1-person household config still includes built-in Shared scope; admin defaults to first member
+    cfg_solo = tmp_path / "solo_config.json"
+    cfg_solo.write_text(json.dumps({"members": ["Solo"]}), encoding="utf-8")
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_solo))
+    cfg1 = get_household_config()
+    assert cfg1["members"] == ["Solo"]
+    assert cfg1["scopes"] == ["Solo", "Shared"]
+    assert cfg1["admin"] == "Solo"
+
+    # 3. Missing config file raises RuntimeError (no hardcoded fallback)
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(tmp_path / "does_not_exist.json"))
+    with pytest.raises(RuntimeError, match="Household config file not found"):
+        get_household_config()
+
+
+
+
+
+
+
+
+
+
+
+
+

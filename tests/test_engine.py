@@ -1,0 +1,710 @@
+"""Unit tests for HouseholdEngine, dependency resolution, and Markdown export."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from household.engine import ConflictError, HouseholdEngine
+from household.exporter import export_all_markdown
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> HouseholdEngine:
+    return HouseholdEngine(db_path=tmp_path / "test_household.db")
+
+
+def test_project_and_task_independent_scopes(engine: HouseholdEngine) -> None:
+    proj = engine.create_project(
+        "Estate Trust Update",
+        scope="Shared",
+        description="Update family revocable trust",
+        metadata={"attorney": "Smith LLP"},
+    )
+    assert proj["id"] == "p-1"
+    assert engine.get_project("estate trust update")["id"] == "p-1"
+    assert proj["scope"] == "Shared"
+    assert proj["metadata"] == {"attorney": "Smith LLP"}
+
+    t1 = engine.create_task("Gather brokerage statements", project_id=proj["id"], scope="Alice")
+    t2 = engine.create_task("Review beneficiary names", project_id=proj["id"], scope="Bob")
+    t3 = engine.create_task("Sign notarized trust", project_id=proj["id"], scope="Shared")
+
+    engine.add_dependency(t3["id"], "task", target_task_id=t1["id"])
+    engine.add_dependency(t3["id"], "task", target_task_id=t2["id"])
+
+    alice_next = engine.next_actions(scope="Alice")
+    assert [t["id"] for t in alice_next] == [t1["id"]]
+    assert alice_next[0]["unblocks_count"] == 1
+
+    bob_next = engine.next_actions(scope="Bob", include_shared=True)
+    assert [t["id"] for t in bob_next] == [t2["id"]]
+
+    # Complete t1: t3 still blocked by t2
+    res1 = engine.complete_task(t1["id"], actor="Alice")
+    assert res1["newly_unblocked"] == []
+
+    # Complete t2: t3 is now unblocked!
+    res2 = engine.complete_task(t2["id"], actor="Bob")
+    assert [t["id"] for t in res2["newly_unblocked"]] == [t3["id"]]
+    assert [t["id"] for t in engine.next_actions(scope="Shared")] == [t3["id"]]
+
+
+def test_date_and_email_dependencies(engine: HouseholdEngine) -> None:
+    t_date = engine.create_task("Renew umbrella insurance", scope="Alice")
+    engine.add_dependency(t_date["id"], "date", unlock_at="2026-12-10")
+
+    before = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    after = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+
+    assert engine.next_actions(as_of=before) == []
+    assert [t["id"] for t in engine.next_actions(as_of=after)] == [t_date["id"]]
+
+    t_email = engine.create_task("Submit signed claim form", scope="Shared")
+    dep = engine.add_dependency(
+        t_email["id"],
+        "email",
+        description="Waiting for adjuster estimate email",
+        source_query="label:insurance-claim",
+    )
+
+    pending = engine.list_pending_external_dependencies(dep_type="email")
+    assert len(pending) == 1
+    assert pending[0]["id"] == dep["id"]
+    assert pending[0]["source_query"] == "label:insurance-claim"
+    assert not engine.get_task(t_email["id"])["is_actionable"]
+
+    resolved = engine.resolve_dependency(
+        dep["id"],
+        satisfied_by="gmail-monitor",
+        note="Matched email msg-123",
+    )
+    assert resolved["task_now_actionable"] is True
+
+
+def test_cycle_detection(engine: HouseholdEngine) -> None:
+    t1 = engine.create_task("Step A", scope="Alice")
+    t2 = engine.create_task("Step B", scope="Alice")
+    t3 = engine.create_task("Step C", scope="Alice")
+
+    engine.add_dependency(t2["id"], "task", target_task_id=t1["id"])
+    engine.add_dependency(t3["id"], "task", target_task_id=t2["id"])
+
+    with pytest.raises(ValueError, match="cycle"):
+        engine.add_dependency(t1["id"], "task", target_task_id=t3["id"])
+
+
+def test_markdown_export(engine: HouseholdEngine, tmp_path: Path) -> None:
+    p = engine.create_project("Home Maintenance", scope="Shared", metadata={"season": "Winter"})
+    t1 = engine.create_task("Call plumber", project_id=p["id"], scope="Alice", priority=2)
+    t2 = engine.create_task("Inspect pipe repair", project_id=p["id"], scope="Bob")
+    engine.add_dependency(t2["id"], "task", target_task_id=t1["id"])
+
+    out_dir = tmp_path / "exports"
+    result = export_all_markdown(engine, output_dir=out_dir)
+
+    next_md = (out_dir / "next-actions.md").read_text(encoding="utf-8")
+    proj_md = (out_dir / "projects" / "home-maintenance.md").read_text(encoding="utf-8")
+    index_md = (out_dir / "index.md").read_text(encoding="utf-8")
+
+    assert "Call plumber" in next_md
+    assert "Inspect pipe repair" not in next_md
+    assert "Blocked by [task]" in proj_md
+    assert "Home Maintenance" in index_md
+    assert len(result["files"]) == 3
+
+    # Renaming the project updates the exported filename and removes the stale file
+    engine.update_project("Home Maintenance", title="House Upkeep")
+    export_all_markdown(engine, output_dir=out_dir)
+    assert not (out_dir / "projects" / "home-maintenance.md").exists()
+    assert (out_dir / "projects" / "house-upkeep.md").exists()
+    assert "./projects/house-upkeep.md" in (out_dir / "index.md").read_text(encoding="utf-8")
+
+
+def test_sender_default_scopes_and_move_project(engine: HouseholdEngine) -> None:
+    # Unspecified actor -> scope defaults to Shared
+    p_shared = engine.create_project("House Maintenance")
+    assert p_shared["scope"] == "Shared"
+
+    # Explicit Alice actor -> scope defaults to Alice
+    p_alice = engine.create_project("Mac Mini Migration", actor="Alice")
+    assert p_alice["scope"] == "Alice"
+    t_alice = engine.create_task("Order Mac mini", project_id=p_alice["id"], actor="Alice")
+    assert t_alice["scope"] == "Alice"
+
+    # Explicit Bob actor -> scope defaults to Bob
+    t_bob = engine.create_task("Pick desk spot", project_id=p_alice["id"], actor="Bob")
+    assert t_bob["scope"] == "Bob"
+
+    # Move project from Alice -> Shared with cascade='none' keeps task scopes intact
+    m1 = engine.move_project_scope(p_alice["id"], "Shared", cascade_tasks="none")
+    assert m1["from_scope"] == "Alice"
+    assert m1["to_scope"] == "Shared"
+    assert m1["updated_task_ids"] == []
+    assert engine.get_project(p_alice["id"])["scope"] == "Shared"
+    assert engine.get_task(t_alice["id"])["scope"] == "Alice"
+
+    # Move project back to Alice -> then to Shared with cascade='matching'
+    engine.move_project_scope(p_alice["id"], "Alice", cascade_tasks="none")
+    m2 = engine.move_project_scope(p_alice["id"], "Shared", cascade_tasks="matching")
+    assert m2["updated_task_ids"] == [t_alice["id"]]
+    assert engine.get_task(t_alice["id"])["scope"] == "Shared"
+    assert engine.get_task(t_bob["id"])["scope"] == "Bob"
+
+
+def test_priority_inheritance_due_escalation_and_sorting(engine: HouseholdEngine) -> None:
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+
+    p_high = engine.create_project("Urgent Roof Leak", priority="high")
+    p_low = engine.create_project("Someday Garage", priority="low")
+
+    t_low = engine.create_task("Sweep garage", project_id=p_low["id"])
+    t_med = engine.create_task("Order filters")  # standalone -> medium
+    t_inh_high = engine.create_task("Call roofer", project_id=p_high["id"])  # inherits high
+    t_due_soon = engine.create_task(
+        "Pay property tax",
+        project_id=p_low["id"],
+        due_at="2026-12-06T10:00:00Z",  # within 24h -> escalates from low to high!
+    )
+    t_deferred = engine.create_task(
+        "File Q1 estimate",
+        defer_until="2026-12-10",
+    )
+
+    # Deferred task is hidden before 2026-12-10
+    actions = engine.next_actions(as_of=now)
+    ids = [t["id"] for t in actions]
+    assert t_deferred["id"] not in ids
+
+    # High tasks come first (due_soon sorted before undated high), then medium, then low
+    assert ids == [t_due_soon["id"], t_inh_high["id"], t_med["id"], t_low["id"]]
+
+    by_id = {t["id"]: t for t in actions}
+    assert by_id[t_inh_high["id"]]["effective_priority"] == "high"
+    assert by_id[t_inh_high["id"]]["due_escalated"] is False
+    assert by_id[t_due_soon["id"]]["effective_priority"] == "high"
+    assert by_id[t_due_soon["id"]]["due_escalated"] is True
+    assert by_id[t_med["id"]]["effective_priority"] == "medium"
+    assert by_id[t_low["id"]]["effective_priority"] == "low"
+
+    # Once defer_until passes, t_deferred surfaces in next_actions
+    later = datetime(2026, 12, 11, 0, 0, tzinfo=timezone.utc)
+    assert t_deferred["id"] in [t["id"] for t in engine.next_actions(as_of=later)]
+
+
+def test_repeating_tasks_schedule_and_after_completion(engine: HouseholdEngine) -> None:
+    # 1. Calendar schedule with lead_days=3, completed late -> rolls same task ID forward
+    t_bill = engine.create_task(
+        "Pay HOA dues",
+        scope="Shared",
+        due_at="2026-10-01",
+        recurrence={"frequency": "monthly", "interval": 1, "mode": "schedule", "lead_days": 3},
+        metadata={"notes": "Account #999", "checklist": [{"text": "Log into portal", "done": True}]},
+    )
+    completed_on = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    res = engine.complete_task(t_bill["id"], actor="Alice", as_of=completed_on)
+
+    assert res["rolled_in_place"] is True
+    nxt = res["next_occurrence"]
+    assert nxt is not None
+    assert nxt["id"] == t_bill["id"]
+    assert nxt["status"] == "todo"
+    assert nxt["due_at"] == "2027-01-01"
+    assert nxt["defer_until"] == "2026-12-29"  # 3 days early
+    assert nxt["metadata"]["notes"] == "Account #999"
+    assert len(nxt["metadata"]["checklist"]) == 1
+    assert nxt["metadata"]["checklist"][0]["text"] == "Log into portal"
+    assert nxt["metadata"]["checklist"][0]["done"] is False
+    assert nxt["metadata"]["checklist"][0]["id"] == t_bill["metadata"]["checklist"][0]["id"]
+    assert nxt["last_completed_at"] == "2026-12-05T12:00:00Z"
+    assert nxt["can_undo_roll"] is True
+    assert nxt["recurrence"]["frequency"] == "monthly"
+    assert nxt["is_actionable"] is False  # hidden until 2026-12-29
+    # Should NOT clutter the Done list
+    assert engine.list_tasks(status="done") == []
+
+    # 1b. Replaying completion with stale expected_due_at is a no-op (prevents double-roll)
+    dup_res = engine.complete_task(
+        t_bill["id"], actor="Bob", as_of=completed_on, expected_due_at="2026-10-01"
+    )
+    assert dup_res["already_rolled"] is True
+    assert dup_res["rolled_in_place"] is False
+    assert dup_res["task"]["due_at"] == "2027-01-01"
+
+    # 2. Month-end clamping (Jan 31 + 1 month -> Feb 28)
+    t_eom = engine.create_task(
+        "Month-end check",
+        due_at="2027-01-31",
+        recurrence={"frequency": "monthly", "interval": 1, "mode": "schedule", "lead_days": 0},
+    )
+    res_eom = engine.complete_task(
+        t_eom["id"], as_of=datetime(2027, 1, 31, 18, 0, tzinfo=timezone.utc)
+    )
+    assert res_eom["next_occurrence"]["id"] == t_eom["id"]
+    assert res_eom["next_occurrence"]["due_at"] == "2027-02-28"
+    assert res_eom["next_occurrence"]["defer_until"] == "2027-02-28"
+
+    # 3. After-completion mode (every 3 months after done)
+    t_hvac = engine.create_task(
+        "Replace HVAC filter",
+        scope="Alice",
+        recurrence={"frequency": "monthly", "interval": 3, "mode": "after_completion", "lead_days": 0},
+    )
+    res_hvac = engine.complete_task(t_hvac["id"], as_of=completed_on)
+    nxt_hvac = res_hvac["next_occurrence"]
+    assert nxt_hvac["id"] == t_hvac["id"]
+    assert nxt_hvac["due_at"] == "2027-03-05"
+    assert nxt_hvac["defer_until"] == "2027-03-05"
+
+    # 4. Stop repeating via clear_recurrence=True -> next completion marks Done normally
+    stopped = engine.update_task(nxt_hvac["id"], clear_recurrence=True)
+    assert stopped["recurrence"] is None
+    res_final = engine.complete_task(nxt_hvac["id"], as_of=datetime(2027, 3, 5, 12, 0, tzinfo=timezone.utc))
+    assert res_final["rolled_in_place"] is False
+    assert res_final["next_occurrence"] is None
+    assert res_final["task"]["status"] == "done"
+
+
+def test_delete_task_and_project(engine: HouseholdEngine) -> None:
+    p1 = engine.create_project("Temp Project 1")
+    t1 = engine.create_task("Keep me", project_id=p1["id"])
+    t2 = engine.create_task("Delete me", project_id=p1["id"])
+
+    del_t = engine.delete_task(t2["id"])
+    assert del_t["deleted"] is True
+    assert engine.get_task(t2["id"]) is None
+
+    # Delete project keeping tasks (default) -> t1 remains as standalone task
+    del_p1 = engine.delete_project(p1["id"], delete_tasks=False)
+    assert del_p1["deleted"] is True
+    assert engine.get_project(p1["id"]) is None
+    kept = engine.get_task(t1["id"])
+    assert kept is not None and kept["project_id"] is None
+
+    # Delete project with delete_tasks=True -> cascades to its tasks
+    p2 = engine.create_project("Temp Project 2")
+    t3 = engine.create_task("Cascade delete me", project_id=p2["id"])
+    del_p2 = engine.delete_project(p2["id"], delete_tasks=True)
+    assert del_p2["deleted_task_ids"] == [t3["id"]]
+    assert engine.get_task(t3["id"]) is None
+
+
+def test_smart_reopen_undoes_repeat_and_rearms_dependencies(engine: HouseholdEngine) -> None:
+    t1 = engine.create_task(
+        "Monthly backup",
+        due_at="2026-12-05",
+        recurrence={"frequency": "monthly", "interval": 1, "mode": "schedule", "lead_days": 0},
+    )
+    t2 = engine.create_task("Verify backup log")
+    engine.add_dependency(t2["id"], "task", target_task_id=t1["id"])
+    assert engine.get_task(t2["id"])["is_actionable"] is False
+
+    done_res = engine.complete_task(t1["id"], as_of=datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc))
+    assert done_res["rolled_in_place"] is True
+    assert done_res["task"]["id"] == t1["id"]
+    assert done_res["task"]["due_at"] == "2027-01-05"
+    assert engine.get_task(t2["id"])["is_actionable"] is True
+
+    # Smart reopen: rolls back t1's dates in-place and re-arms t2's blocker
+    reopen_res = engine.reopen_task(t1["id"], actor="Alice")
+    assert reopen_res["rolled_back"] is True
+    assert reopen_res["task"]["status"] == "todo"
+    assert reopen_res["task"]["due_at"] == "2026-12-05"
+    assert reopen_res["task"]["defer_until"] is None
+    assert reopen_res["task"]["can_undo_roll"] is False
+    assert len(reopen_res["rearmed_dependency_ids"]) == 1
+    assert engine.get_task(t2["id"])["is_actionable"] is False
+
+
+def test_transitive_due_date_constraint_warnings(engine: HouseholdEngine) -> None:
+    # Chain: A blocks B, B blocks C (C due 2026-12-01)
+    a = engine.create_task("Step A")
+    b = engine.create_task("Step B", due_at="2026-12-05")  # too late!
+    c = engine.create_task("Step C", due_at="2026-12-01")
+    engine.add_dependency(b["id"], "task", target_task_id=a["id"])
+    engine.add_dependency(c["id"], "task", target_task_id=b["id"])
+
+    # Both A (missing due date) and B (due after C) should emit soft warnings
+    a_cur = engine.get_task(a["id"])
+    b_cur = engine.get_task(b["id"])
+    c_cur = engine.get_task(c["id"])
+    assert len(a_cur["constraint_warnings"]) == 1
+    assert "2026-12-01" in a_cur["constraint_warnings"][0]
+    assert len(b_cur["constraint_warnings"]) == 1
+    assert "after downstream" in b_cur["constraint_warnings"][0]
+    assert c_cur["constraint_warnings"] == []
+
+    warnings = engine.list_constraint_warnings()
+    assert {w["task_id"] for w in warnings} == {a["id"], b["id"]}
+
+    # Setting A and B to <= 2026-12-01 clears all warnings
+    engine.update_task(a["id"], due_at="2026-11-28")
+    engine.update_task(b["id"], due_at="2026-12-01")
+    assert engine.list_constraint_warnings() == []
+
+
+def test_project_status_transitions_and_blocked_filter(engine: HouseholdEngine) -> None:
+    p = engine.create_project("Kitchen Remodel")
+    t1 = engine.create_task("Pick tiles", project_id=p["id"])
+    assert [t["id"] for t in engine.next_actions()] == [t1["id"]]
+
+    # Putting project on_hold hides t1 from BOTH next_actions and only_blocked
+    engine.update_project(p["id"], status="on_hold")
+    assert engine.next_actions() == []
+    assert engine.list_tasks(only_blocked=True) == []
+
+    # Resuming to active brings t1 back
+    engine.update_project(p["id"], status="active")
+    assert [t["id"] for t in engine.next_actions()] == [t1["id"]]
+
+    # Completing project with complete_open_tasks=True marks t1 done
+    engine.update_project(p["id"], status="completed", complete_open_tasks=True)
+    assert engine.get_task(t1["id"])["status"] == "done"
+    assert engine.next_actions() == []
+    assert engine.list_tasks(only_blocked=True) == []
+
+
+def test_checklist_concurrent_per_item_ops_merge(engine: HouseholdEngine) -> None:
+    # Shared grocery list with initial items (each gets a stable ID)
+    task = engine.create_task("Groceries", scope="Shared", checklist=["Milk", "Eggs", "Bread"])
+    initial = task["metadata"]["checklist"]
+    assert len(initial) == 3
+    by_text = {it["text"]: it["id"] for it in initial}
+    assert all(by_text.values())
+
+    # Alice checks off Milk and adds Apples
+    engine.apply_checklist_ops(
+        task["id"],
+        [
+            {"op": "set_done", "id": by_text["Milk"], "done": True},
+            {"op": "add", "text": "Apples"},
+        ],
+        actor="Alice",
+    )
+
+    # Bob (working off the pre-Alice snapshot) checks off Eggs and adds Coffee
+    updated = engine.apply_checklist_ops(
+        task["id"],
+        [
+            {"op": "set_done", "id": by_text["Eggs"], "done": True},
+            {"op": "add", "text": "Coffee"},
+        ],
+        actor="Bob",
+    )
+
+    final_by_text = {it["text"]: it for it in updated["metadata"]["checklist"]}
+    assert set(final_by_text.keys()) == {"Milk", "Eggs", "Bread", "Apples", "Coffee"}
+    assert final_by_text["Milk"]["done"] is True
+    assert final_by_text["Eggs"]["done"] is True
+    assert final_by_text["Bread"]["done"] is False
+    assert final_by_text["Apples"]["done"] is False
+    assert final_by_text["Coffee"]["done"] is False
+
+    # Re-adding a checked item ("milk", case-insensitive) unchecks it without duplicating
+    readded = engine.apply_checklist_ops(task["id"], [{"op": "add", "text": "milk"}], actor="Alice")
+    readded_by_text = {it["text"]: it for it in readded["metadata"]["checklist"]}
+    assert len(readded_by_text) == 5
+    assert readded_by_text["Milk"]["done"] is False
+
+    # Scoped clear_checked only removes the specific IDs Alice saw as checked
+    engine.apply_checklist_ops(task["id"], [{"op": "set_done", "id": by_text["Bread"], "done": True}], actor="Bob")
+    cleared = engine.apply_checklist_ops(
+        task["id"],
+        [{"op": "clear_checked", "ids": [by_text["Eggs"]]}],
+        actor="Alice",
+    )
+    remaining = {it["text"]: it for it in cleared["metadata"]["checklist"]}
+    assert "Eggs" not in remaining
+    assert remaining["Bread"]["done"] is True
+
+
+def test_soft_delete_trash_restore_and_empty(engine: HouseholdEngine) -> None:
+    proj = engine.create_project("Garage Cleanup", scope="Shared")
+    blocker = engine.create_task("Buy shelves", project_id=proj["id"], scope="Alice")
+    downstream = engine.create_task("Assemble shelves", project_id=proj["id"], scope="Alice")
+    engine.add_dependency(downstream["id"], "task", target_task_id=blocker["id"])
+    engine.add_dependency(blocker["id"], "email", source_query="from:store@example.com")
+
+    assert not engine.get_task(downstream["id"])["is_actionable"]
+    assert len(engine.list_pending_external_dependencies(dep_type="email")) == 1
+
+    # Soft-delete blocker -> hidden everywhere, stops email monitoring, unblocks downstream
+    del_res = engine.delete_task(blocker["id"], actor="Alice")
+    assert del_res["deleted"] is True and del_res["trashed"] is True
+    assert engine.get_task(blocker["id"]) is None
+    assert blocker["id"] not in [t["id"] for t in engine.list_tasks()]
+    assert engine.list_pending_external_dependencies(dep_type="email") == []
+    assert engine.get_task(downstream["id"])["is_actionable"] is True
+
+    # Appears in Trash and can be restored cleanly (re-blocking downstream)
+    trash = engine.list_trash()
+    assert [t["id"] for t in trash["tasks"]] == [blocker["id"]]
+    restored = engine.restore_task(blocker["id"], actor="Alice")
+    assert restored["restored"] is True
+    assert engine.get_task(blocker["id"]) is not None
+    assert not engine.get_task(downstream["id"])["is_actionable"]
+
+    # Soft-delete project with delete_tasks=True -> both move to Trash and restore together
+    engine.delete_project(proj["id"], delete_tasks=True, actor="Alice")
+    assert engine.get_project(proj["id"]) is None
+    assert engine.list_tasks() == []
+    trash2 = engine.list_trash()
+    assert [p["id"] for p in trash2["projects"]] == [proj["id"]]
+    assert {t["id"] for t in trash2["tasks"]} == {blocker["id"], downstream["id"]}
+
+    rp = engine.restore_project(proj["id"], restore_tasks=True, actor="Alice")
+    assert rp["restored"] is True
+    assert set(rp["restored_task_ids"]) == {blocker["id"], downstream["id"]}
+    assert engine.get_project(proj["id"]) is not None
+
+    # Empty trash purges trashed items permanently
+    engine.delete_task(downstream["id"], actor="Alice")
+    emptied = engine.empty_trash(actor="Alice")
+    assert emptied["deleted_tasks"] == 1
+    assert engine.list_trash() == {"projects": [], "tasks": []}
+    assert engine.get_task(downstream["id"], include_deleted=True) is None
+
+
+def test_stale_edit_conflict_detection_for_tasks_and_projects(engine: HouseholdEngine) -> None:
+    proj = engine.create_project("Roof Repair", scope="Shared")
+    task = engine.create_task("Call roofer", project_id=proj["id"], scope="Alice")
+
+    # Matching expected_updated_at succeeds
+    updated_t = engine.update_task(
+        task["id"],
+        title="Call roofer A",
+        expected_updated_at=task["updated_at"],
+        actor="Alice",
+    )
+    assert updated_t["title"] == "Call roofer A"
+
+    # Stale expected_updated_at raises ConflictError with current state
+    with pytest.raises(ConflictError) as exc_t:
+        engine.update_task(
+            task["id"],
+            title="Stale title",
+            expected_updated_at="2020-01-01T00:00:00Z",
+            actor="Bob",
+        )
+    assert exc_t.value.entity_type == "task"
+    assert exc_t.value.current is not None
+    assert exc_t.value.current["title"] == "Call roofer A"
+
+    # Same for projects
+    with pytest.raises(ConflictError) as exc_p:
+        engine.update_project(
+            proj["id"],
+            title="Stale project",
+            expected_updated_at="2020-01-01T00:00:00Z",
+            actor="Bob",
+        )
+    assert exc_p.value.entity_type == "project"
+    assert exc_p.value.current is not None
+    assert exc_p.value.current["title"] == "Roof Repair"
+
+
+def test_timezone_floating_dates_and_per_member_travel(engine: HouseholdEngine) -> None:
+    engine.set_timezone("America/Los_Angeles", scope="Alice", set_default_if_unset=True)
+    engine.set_timezone("Europe/Paris", scope="Bob")
+
+    t_alice = engine.create_task("Pacific task", scope="Alice", defer_until="2026-12-20")
+    t_bob = engine.create_task("Paris task", scope="Bob", defer_until="2026-12-20")
+
+    # 2026-12-20 03:00Z = Dec 19 7:00 PM PST (Alice), Dec 20 4:00 AM CET (Bob)
+    t_mid = datetime(2026, 12, 20, 3, 0, tzinfo=timezone.utc)
+    assert not engine.get_task(t_alice["id"], as_of=t_mid)["is_actionable"]
+    assert engine.get_task(t_bob["id"], as_of=t_mid)["is_actionable"] is True
+
+    # 2026-12-20 08:05Z = Dec 20 12:05 AM PST -> Alice's task now unlocks
+    t_pacific_day = datetime(2026, 12, 20, 8, 5, tzinfo=timezone.utc)
+    assert engine.get_task(t_alice["id"], as_of=t_pacific_day)["is_actionable"] is True
+
+
+def test_repeating_reminder_preserves_local_wall_clock_across_dst(engine: HouseholdEngine) -> None:
+    # US Spring Forward is 2026-03-08 (PST UTC-8 -> PDT UTC-7)
+    engine.set_timezone("America/Los_Angeles")
+    t = engine.create_task(
+        "Morning vitamins",
+        scope="Alice",
+        due_at="2026-03-07",
+        remind_at="2026-03-07T16:00:00Z",  # 8:00 AM PST
+        recurrence={"frequency": "daily", "interval": 1, "mode": "schedule"},
+    )
+    res = engine.complete_task(
+        t["id"],
+        actor="Alice",
+        as_of=datetime(2026, 3, 7, 17, 0, tzinfo=timezone.utc),  # 9:00 AM PST on Mar 7
+    )
+    nxt = res["next_occurrence"]
+    assert nxt is not None
+    assert nxt["due_at"] == "2026-03-08"
+    # Next day is PDT (UTC-7), so 8:00 AM local is 15:00Z (not 16:00Z!)
+    assert nxt["remind_at"] == "2026-03-08T15:00:00Z"
+
+
+def test_update_dependency_preserves_created_at(engine: HouseholdEngine) -> None:
+    t = engine.create_task("Sign contract", scope="Alice")
+    dep = engine.add_dependency(
+        t["id"],
+        "email",
+        description="Waiting for eSign",
+        source_query="eSign Acme",
+    )
+    updated = engine.update_dependency(
+        dep["id"],
+        source_query="eSign OR (Acme eDelivery)",
+        actor="Alice",
+    )
+    assert updated["source_query"] == "eSign OR (Acme eDelivery)"
+    assert updated["description"] == "Waiting for eSign"
+    assert updated["created_at"] == dep["created_at"]
+
+
+def test_ordered_checklist_ops_and_markdown_export(
+    engine: HouseholdEngine, tmp_path: Path
+) -> None:
+    proj = engine.create_project("Setup", scope="Alice")
+    task = engine.create_task(
+        "Configure OAuth",
+        project_id=proj["id"],
+        scope="Alice",
+        checklist=["Create app", "Add redirect URI", "Copy client secret"],
+        checklist_ordered=True,
+    )
+    assert task["metadata"]["checklist_ordered"] is True
+    assert [i["text"] for i in task["metadata"]["checklist"]] == [
+        "Create app",
+        "Add redirect URI",
+        "Copy client secret",
+    ]
+
+    # Mark step 1 done and move step 3 up to position 2
+    updated = engine.apply_checklist_ops(
+        task["id"],
+        [
+            {"op": "set_done", "text": "Create app", "done": True},
+            {"op": "move", "text": "Copy client secret", "delta": -1},
+        ],
+        actor="Alice",
+    )
+    items = updated["metadata"]["checklist"]
+    assert [(i["text"], i["done"]) for i in items] == [
+        ("Create app", True),
+        ("Copy client secret", False),
+        ("Add redirect URI", False),
+    ]
+
+    # Markdown export should render numbered steps (1., 2., 3.) in exact order
+    out_dir = tmp_path / "exports"
+    export_all_markdown(engine, output_dir=out_dir)
+    proj_md = (out_dir / "projects" / "Setup.md").read_text(encoding="utf-8")
+    assert "1. [x] Create app" in proj_md
+    assert "2. [ ] Copy client secret" in proj_md
+    assert "3. [ ] Add redirect URI" in proj_md
+
+    # Switch to unordered via set_ordered op -> Markdown renders bullets
+    unordered = engine.apply_checklist_ops(
+        task["id"], [{"op": "set_ordered", "ordered": False}], actor="Alice"
+    )
+    assert unordered["metadata"]["checklist_ordered"] is False
+    export_all_markdown(engine, output_dir=out_dir)
+    proj_md2 = (out_dir / "projects" / "Setup.md").read_text(encoding="utf-8")
+    assert "- [x] Create app" in proj_md2
+    assert "1. [x] Create app" not in proj_md2
+
+
+def test_task_tags_normalization_filtering_counts_and_export(
+    engine: HouseholdEngine, tmp_path: Path
+) -> None:
+    proj = engine.create_project("Household", scope="Alice")
+    t1 = engine.create_task(
+        "Write install guide",
+        project_id=proj["id"],
+        scope="Alice",
+        tags=["#Distribute", "docs", "DISTRIBUTE", "public release"],
+    )
+    assert t1["tags"] == ["distribute", "docs", "public-release"]
+
+    t2 = engine.create_task(
+        "Clean up scripts",
+        project_id=proj["id"],
+        scope="Alice",
+        tags=["distribute"],
+    )
+    t3 = engine.create_task("Private note", project_id=proj["id"], scope="Alice")
+    assert t3["tags"] == []
+
+    # Filtering by tag (with or without leading '#')
+    by_tag = engine.list_tasks(tag="#Distribute")
+    assert {t["id"] for t in by_tag} == {t1["id"], t2["id"]}
+    next_by_tag = engine.next_actions(tag="docs")
+    assert [t["id"] for t in next_by_tag] == [t1["id"]]
+
+    # list_tags returns counts sorted by count desc then alpha
+    counts = engine.list_tags(scope="Alice")
+    assert counts == [
+        {"tag": "distribute", "count": 2},
+        {"tag": "docs", "count": 1},
+        {"tag": "public-release", "count": 1},
+    ]
+
+    # Updating tags replaces the list; empty list clears tags
+    updated = engine.update_task(t2["id"], tags=[], actor="Alice")
+    assert updated["tags"] == []
+    assert "tags" not in updated["metadata"]
+
+    # Markdown export includes #tags inline
+    out_dir = tmp_path / "exports"
+    export_all_markdown(engine, output_dir=out_dir)
+    proj_md = (out_dir / "projects" / "Household.md").read_text(encoding="utf-8")
+    assert "#distribute #docs #public-release" in proj_md
+
+
+def test_blocker_target_status_and_delete_downstream(engine: HouseholdEngine) -> None:
+    proj_hold = engine.create_project("Kitchen Remodel", scope="Shared", status="on_hold")
+    t_hold = engine.create_task("Pick tile", project_id=proj_hold["id"], scope="Shared")
+    t_wait_hold = engine.create_task("Order tile", scope="Alice")
+    engine.add_dependency(t_wait_hold["id"], "task", target_task_id=t_hold["id"])
+
+    enriched = engine.get_task(t_wait_hold["id"])
+    assert enriched is not None
+    assert enriched["blockers"][0]["target_status"] == "todo"
+    assert enriched["blockers"][0]["target_project_status"] == "on_hold"
+
+    # Cancelled blocking task is flagged as target_status == 'cancelled'
+    t_cancel = engine.create_task("Get second quote", scope="Alice")
+    t_wait_cancel = engine.create_task("Compare quotes", scope="Alice")
+    engine.add_dependency(t_wait_cancel["id"], "task", target_task_id=t_cancel["id"])
+    engine.update_task(t_cancel["id"], status="cancelled", actor="Alice")
+    enriched_c = engine.get_task(t_wait_cancel["id"])
+    assert enriched_c is not None
+    assert enriched_c["blockers"][0]["target_status"] == "cancelled"
+
+    # delete_task with delete_downstream=True also trashes open dependent tasks
+    t_parent = engine.create_task("Buy paint", scope="Alice")
+    t_child = engine.create_task("Paint wall", scope="Alice")
+    engine.add_dependency(t_child["id"], "task", target_task_id=t_parent["id"])
+
+    res = engine.delete_task(t_parent["id"], delete_downstream=True, actor="Alice")
+    assert res["trashed"] is True
+    assert res["downstream_deleted_ids"] == [t_child["id"]]
+    assert engine.get_task(t_child["id"]) is None
+    trash_ids = {t["id"] for t in engine.list_trash()["tasks"]}
+    assert {t_parent["id"], t_child["id"]}.issubset(trash_ids)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

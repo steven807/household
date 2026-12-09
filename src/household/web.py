@@ -1,0 +1,870 @@
+"""FastAPI web dashboard + PWA backend for Household Agent."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+from zoneinfo import ZoneInfo
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from household.config import get_household_config, get_members, resolve_member
+from household.engine import ConflictError, HouseholdEngine
+from household.gmail_client import ReadOnlyGmailClient, build_effective_query
+from household.notifications import (
+    NotificationService,
+    notify_task_assigned,
+    notify_tasks_unblocked_by_completion,
+    update_vapid_subject,
+)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+OpenClawRunner = Callable[[str, str], Awaitable[str]]
+OpenClawResetter = Callable[[str], Awaitable[dict[str, Any]]]
+
+
+# ------------------------------------------------------------------
+# Request schemas
+# ------------------------------------------------------------------
+
+
+class ProjectCreate(BaseModel):
+    title: str
+    scope: str | None = None
+    description: str = ""
+    status: str = "active"
+    priority: str | int = "medium"
+    metadata: dict[str, Any] | None = None
+    actor: str = "Shared"
+
+
+class ProjectMove(BaseModel):
+    new_scope: str
+    cascade_tasks: str = "none"
+    actor: str = "Shared"
+
+
+class ProjectUpdate(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    scope: str | None = None
+    status: str | None = None
+    priority: str | int | None = None
+    metadata: dict[str, Any] | None = None
+    complete_open_tasks: bool = False
+    expected_updated_at: str | None = None
+    actor: str = "Shared"
+
+
+class TaskCreate(BaseModel):
+    title: str
+    project_id: str | None = None
+    scope: str | None = None
+    description: str = ""
+    priority: str | int | None = None
+    due_at: str | None = None
+    defer_until: str | None = None
+    recurrence: dict[str, Any] | None = None
+    remind_at: str | None = None
+    tags: list[str] | None = None
+    metadata: dict[str, Any] | None = None
+    actor: str = "Shared"
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    project_id: str | None = None
+    clear_project: bool = False
+    scope: str | None = None
+    status: str | None = None
+    priority: str | int | None = None
+    due_at: str | None = None
+    clear_due_at: bool = False
+    defer_until: str | None = None
+    clear_defer_until: bool = False
+    recurrence: dict[str, Any] | None = None
+    clear_recurrence: bool = False
+    remind_at: str | None = None
+    clear_remind_at: bool = False
+    tags: list[str] | None = None
+    metadata: dict[str, Any] | None = None
+    expected_updated_at: str | None = None
+    actor: str = "Shared"
+
+
+class TaskComplete(BaseModel):
+    actor: str = "Shared"
+    expected_due_at: str | None = None
+
+
+class ChecklistOpsRequest(BaseModel):
+    ops: list[dict[str, Any]]
+    actor: str = "Shared"
+
+
+class DependencyCreate(BaseModel):
+    dep_type: str
+    target_task_id: str | None = None
+    unlock_at: str | None = None
+    description: str = ""
+    source_query: str = ""
+    metadata: dict[str, Any] | None = None
+    actor: str = "Shared"
+
+
+class DependencyResolve(BaseModel):
+    status: str = "satisfied"
+    satisfied_by: str = "Shared"
+    note: str | None = None
+
+
+class DependencyUpdate(BaseModel):
+    description: str | None = None
+    source_query: str | None = None
+    unlock_at: str | None = None
+    actor: str = "Shared"
+
+
+class AgentMessage(BaseModel):
+    message: str = Field(..., min_length=1)
+    sender: str = "Shared"
+
+
+class AgentResetRequest(BaseModel):
+    sender: str = "Shared"
+
+
+class TimezoneUpdate(BaseModel):
+    timezone: str
+    scope: str | None = None
+    set_default_if_unset: bool = True
+    actor: str = "Shared"
+
+
+class DigestSettingsUpdate(BaseModel):
+    scope: str = "Shared"
+    enabled: bool | None = None
+    time: str | None = None
+    actor: str = "Shared"
+
+
+class PushSubscribeRequest(BaseModel):
+    scope: str = "Shared"
+    subscription: dict[str, Any]
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str
+
+
+class PushTestRequest(BaseModel):
+    scope: str = "Shared"
+    title: str = "Household Agent"
+    body: str = "Notifications are working! Tap to open Next Actions."
+
+
+# ------------------------------------------------------------------
+# Default OpenClaw runner
+# ------------------------------------------------------------------
+
+
+def _extract_reply_from_openclaw_json(raw: str) -> str:
+    """Extract the assistant text reply from `openclaw agent --json` output."""
+    text = raw.strip()
+    if not text:
+        return ""
+    # Find the JSON object in stdout (skip any non-JSON preamble if present)
+    start = text.find("{")
+    if start != -1:
+        try:
+            parsed = json.loads(text[start:])
+            # OpenClaw JSON response shapes vary slightly across versions; check common fields
+            for key in ("reply", "text", "message", "output"):
+                val = parsed.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            result = parsed.get("result")
+            if isinstance(result, dict):
+                payloads = result.get("payloads")
+                if isinstance(payloads, list):
+                    parts = [
+                        p.get("text", "")
+                        for p in payloads
+                        if isinstance(p, dict) and p.get("text")
+                    ]
+                    if parts:
+                        return "\n\n".join(parts).strip()
+                for key in ("reply", "text", "summary"):
+                    val = result.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+            payloads = parsed.get("payloads")
+            if isinstance(payloads, list):
+                parts = [
+                    p.get("text", "")
+                    for p in payloads
+                    if isinstance(p, dict) and p.get("text")
+                ]
+                if parts:
+                    return "\n\n".join(parts).strip()
+        except json.JSONDecodeError:
+            pass
+    # Fallback: strip ANSI escape codes
+    return re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", text).strip()
+
+
+async def default_openclaw_runner(message: str, sender: str) -> str:
+    sender_clean = resolve_member(sender) or get_members()[0]
+    session_key = f"agent:main:web-{sender_clean.lower()}"
+    try:
+        tz_name = HouseholdEngine().get_timezone(sender_clean)
+        local_now = datetime.now(timezone.utc).astimezone(ZoneInfo(tz_name))
+        tz_ctx = f" | TZ: {tz_name} | Local: {local_now.strftime('%Y-%m-%d %H:%M %Z')}"
+    except Exception:
+        tz_ctx = ""
+    prompt = f"[Sender: {sender_clean}{tz_ctx}] {message}"
+    openclaw_bin = os.environ.get("OPENCLAW_BIN", "openclaw")
+
+    proc = await asyncio.create_subprocess_exec(
+        openclaw_bin,
+        "agent",
+        "--agent",
+        "main",
+        "--session-key",
+        session_key,
+        "--json",
+        "--message",
+        prompt,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120.0)
+    if proc.returncode != 0:
+        err = stderr.decode("utf-8", errors="replace").strip() or stdout.decode(
+            "utf-8", errors="replace"
+        ).strip()
+        raise RuntimeError(f"OpenClaw exited with code {proc.returncode}: {err}")
+    reply = _extract_reply_from_openclaw_json(stdout.decode("utf-8", errors="replace"))
+    return reply or "(No text reply returned)"
+
+
+async def default_openclaw_resetter(sender: str) -> dict[str, Any]:
+    sender_clean = resolve_member(sender) or get_members()[0]
+    session_key = f"agent:main:web-{sender_clean.lower()}"
+    openclaw_bin = os.environ.get("OPENCLAW_BIN", "openclaw")
+
+    proc = await asyncio.create_subprocess_exec(
+        openclaw_bin,
+        "sessions",
+        "delete",
+        session_key,
+        "--yes",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30.0)
+    if proc.returncode != 0:
+        err = stderr.decode("utf-8", errors="replace").strip() or stdout.decode(
+            "utf-8", errors="replace"
+        ).strip()
+        if "not found" not in err.lower() and "no session" not in err.lower():
+            raise RuntimeError(f"OpenClaw session reset failed ({proc.returncode}): {err}")
+    return {"sender": sender_clean, "session_key": session_key, "reset": True}
+
+
+# ------------------------------------------------------------------
+# FastAPI app factory
+# ------------------------------------------------------------------
+
+
+def create_app(
+    *,
+    db_path: Path | str | None = None,
+    vapid_keys_path: Path | None = None,
+    openclaw_runner: OpenClawRunner | None = None,
+    openclaw_resetter: OpenClawResetter | None = None,
+) -> FastAPI:
+    app = FastAPI(title="Household Next Actions", version="0.1.0")
+    runner = openclaw_runner or default_openclaw_runner
+    resetter = openclaw_resetter or default_openclaw_resetter
+
+    def get_engine() -> HouseholdEngine:
+        return HouseholdEngine(db_path=db_path)
+
+    def get_notifier() -> NotificationService:
+        return NotificationService(db_path=db_path, keys_path=vapid_keys_path)
+
+    # --- Static & PWA routes ---
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    async def manifest() -> FileResponse:
+        return FileResponse(
+            STATIC_DIR / "manifest.webmanifest",
+            media_type="application/manifest+json",
+        )
+
+    @app.get("/sw.js", include_in_schema=False)
+    async def service_worker() -> FileResponse:
+        return FileResponse(
+            STATIC_DIR / "sw.js",
+            media_type="application/javascript",
+            headers={"Service-Worker-Allowed": "/"},
+        )
+
+    @app.get("/icon.svg", include_in_schema=False)
+    async def icon() -> FileResponse:
+        return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
+
+    # --- Health ---
+
+    @app.get("/api/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/config")
+    async def api_config() -> dict[str, Any]:
+        return get_household_config()
+
+    @app.get("/api/version")
+    async def api_version() -> dict[str, str]:
+        return {"version": get_engine().state_version()}
+
+    @app.get("/api/events")
+    async def api_events(request: Request) -> StreamingResponse:
+        async def event_stream():
+            last_version = get_engine().state_version()
+            yield f"event: connected\ndata: {json.dumps({'version': last_version})}\n\n"
+            ticks_since_keepalive = 0
+            while True:
+                if await request.is_disconnected():
+                    break
+                await asyncio.sleep(1.5)
+                current = get_engine().state_version()
+                if current != last_version:
+                    last_version = current
+                    ticks_since_keepalive = 0
+                    yield f"event: update\ndata: {json.dumps({'version': current})}\n\n"
+                else:
+                    ticks_since_keepalive += 1
+                    if ticks_since_keepalive >= 13:  # ~20s keepalive
+                        ticks_since_keepalive = 0
+                        yield ": keepalive\n\n"
+
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    # --- Next Actions & Tasks ---
+
+    @app.get("/api/next-actions")
+    async def api_next_actions(
+        scope: str | None = Query(default=None),
+        include_shared: bool = Query(default=False),
+        project_id: str | None = Query(default=None),
+        tag: str | None = Query(default=None),
+    ) -> list[dict[str, Any]]:
+        return get_engine().next_actions(
+            scope=scope,
+            include_shared=include_shared,
+            project_id=project_id,
+            tag=tag,
+        )
+
+    @app.get("/api/tags")
+    async def api_list_tags(
+        scope: str | None = Query(default=None),
+        include_shared: bool = Query(default=True),
+        include_done: bool = Query(default=False),
+    ) -> list[dict[str, Any]]:
+        return get_engine().list_tags(
+            scope=scope,
+            include_shared=include_shared,
+            include_done=include_done,
+        )
+
+    @app.get("/api/tasks")
+    async def api_list_tasks(
+        project_id: str | None = Query(default=None),
+        scope: str | None = Query(default=None),
+        include_shared: bool = Query(default=False),
+        status: str | None = Query(default=None),
+        tag: str | None = Query(default=None),
+        only_blocked: bool = Query(default=False),
+    ) -> list[dict[str, Any]]:
+        return get_engine().list_tasks(
+            project_id=project_id,
+            scope=scope,
+            include_shared=include_shared,
+            status=status,
+            tag=tag,
+            only_blocked=only_blocked,
+        )
+
+    @app.post("/api/tasks", status_code=201)
+    async def api_create_task(body: TaskCreate) -> dict[str, Any]:
+        try:
+            task = get_engine().create_task(
+                body.title,
+                project_id=body.project_id,
+                scope=body.scope,
+                description=body.description,
+                priority=body.priority,
+                due_at=body.due_at,
+                defer_until=body.defer_until,
+                recurrence=body.recurrence,
+                remind_at=body.remind_at,
+                tags=body.tags,
+                metadata=body.metadata,
+                actor=body.actor,
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        notify_task_assigned(get_notifier(), task, actor=body.actor, is_reassignment=False)
+        return task
+
+    @app.post("/api/tasks/{task_id}/complete")
+    async def api_complete_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
+        try:
+            kwargs: dict[str, Any] = {"actor": body.actor}
+            if "expected_due_at" in body.model_fields_set:
+                kwargs["expected_due_at"] = body.expected_due_at
+            res = get_engine().complete_task(task_id, **kwargs)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if res.get("newly_unblocked"):
+            notify_tasks_unblocked_by_completion(
+                get_notifier(),
+                res["task"],
+                res["newly_unblocked"],
+                actor=body.actor,
+            )
+        return res
+
+    @app.post("/api/tasks/{task_id}/reopen")
+    async def api_reopen_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
+        try:
+            return get_engine().reopen_task(task_id, actor=body.actor)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.patch("/api/tasks/{task_id}")
+    async def api_update_task(task_id: str, body: TaskUpdate) -> dict[str, Any]:
+        engine = get_engine()
+        prev_task = engine.get_task(task_id) if body.scope is not None else None
+        try:
+            updated = engine.update_task(
+                task_id,
+                title=body.title,
+                description=body.description,
+                project_id=body.project_id,
+                clear_project=body.clear_project,
+                scope=body.scope,
+                status=body.status,
+                priority=body.priority,
+                due_at=body.due_at,
+                clear_due_at=body.clear_due_at,
+                defer_until=body.defer_until,
+                clear_defer_until=body.clear_defer_until,
+                recurrence=body.recurrence,
+                clear_recurrence=body.clear_recurrence,
+                remind_at=body.remind_at,
+                clear_remind_at=body.clear_remind_at,
+                tags=body.tags,
+                metadata=body.metadata,
+                expected_updated_at=body.expected_updated_at,
+                actor=body.actor,
+            )
+        except ConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": str(exc),
+                    "expected_updated_at": exc.expected_updated_at,
+                    "actual_updated_at": exc.actual_updated_at,
+                    "current": exc.current,
+                },
+            ) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if (
+            body.scope is not None
+            and prev_task is not None
+            and str(prev_task.get("scope", "")).lower() != str(updated.get("scope", "")).lower()
+        ):
+            notify_task_assigned(get_notifier(), updated, actor=body.actor, is_reassignment=True)
+        return updated
+
+    @app.delete("/api/tasks/{task_id}")
+    async def api_delete_task(
+        task_id: str,
+        permanent: bool = Query(default=False),
+        delete_downstream: bool = Query(default=False),
+        actor: str = Query(default="Shared"),
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().delete_task(
+                task_id,
+                permanent=permanent,
+                delete_downstream=delete_downstream,
+                actor=actor,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/tasks/{task_id}/restore")
+    async def api_restore_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
+        try:
+            return get_engine().restore_task(task_id, actor=body.actor)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # --- Projects ---
+
+    @app.get("/api/projects")
+    async def api_list_projects(
+        scope: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+    ) -> list[dict[str, Any]]:
+        return get_engine().list_projects(scope=scope, status=status)
+
+    @app.post("/api/projects", status_code=201)
+    async def api_create_project(body: ProjectCreate) -> dict[str, Any]:
+        try:
+            return get_engine().create_project(
+                body.title,
+                scope=body.scope,
+                description=body.description,
+                status=body.status,
+                priority=body.priority,
+                metadata=body.metadata,
+                actor=body.actor,
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/projects/{project_id}/move")
+    async def api_move_project(project_id: str, body: ProjectMove) -> dict[str, Any]:
+        try:
+            return get_engine().move_project_scope(
+                project_id,
+                body.new_scope,
+                cascade_tasks=body.cascade_tasks,
+                actor=body.actor,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.patch("/api/projects/{project_id}")
+    async def api_update_project(project_id: str, body: ProjectUpdate) -> dict[str, Any]:
+        try:
+            return get_engine().update_project(
+                project_id,
+                title=body.title,
+                description=body.description,
+                scope=body.scope,
+                status=body.status,
+                priority=body.priority,
+                metadata=body.metadata,
+                complete_open_tasks=body.complete_open_tasks,
+                expected_updated_at=body.expected_updated_at,
+                actor=body.actor,
+            )
+        except ConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": str(exc),
+                    "expected_updated_at": exc.expected_updated_at,
+                    "actual_updated_at": exc.actual_updated_at,
+                    "current": exc.current,
+                },
+            ) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/projects/{project_id}")
+    async def api_delete_project(
+        project_id: str,
+        delete_tasks: bool = Query(default=False),
+        permanent: bool = Query(default=False),
+        actor: str = Query(default="Shared"),
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().delete_project(
+                project_id,
+                delete_tasks=delete_tasks,
+                permanent=permanent,
+                actor=actor,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/projects/{project_id}/restore")
+    async def api_restore_project(
+        project_id: str,
+        restore_tasks: bool = Query(default=True),
+        actor: str = Query(default="Shared"),
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().restore_project(
+                project_id, restore_tasks=restore_tasks, actor=actor
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    # --- Trash ---
+
+    @app.get("/api/trash")
+    async def api_list_trash() -> dict[str, Any]:
+        return get_engine().list_trash()
+
+    @app.post("/api/trash/empty")
+    async def api_empty_trash(body: TaskComplete) -> dict[str, Any]:
+        return get_engine().empty_trash(actor=body.actor)
+
+    # --- Activity Log ---
+
+    @app.get("/api/activity")
+    async def api_list_activity(
+        limit: int = Query(default=25, ge=1, le=500),
+        before_id: int | None = Query(default=None),
+        entity_type: str | None = Query(default=None),
+        entity_id: str | None = Query(default=None),
+        actor: str | None = Query(default=None),
+        automations_only: bool = Query(default=False),
+    ) -> list[dict[str, Any]]:
+        return get_engine().list_activity(
+            limit=limit,
+            before_id=before_id,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            actor=actor,
+            automations_only=automations_only,
+        )
+
+    # --- Settings (Timezone) ---
+
+    @app.get("/api/settings/timezone")
+    async def api_get_timezones() -> dict[str, Any]:
+        return get_engine().get_all_timezones()
+
+    @app.post("/api/settings/timezone")
+    async def api_set_timezone(body: TimezoneUpdate) -> dict[str, Any]:
+        try:
+            return get_engine().set_timezone(
+                body.timezone,
+                scope=body.scope,
+                set_default_if_unset=body.set_default_if_unset,
+                actor=body.actor,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/settings/digest")
+    async def api_get_digest_settings(
+        scope: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        eng = get_engine()
+        if scope:
+            try:
+                return eng.get_digest_settings(scope)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return eng.get_all_digest_settings()
+
+    @app.post("/api/settings/digest")
+    async def api_set_digest_settings(body: DigestSettingsUpdate) -> dict[str, Any]:
+        try:
+            return get_engine().set_digest_settings(
+                body.scope,
+                enabled=body.enabled,
+                time=body.time,
+                actor=body.actor,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # --- Dependencies ---
+
+    @app.post("/api/tasks/{task_id}/checklist")
+    async def api_apply_checklist_ops(
+        task_id: str, body: ChecklistOpsRequest
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().apply_checklist_ops(
+                task_id, body.ops, actor=body.actor
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/tasks/{task_id}/dependencies", status_code=201)
+    async def api_add_dependency(task_id: str, body: DependencyCreate) -> dict[str, Any]:
+        try:
+            return get_engine().add_dependency(
+                task_id,
+                body.dep_type,
+                target_task_id=body.target_task_id,
+                unlock_at=body.unlock_at,
+                description=body.description,
+                source_query=body.source_query,
+                metadata=body.metadata,
+                actor=body.actor,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/dependencies/{dependency_id}/resolve")
+    async def api_resolve_dependency(
+        dependency_id: str, body: DependencyResolve
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().resolve_dependency(
+                dependency_id,
+                status=body.status,
+                satisfied_by=body.satisfied_by,
+                note=body.note,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.patch("/api/dependencies/{dependency_id}")
+    async def api_update_dependency(
+        dependency_id: str, body: DependencyUpdate
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().update_dependency(
+                dependency_id,
+                description=body.description,
+                source_query=body.source_query,
+                unlock_at=body.unlock_at,
+                actor=body.actor,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/gmail/test-query")
+    async def api_gmail_test_query(
+        q: str = Query(..., min_length=1),
+        max_results: int = Query(default=3, ge=1, le=10),
+    ) -> dict[str, Any]:
+        """Run a strictly read-only Gmail search preview for testing email blocker queries."""
+        try:
+            client = ReadOnlyGmailClient()
+            effective_q = build_effective_query(q, client.policy)
+            matches = client.search_messages(q, max_results=max_results, include_body=False)
+            return {
+                "query": q,
+                "effective_query": effective_q,
+                "count": len(matches),
+                "matches": [
+                    {
+                        "id": m.get("id", ""),
+                        "subject": m.get("subject", "(no subject)"),
+                        "from": m.get("from", ""),
+                        "date": m.get("date", ""),
+                    }
+                    for m in matches
+                ],
+            }
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    # --- OpenClaw Natural Language Endpoint ---
+
+    @app.post("/api/agent")
+    async def api_agent(body: AgentMessage) -> dict[str, Any]:
+        try:
+            reply = await runner(body.message, body.sender)
+            return {"sender": body.sender, "reply": reply}
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="OpenClaw timed out") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @app.post("/api/agent/reset")
+    async def api_agent_reset(body: AgentResetRequest) -> dict[str, Any]:
+        try:
+            return await resetter(body.sender)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    # --- Native Web Push (PWA) ---
+
+    @app.get("/api/push/vapid-public-key")
+    async def api_vapid_key() -> dict[str, str]:
+        return {"publicKey": get_notifier().public_key()}
+
+    @app.post("/api/push/subscribe")
+    async def api_push_subscribe(
+        body: PushSubscribeRequest, request: Request
+    ) -> dict[str, Any]:
+        try:
+            ua = request.headers.get("user-agent", "")
+            origin = request.headers.get("origin") or str(request.base_url).rstrip("/")
+            if origin.startswith("https://"):
+                update_vapid_subject(origin, keys_path=vapid_keys_path)
+            return get_notifier().subscribe(body.scope, body.subscription, user_agent=ua)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/push/unsubscribe")
+    async def api_push_unsubscribe(body: PushUnsubscribeRequest) -> dict[str, Any]:
+        removed = get_notifier().unsubscribe(body.endpoint)
+        return {"removed": removed}
+
+    @app.post("/api/push/test")
+    async def api_push_test(body: PushTestRequest) -> JSONResponse:
+        res = get_notifier().send_push(body.title, body.body, scope=body.scope, url="/")
+        return JSONResponse(res)
+
+    return app
+
+
+app = create_app()
+
+
+def main() -> None:
+    host = os.environ.get("HOUSEHOLD_WEB_HOST", "127.0.0.1")
+    port = int(os.environ.get("HOUSEHOLD_WEB_PORT", "8787"))
+    uvicorn.run(
+        "household.web:app",
+        host=host,
+        port=port,
+        reload=False,
+    )
+
+
+if __name__ == "__main__":
+    main()

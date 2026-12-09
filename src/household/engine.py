@@ -1,0 +1,2401 @@
+"""Core domain logic: projects, tasks, dependency resolution, and Next Actions."""
+
+from __future__ import annotations
+
+import calendar
+from collections.abc import Iterator
+from contextlib import contextmanager
+import json
+import os
+import re
+import sqlite3
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from household.config import SHARED_SCOPE, get_members, resolve_member
+from household.db import connect, init_db
+
+
+def validate_timezone(tz_name: str) -> ZoneInfo:
+    """Validate and return a ZoneInfo for an IANA timezone name (e.g. 'America/Los_Angeles')."""
+    name = (tz_name or "").strip()
+    if not name:
+        raise ValueError("Timezone name cannot be empty")
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, KeyError, ValueError) as exc:
+        raise ValueError(f"Invalid IANA timezone: {tz_name!r}") from exc
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def utc_now_iso() -> str:
+    return utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(
+    value: str | None,
+    *,
+    tz: ZoneInfo | None = None,
+    end_of_day: bool = False,
+) -> datetime | None:
+    """Parse an ISO-8601 date or datetime string into an aware UTC datetime.
+
+    - Date-only strings (`YYYY-MM-DD`) are treated as floating calendar dates in `tz`
+      (start of day 00:00:00 by default, or 23:59:59 when `end_of_day=True`).
+    - Naive datetimes (`YYYY-MM-DDTHH:MM`) are interpreted in `tz` (or UTC if None).
+    - Offset-aware datetimes (`...Z` or `...+HH:MM`) are fixed instants converted to UTC.
+    """
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    target_tz = tz or timezone.utc
+    if len(raw) == 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
+        suffix = "T23:59:59" if end_of_day else "T00:00:00"
+        return datetime.fromisoformat(f"{raw}{suffix}").replace(tzinfo=target_tz).astimezone(timezone.utc)
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    dt = datetime.fromisoformat(raw)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=target_tz)
+    return dt.astimezone(timezone.utc)
+
+
+def parse_reminder_iso(value: str | None, *, tz: ZoneInfo | None = None) -> datetime | None:
+    """Parse a reminder ISO datetime into aware UTC (naive datetimes use `tz` or host local timezone)."""
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    local_tz = tz or datetime.now().astimezone().tzinfo or timezone.utc
+    if len(raw) == 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
+        dt = datetime.fromisoformat(f"{raw}T09:00:00").replace(tzinfo=local_tz)
+        return dt.astimezone(timezone.utc)
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    dt = datetime.fromisoformat(raw)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=local_tz)
+    return dt.astimezone(timezone.utc)
+
+
+def normalize_remind_at(value: str | None, *, tz: ZoneInfo | None = None) -> str | None:
+    """Validate and normalize a reminder timestamp.
+
+    - Offset-aware timestamps (`...Z` / `...+HH:MM`) are normalized to UTC (`...Z`).
+    - Naive wall-clock datetimes (`YYYY-MM-DDTHH:MM`) are preserved as floating local wall-clock strings
+      so they stay aligned to local time across DST and travel.
+    """
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    if len(raw) == 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
+        return f"{raw}T09:00"
+    if raw.endswith("Z") or re.search(r"[+-]\d{2}:?\d{2}$", raw):
+        dt = parse_reminder_iso(raw, tz=tz)
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ") if dt else None
+    dt = datetime.fromisoformat(raw)
+    return dt.strftime("%Y-%m-%dT%H:%M")
+
+
+def normalize_tag(raw: Any) -> str:
+    """Normalize a single tag into a lowercase slug without leading '#'."""
+    text = str(raw or "").strip().lstrip("#").lower()
+    text = re.sub(r"\s+", "-", text)
+    text = re.sub(r"[^a-z0-9_-]", "", text)
+    return text.strip("-_")
+
+
+def normalize_tags(items: list[Any] | str | None) -> list[str]:
+    """Normalize a list (or comma/space-separated string) of tags into unique slugs."""
+    if not items:
+        return []
+    raw_list = re.split(r"[,\s]+", items) if isinstance(items, str) else list(items)
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_list:
+        slug = normalize_tag(item)
+        if slug and slug not in seen:
+            seen.add(slug)
+            out.append(slug)
+    return out
+
+
+def normalize_checklist(items: list[Any] | None) -> list[dict[str, Any]]:
+    """Normalize a checklist of strings or {id?, text, done} dicts into [{id, text, done}]."""
+    if not items:
+        return []
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in items:
+        if isinstance(item, str):
+            text = item.strip()
+            if text:
+                cid = uuid.uuid4().hex[:8]
+                seen_ids.add(cid)
+                out.append({"id": cid, "text": text, "done": False})
+        elif isinstance(item, dict):
+            text = str(item.get("text", "")).strip()
+            if text:
+                raw_id = str(item.get("id") or "").strip()
+                cid = raw_id if raw_id and raw_id not in seen_ids else uuid.uuid4().hex[:8]
+                seen_ids.add(cid)
+                out.append({"id": cid, "text": text, "done": bool(item.get("done", False))})
+    return out
+
+
+def slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:48] or "project"
+
+
+def _loads_json(raw: str | None) -> dict[str, Any]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {"value": parsed}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _dumps_json(data: dict[str, Any] | None) -> str:
+    return json.dumps(data or {}, sort_keys=True)
+
+
+PRIORITY_RANK: dict[str, int] = {"low": 1, "medium": 2, "high": 3}
+RECURRENCE_FREQUENCIES: tuple[str, ...] = ("daily", "weekly", "monthly", "yearly")
+RECURRENCE_MODES: tuple[str, ...] = ("schedule", "after_completion")
+
+
+def normalize_recurrence(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Validate and normalize a recurrence rule dict, or return None if disabled."""
+    if not value:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("recurrence must be a dict or None")
+    freq = str(value.get("frequency", "")).strip().lower()
+    if not freq or freq == "none":
+        return None
+    if freq not in RECURRENCE_FREQUENCIES:
+        raise ValueError(
+            f"Invalid recurrence frequency '{freq}'. Expected one of {RECURRENCE_FREQUENCIES}."
+        )
+    try:
+        interval = int(value.get("interval", 1))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("recurrence.interval must be an integer >= 1") from exc
+    if interval < 1:
+        raise ValueError("recurrence.interval must be >= 1")
+
+    mode = str(value.get("mode", "schedule")).strip().lower()
+    if mode not in RECURRENCE_MODES:
+        raise ValueError(
+            f"Invalid recurrence mode '{mode}'. Expected 'schedule' or 'after_completion'."
+        )
+    try:
+        lead_days = int(value.get("lead_days", 0))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("recurrence.lead_days must be an integer >= 0") from exc
+    if lead_days < 0:
+        raise ValueError("recurrence.lead_days must be >= 0")
+
+    return {
+        "frequency": freq,
+        "interval": interval,
+        "mode": mode,
+        "lead_days": lead_days,
+    }
+
+
+def _add_recurrence_interval(anchor: date, frequency: str, interval: int) -> date:
+    if frequency == "daily":
+        return anchor + timedelta(days=interval)
+    if frequency == "weekly":
+        return anchor + timedelta(weeks=interval)
+    if frequency == "monthly":
+        total_months = (anchor.year * 12 + (anchor.month - 1)) + interval
+        year = total_months // 12
+        month = (total_months % 12) + 1
+        max_day = calendar.monthrange(year, month)[1]
+        return date(year, month, min(anchor.day, max_day))
+    if frequency == "yearly":
+        year = anchor.year + interval
+        max_day = calendar.monthrange(year, anchor.month)[1]
+        return date(year, anchor.month, min(anchor.day, max_day))
+    raise ValueError(f"Unsupported frequency: {frequency}")
+
+
+def compute_next_occurrence_dates(
+    recurrence: dict[str, Any],
+    *,
+    completed_on: date,
+    previous_due_at: str | None = None,
+) -> tuple[str, str | None]:
+    """Compute (next_due_at_iso, next_defer_until_iso) for a repeating task."""
+    freq = recurrence["frequency"]
+    interval = recurrence["interval"]
+    mode = recurrence["mode"]
+    lead_days = recurrence["lead_days"]
+
+    if mode == "after_completion":
+        next_due = _add_recurrence_interval(completed_on, freq, interval)
+    else:
+        prev_dt = parse_iso(previous_due_at)
+        anchor = prev_dt.date() if prev_dt is not None else completed_on
+        next_due = _add_recurrence_interval(anchor, freq, interval)
+        while next_due <= completed_on:
+            next_due = _add_recurrence_interval(next_due, freq, interval)
+
+    defer_date = next_due - timedelta(days=lead_days)
+    defer_iso = defer_date.isoformat() if defer_date > completed_on else None
+    return next_due.isoformat(), defer_iso
+
+
+def normalize_priority(value: str | int | None, *, allow_inherit: bool = False) -> str:
+    """Normalize priority to 'high', 'medium', 'low', or (for tasks) 'inherit'."""
+    if value is None:
+        return "inherit" if allow_inherit else "medium"
+    if isinstance(value, int):
+        if value == 0:
+            return "inherit" if allow_inherit else "medium"
+        if value >= 2:
+            return "high"
+        if value < 0:
+            return "low"
+        return "medium"
+    raw = str(value).strip().lower()
+    if not raw or raw in ("inherit", "default", "0"):
+        return "inherit" if allow_inherit else "medium"
+    if raw in ("high", "h", "urgent", "2", "3"):
+        return "high"
+    if raw in ("low", "l", "-1"):
+        return "low"
+    if raw in ("medium", "med", "m", "normal", "1"):
+        return "medium"
+    raise ValueError(f"Invalid priority '{value}'. Expected 'high', 'medium', or 'low'.")
+
+
+def default_scope_for_actor(actor: str | None) -> str:
+    """Resolve the default scope for a given actor/sender (member name, or 'Shared' if unspecified)."""
+    return resolve_member(actor) or SHARED_SCOPE
+
+
+_UNSET: Any = object()
+
+
+class ConflictError(RuntimeError):
+    """Raised when an optimistic concurrency check (`expected_updated_at`) fails."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        entity_type: str,
+        entity_id: str,
+        expected_updated_at: str,
+        actual_updated_at: str,
+        current: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.entity_type = entity_type
+        self.entity_id = entity_id
+        self.expected_updated_at = expected_updated_at
+        self.actual_updated_at = actual_updated_at
+        self.current = current
+
+
+class HouseholdEngine:
+    """High-level interface for managing household projects, tasks, and blockers."""
+
+    def __init__(self, db_path: Path | str | None = None) -> None:
+        self.db_path = init_db(db_path)
+
+    @contextmanager
+    def _conn(self) -> Iterator[sqlite3.Connection]:
+        conn = connect(self.db_path)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------------
+    # Timezone settings (household default + per-member IANA timezones)
+    # ------------------------------------------------------------------
+
+    def _resolve_tz_in_conn(
+        self, conn: sqlite3.Connection, scope: str | None = None
+    ) -> ZoneInfo:
+        candidates: list[str] = []
+        if scope and scope.strip().lower() != "shared":
+            row = conn.execute(
+                "SELECT value FROM settings WHERE key = ?",
+                (f"timezone.scope.{scope.strip().lower()}",),
+            ).fetchone()
+            if row and row["value"]:
+                candidates.append(str(row["value"]))
+        row_def = conn.execute(
+            "SELECT value FROM settings WHERE key = 'timezone.default'"
+        ).fetchone()
+        if row_def and row_def["value"]:
+            candidates.append(str(row_def["value"]))
+        env_tz = os.environ.get("HOUSEHOLD_TIMEZONE", "").strip()
+        if env_tz:
+            candidates.append(env_tz)
+        for name in candidates:
+            try:
+                return ZoneInfo(name)
+            except (ZoneInfoNotFoundError, KeyError, ValueError):
+                continue
+        return ZoneInfo("UTC")
+
+    def get_timezone(self, scope: str | None = None) -> str:
+        """Return the resolved IANA timezone name for a scope (or household default)."""
+        with self._conn() as conn:
+            return self._resolve_tz_in_conn(conn, scope).key
+
+    def get_all_timezones(self) -> dict[str, Any]:
+        """Return the household default timezone and any per-scope overrides."""
+        with self._conn() as conn:
+            default_tz = self._resolve_tz_in_conn(conn, None).key
+            rows = conn.execute(
+                "SELECT key, value FROM settings WHERE key LIKE 'timezone.scope.%'"
+            ).fetchall()
+            scopes = {
+                r["key"].removeprefix("timezone.scope."): r["value"]
+                for r in rows
+            }
+        return {"default": default_tz, "scopes": scopes}
+
+    def set_timezone(
+        self,
+        tz_name: str,
+        *,
+        scope: str | None = None,
+        set_default_if_unset: bool = False,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Persist a validated IANA timezone for a member scope or as household default."""
+        zi = validate_timezone(tz_name)
+        now_iso = utc_now_iso()
+        key = (
+            f"timezone.scope.{scope.strip().lower()}"
+            if scope and scope.strip().lower() != "shared"
+            else "timezone.default"
+        )
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                (key, zi.key, now_iso),
+            )
+            if set_default_if_unset and key != "timezone.default":
+                conn.execute(
+                    "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES ('timezone.default', ?, ?)",
+                    (zi.key, now_iso),
+                )
+            self._log(
+                conn,
+                "setting",
+                key,
+                "updated",
+                actor=actor,
+                details={"timezone": zi.key, "scope": scope},
+            )
+        return self.get_all_timezones()
+
+    def get_digest_settings(self, scope: str) -> dict[str, Any]:
+        """Return per-member morning briefing settings (enabled, time HH:MM, last_sent_date)."""
+        clean_scope = scope.strip()
+        if not clean_scope or clean_scope.lower() == "shared":
+            raise ValueError("Digest settings require a configured member scope.")
+        key = f"digest.scope.{clean_scope.lower()}"
+        sent_key = f"digest.last_sent.{clean_scope.lower()}"
+        enabled = False
+        send_time = "08:00"
+        last_sent_date: str | None = None
+        with self._conn() as conn:
+            tz_name = self._resolve_tz_in_conn(conn, clean_scope).key
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            if row and row["value"]:
+                try:
+                    data = json.loads(row["value"])
+                    if isinstance(data, dict):
+                        enabled = bool(data.get("enabled", False))
+                        if isinstance(data.get("time"), str) and re.fullmatch(
+                            r"(?:[01]\d|2[0-3]):[0-5]\d", data["time"].strip()
+                        ):
+                            send_time = data["time"].strip()
+                except Exception:
+                    pass
+            row_sent = conn.execute(
+                "SELECT value FROM settings WHERE key = ?", (sent_key,)
+            ).fetchone()
+            if row_sent and row_sent["value"]:
+                last_sent_date = str(row_sent["value"])
+        return {
+            "scope": clean_scope,
+            "enabled": enabled,
+            "time": send_time,
+            "last_sent_date": last_sent_date,
+            "timezone": tz_name,
+        }
+
+    def get_all_digest_settings(self) -> dict[str, dict[str, Any]]:
+        """Return morning briefing settings for all configured household members."""
+        return {m: self.get_digest_settings(m) for m in get_members()}
+
+    def set_digest_settings(
+        self,
+        scope: str,
+        *,
+        enabled: bool | None = None,
+        time: str | None = None,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Update per-member morning briefing enabled flag and/or HH:MM local time."""
+        current = self.get_digest_settings(scope)
+        next_enabled = current["enabled"] if enabled is None else bool(enabled)
+        next_time = current["time"]
+        if time is not None:
+            candidate = str(time).strip()
+            if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", candidate):
+                raise ValueError(f"Invalid digest time '{time}'; expected 24-hour HH:MM (e.g. '08:00').")
+            next_time = candidate
+        key = f"digest.scope.{current['scope'].lower()}"
+        now_iso = utc_now_iso()
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                (key, json.dumps({"enabled": next_enabled, "time": next_time}), now_iso),
+            )
+            self._log(
+                conn,
+                "setting",
+                key,
+                "updated",
+                actor=actor,
+                details={"scope": current["scope"], "enabled": next_enabled, "time": next_time},
+            )
+        return self.get_digest_settings(current["scope"])
+
+    def mark_digest_sent(self, scope: str, local_date: str) -> None:
+        """Record the member's local YYYY-MM-DD date on which a morning briefing was sent."""
+        clean_scope = scope.strip().lower()
+        key = f"digest.last_sent.{clean_scope}"
+        now_iso = utc_now_iso()
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                (key, local_date, now_iso),
+            )
+
+    def _next_seq_id(self, conn: sqlite3.Connection, counter: str, prefix: str) -> str:
+        conn.execute(
+            "INSERT INTO counters (name, value) VALUES (?, 1) "
+            "ON CONFLICT(name) DO UPDATE SET value = value + 1",
+            (counter,),
+        )
+        val = conn.execute(
+            "SELECT value FROM counters WHERE name = ?", (counter,)
+        ).fetchone()["value"]
+        return f"{prefix}-{val}"
+
+    def _log(
+        self,
+        conn: sqlite3.Connection,
+        entity_type: str,
+        entity_id: str,
+        action: str,
+        actor: str = "system",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        conn.execute(
+            "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (entity_type, entity_id, action, actor, _dumps_json(details), utc_now_iso()),
+        )
+
+    def state_version(self) -> str:
+        """Return a fast, cross-process version token that changes on any DB mutation."""
+        with self._conn() as conn:
+            act = conn.execute("SELECT COALESCE(MAX(id), 0) AS v FROM activity_log").fetchone()["v"]
+            t_row = conn.execute(
+                "SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS u FROM tasks"
+            ).fetchone()
+            p_row = conn.execute(
+                "SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS u FROM projects"
+            ).fetchone()
+            d_row = conn.execute(
+                "SELECT COUNT(*) AS c, COALESCE(MAX(satisfied_at), '') AS s FROM dependencies"
+            ).fetchone()
+        return f"{act}:{t_row['c']}:{t_row['u']}:{p_row['c']}:{p_row['u']}:{d_row['c']}:{d_row['s']}"
+
+    # ------------------------------------------------------------------
+    # Projects
+    # ------------------------------------------------------------------
+
+    def _resolve_project_id(
+        self, conn: sqlite3.Connection, ref: str, *, include_deleted: bool = False
+    ) -> str | None:
+        """Resolve a project reference by exact ID or unique case-insensitive title."""
+        del_clause = "" if include_deleted else " AND deleted_at IS NULL"
+        row = conn.execute(
+            f"SELECT id FROM projects WHERE id = ?{del_clause}", (ref,)
+        ).fetchone()
+        if row:
+            return str(row["id"])
+        matches = conn.execute(
+            f"SELECT id FROM projects WHERE LOWER(title) = LOWER(?){del_clause}", (ref,)
+        ).fetchall()
+        if len(matches) == 1:
+            return str(matches[0]["id"])
+        if len(matches) > 1:
+            ids = ", ".join(str(r["id"]) for r in matches)
+            raise ValueError(f"Ambiguous project title '{ref}'; use project ID instead ({ids})")
+        return None
+
+    def create_project(
+        self,
+        title: str,
+        *,
+        scope: str | None = None,
+        description: str = "",
+        status: str = "active",
+        priority: str | int = "medium",
+        project_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
+        norm_priority = normalize_priority(priority, allow_inherit=False)
+        now = utc_now_iso()
+        with self._conn() as conn:
+            if project_id:
+                base_id = slugify(project_id)
+                pid = base_id
+                suffix = 2
+                while conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone():
+                    pid = f"{base_id}-{suffix}"
+                    suffix += 1
+            else:
+                pid = self._next_seq_id(conn, "project", "p")
+                while conn.execute("SELECT 1 FROM projects WHERE id = ?", (pid,)).fetchone():
+                    pid = self._next_seq_id(conn, "project", "p")
+            conn.execute(
+                "INSERT INTO projects (id, title, description, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (pid, title, description, resolved_scope, status, norm_priority, _dumps_json(metadata), now, now),
+            )
+            self._log(
+                conn,
+                "project",
+                pid,
+                "created",
+                actor=actor,
+                details={"title": title, "scope": resolved_scope, "priority": norm_priority},
+            )
+        return self.get_project(pid)  # type: ignore[return-value]
+
+    def get_project(
+        self, project_id: str, *, include_deleted: bool = False
+    ) -> dict[str, Any] | None:
+        with self._conn() as conn:
+            resolved = self._resolve_project_id(conn, project_id, include_deleted=include_deleted)
+            if not resolved:
+                return None
+            del_clause = "" if include_deleted else " AND deleted_at IS NULL"
+            row = conn.execute(
+                f"SELECT * FROM projects WHERE id = ?{del_clause}", (resolved,)
+            ).fetchone()
+            if not row:
+                return None
+            return self._row_to_project(row)
+
+    def list_projects(
+        self,
+        *,
+        scope: str | None = None,
+        status: str | None = None,
+        include_deleted: bool = False,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_deleted:
+            clauses.append("deleted_at IS NULL")
+        if scope:
+            clauses.append("LOWER(scope) = LOWER(?)")
+            params.append(scope)
+        if status:
+            clauses.append("LOWER(status) = LOWER(?)")
+            params.append(status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"SELECT * FROM projects {where} ORDER BY updated_at DESC"
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+            projects = [self._row_to_project(r) for r in rows]
+        projects.sort(key=lambda p: (-PRIORITY_RANK.get(p["priority"], 2), p["title"].lower()))
+        return projects
+
+    def update_project(
+        self,
+        project_id: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        scope: str | None = None,
+        status: str | None = None,
+        priority: str | int | None = None,
+        metadata: dict[str, Any] | None = None,
+        merge_metadata: bool = True,
+        complete_open_tasks: bool = False,
+        expected_updated_at: str | None = None,
+        actor: str = "system",
+    ) -> dict[str, Any]:
+        with self._conn() as conn:
+            resolved_id = self._resolve_project_id(conn, project_id)
+            if not resolved_id:
+                raise KeyError(f"Project not found: {project_id}")
+            project_id = resolved_id
+            existing = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+            if not existing:
+                raise KeyError(f"Project not found: {project_id}")
+            if expected_updated_at is not None and existing["updated_at"] != expected_updated_at:
+                raise ConflictError(
+                    f"Project {project_id} was updated elsewhere since you opened it.",
+                    entity_type="project",
+                    entity_id=project_id,
+                    expected_updated_at=expected_updated_at,
+                    actual_updated_at=str(existing["updated_at"]),
+                    current=self._row_to_project(existing),
+                )
+            updates: dict[str, Any] = {}
+            if title is not None:
+                updates["title"] = title
+            if description is not None:
+                updates["description"] = description
+            if scope is not None:
+                updates["scope"] = scope
+            if status is not None:
+                updates["status"] = status
+            if priority is not None:
+                updates["priority"] = normalize_priority(priority, allow_inherit=False)
+            if metadata is not None:
+                if merge_metadata:
+                    merged = _loads_json(existing["metadata"])
+                    merged.update(metadata)
+                    updates["metadata"] = _dumps_json(merged)
+                else:
+                    updates["metadata"] = _dumps_json(metadata)
+            if updates:
+                now_iso = utc_now_iso()
+                updates["updated_at"] = now_iso
+                set_sql = ", ".join(f"{k} = ?" for k in updates)
+                conn.execute(
+                    f"UPDATE projects SET {set_sql} WHERE id = ?",
+                    [*updates.values(), project_id],
+                )
+                completed_task_ids: list[str] = []
+                if complete_open_tasks and status and status.lower() == "completed":
+                    open_rows = conn.execute(
+                        "SELECT id FROM tasks WHERE project_id = ? AND status IN ('todo', 'in_progress')",
+                        (project_id,),
+                    ).fetchall()
+                    completed_task_ids = [r["id"] for r in open_rows]
+                    if completed_task_ids:
+                        conn.execute(
+                            "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? "
+                            "WHERE project_id = ? AND status IN ('todo', 'in_progress')",
+                            (now_iso, now_iso, project_id),
+                        )
+                self._log(
+                    conn,
+                    "project",
+                    project_id,
+                    "updated",
+                    actor=actor,
+                    details={**updates, **({"completed_task_ids": completed_task_ids} if completed_task_ids else {})},
+                )
+        return self.get_project(project_id)  # type: ignore[return-value]
+
+    def move_project_scope(
+        self,
+        project_id: str,
+        new_scope: str,
+        *,
+        cascade_tasks: str = "none",
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Move a project to a different scope (e.g., member <-> Shared).
+
+        cascade_tasks:
+          - 'none': update only the project's scope; keep individual task scopes intact.
+          - 'matching': also move open tasks whose scope matched the project's old scope.
+          - 'all': also move all open tasks in this project to new_scope.
+        """
+        if cascade_tasks not in ("none", "matching", "all"):
+            raise ValueError("cascade_tasks must be 'none', 'matching', or 'all'")
+
+        now = utc_now_iso()
+        updated_task_ids: list[str] = []
+        with self._conn() as conn:
+            resolved_id = self._resolve_project_id(conn, project_id)
+            if not resolved_id:
+                raise KeyError(f"Project not found: {project_id}")
+            project_id = resolved_id
+            existing = conn.execute(
+                "SELECT * FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Project not found: {project_id}")
+            from_scope = existing["scope"]
+
+            conn.execute(
+                "UPDATE projects SET scope = ?, updated_at = ? WHERE id = ?",
+                (new_scope, now, project_id),
+            )
+
+            if cascade_tasks == "matching":
+                rows = conn.execute(
+                    "SELECT id FROM tasks WHERE project_id = ? "
+                    "AND status IN ('todo', 'in_progress') AND LOWER(scope) = LOWER(?)",
+                    (project_id, from_scope),
+                ).fetchall()
+                updated_task_ids = [r["id"] for r in rows]
+            elif cascade_tasks == "all":
+                rows = conn.execute(
+                    "SELECT id FROM tasks WHERE project_id = ? "
+                    "AND status IN ('todo', 'in_progress')",
+                    (project_id,),
+                ).fetchall()
+                updated_task_ids = [r["id"] for r in rows]
+
+            for tid in updated_task_ids:
+                conn.execute(
+                    "UPDATE tasks SET scope = ?, updated_at = ? WHERE id = ?",
+                    (new_scope, now, tid),
+                )
+
+            self._log(
+                conn,
+                "project",
+                project_id,
+                "scope_moved",
+                actor=actor,
+                details={
+                    "from_scope": from_scope,
+                    "to_scope": new_scope,
+                    "cascade_tasks": cascade_tasks,
+                    "updated_task_ids": updated_task_ids,
+                },
+            )
+
+        return {
+            "project": self.get_project(project_id),
+            "from_scope": from_scope,
+            "to_scope": new_scope,
+            "cascade_tasks": cascade_tasks,
+            "updated_task_ids": updated_task_ids,
+        }
+
+    def delete_project(
+        self,
+        project_id: str,
+        *,
+        delete_tasks: bool = False,
+        permanent: bool = False,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Soft-delete (Trash) a project by default; pass permanent=True to purge forever."""
+        now_iso = utc_now_iso()
+        with self._conn() as conn:
+            resolved_id = self._resolve_project_id(conn, project_id, include_deleted=permanent)
+            if not resolved_id:
+                raise KeyError(f"Project not found: {project_id}")
+            project_id = resolved_id
+            existing = conn.execute(
+                "SELECT id, title, scope, deleted_at FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Project not found: {project_id}")
+
+            deleted_task_ids: list[str] = []
+            if permanent:
+                if delete_tasks:
+                    rows = conn.execute(
+                        "SELECT id FROM tasks WHERE project_id = ?", (project_id,)
+                    ).fetchall()
+                    deleted_task_ids = [r["id"] for r in rows]
+                    conn.execute("DELETE FROM tasks WHERE project_id = ?", (project_id,))
+                else:
+                    conn.execute(
+                        "UPDATE tasks SET project_id = NULL, updated_at = ? WHERE project_id = ?",
+                        (now_iso, project_id),
+                    )
+                conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+                action = "deleted"
+            else:
+                if delete_tasks:
+                    rows = conn.execute(
+                        "SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL",
+                        (project_id,),
+                    ).fetchall()
+                    deleted_task_ids = [r["id"] for r in rows]
+                    conn.execute(
+                        "UPDATE tasks SET deleted_at = ?, updated_at = ? "
+                        "WHERE project_id = ? AND deleted_at IS NULL",
+                        (now_iso, now_iso, project_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE tasks SET project_id = NULL, updated_at = ? "
+                        "WHERE project_id = ? AND deleted_at IS NULL",
+                        (now_iso, project_id),
+                    )
+                conn.execute(
+                    "UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ?",
+                    (now_iso, now_iso, project_id),
+                )
+                action = "trashed"
+
+            self._log(
+                conn,
+                "project",
+                project_id,
+                action,
+                actor=actor,
+                details={
+                    "title": existing["title"],
+                    "delete_tasks": delete_tasks,
+                    "deleted_task_ids": deleted_task_ids,
+                    "permanent": permanent,
+                },
+            )
+        return {
+            "deleted": True,
+            "trashed": not permanent,
+            "permanent": permanent,
+            "project_id": project_id,
+            "title": existing["title"],
+            "deleted_task_ids": deleted_task_ids,
+        }
+
+    def restore_project(
+        self,
+        project_id: str,
+        *,
+        restore_tasks: bool = True,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Restore a soft-deleted project from Trash (optionally restoring its trashed tasks)."""
+        now_iso = utc_now_iso()
+        restored_task_ids: list[str] = []
+        with self._conn() as conn:
+            existing = conn.execute(
+                "SELECT id, title, deleted_at FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Project not found: {project_id}")
+            conn.execute(
+                "UPDATE projects SET deleted_at = NULL, updated_at = ? WHERE id = ?",
+                (now_iso, project_id),
+            )
+            if restore_tasks:
+                rows = conn.execute(
+                    "SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NOT NULL",
+                    (project_id,),
+                ).fetchall()
+                restored_task_ids = [r["id"] for r in rows]
+                if restored_task_ids:
+                    conn.execute(
+                        "UPDATE tasks SET deleted_at = NULL, updated_at = ? "
+                        "WHERE project_id = ? AND deleted_at IS NOT NULL",
+                        (now_iso, project_id),
+                    )
+            self._log(
+                conn,
+                "project",
+                project_id,
+                "restored",
+                actor=actor,
+                details={"title": existing["title"], "restored_task_ids": restored_task_ids},
+            )
+        return {
+            "restored": True,
+            "project": self.get_project(project_id),
+            "restored_task_ids": restored_task_ids,
+        }
+
+    def _row_to_project(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "description": row["description"],
+            "scope": row["scope"],
+            "status": row["status"],
+            "priority": normalize_priority(row["priority"], allow_inherit=False),
+            "metadata": _loads_json(row["metadata"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "deleted_at": row["deleted_at"],
+        }
+
+    # ------------------------------------------------------------------
+    # Tasks
+    # ------------------------------------------------------------------
+
+    def create_task(
+        self,
+        title: str,
+        *,
+        project_id: str | None = None,
+        scope: str | None = None,
+        description: str = "",
+        status: str = "todo",
+        priority: str | int | None = None,
+        due_at: str | None = None,
+        defer_until: str | None = None,
+        recurrence: dict[str, Any] | None = None,
+        remind_at: str | None = None,
+        checklist: list[Any] | None = None,
+        checklist_ordered: bool | None = None,
+        tags: list[str] | str | None = None,
+        metadata: dict[str, Any] | None = None,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
+        norm_priority = normalize_priority(priority, allow_inherit=True)
+        meta = dict(metadata or {})
+        if recurrence is not None:
+            norm_rec = normalize_recurrence(recurrence)
+            if norm_rec is not None:
+                meta["recurrence"] = norm_rec
+            else:
+                meta.pop("recurrence", None)
+        elif "recurrence" in meta:
+            norm_rec = normalize_recurrence(meta.get("recurrence"))
+            if norm_rec is not None:
+                meta["recurrence"] = norm_rec
+            else:
+                meta.pop("recurrence", None)
+        if remind_at is not None:
+            norm_rem = normalize_remind_at(remind_at)
+            if norm_rem is not None:
+                meta["remind_at"] = norm_rem
+                meta.pop("reminded_at", None)
+            else:
+                meta.pop("remind_at", None)
+                meta.pop("reminded_at", None)
+        elif "remind_at" in meta:
+            norm_rem = normalize_remind_at(meta.get("remind_at"))
+            if norm_rem is not None:
+                meta["remind_at"] = norm_rem
+            else:
+                meta.pop("remind_at", None)
+        if checklist is not None:
+            meta["checklist"] = normalize_checklist(checklist)
+        elif "checklist" in meta and isinstance(meta["checklist"], list):
+            meta["checklist"] = normalize_checklist(meta["checklist"])
+        if checklist_ordered is not None:
+            meta["checklist_ordered"] = bool(checklist_ordered)
+        if tags is not None:
+            norm_tags = normalize_tags(tags)
+            if norm_tags:
+                meta["tags"] = norm_tags
+            else:
+                meta.pop("tags", None)
+        elif "tags" in meta:
+            norm_tags = normalize_tags(meta.get("tags"))
+            if norm_tags:
+                meta["tags"] = norm_tags
+            else:
+                meta.pop("tags", None)
+        now = utc_now_iso()
+        with self._conn() as conn:
+            if project_id:
+                resolved_proj = self._resolve_project_id(conn, project_id)
+                if not resolved_proj:
+                    raise KeyError(f"Project not found: {project_id}")
+                project_id = resolved_proj
+            tid = self._next_seq_id(conn, "task", "t")
+            completed_at = now if status == "done" else None
+            conn.execute(
+                "INSERT INTO tasks "
+                "(id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at, completed_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    tid,
+                    project_id,
+                    title,
+                    description,
+                    resolved_scope,
+                    status,
+                    norm_priority,
+                    due_at,
+                    defer_until,
+                    _dumps_json(meta),
+                    now,
+                    now,
+                    completed_at,
+                ),
+            )
+            self._log(
+                conn,
+                "task",
+                tid,
+                "created",
+                actor=actor,
+                details={"title": title, "project_id": project_id, "scope": resolved_scope},
+            )
+        return self.get_task(tid)  # type: ignore[return-value]
+
+    def get_task(
+        self,
+        task_id: str,
+        *,
+        as_of: datetime | None = None,
+        include_deleted: bool = False,
+    ) -> dict[str, Any] | None:
+        now = as_of or utc_now()
+        del_clause = "" if include_deleted else " AND t.deleted_at IS NULL"
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                "p.status AS project_status, p.priority AS project_priority "
+                "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
+                f"WHERE t.id = ?{del_clause}",
+                (task_id,),
+            ).fetchone()
+            if not row:
+                return None
+            return self._enrich_task(conn, row, now)
+
+    def list_tasks(
+        self,
+        *,
+        project_id: str | None = None,
+        scope: str | None = None,
+        include_shared: bool = False,
+        status: str | None = None,
+        tag: str | None = None,
+        only_blocked: bool = False,
+        include_deleted: bool = False,
+        as_of: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        now = as_of or utc_now()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_deleted:
+            clauses.append("t.deleted_at IS NULL")
+        if scope:
+            if include_shared and scope.lower() != "shared":
+                clauses.append("(LOWER(t.scope) = LOWER(?) OR LOWER(t.scope) = 'shared')")
+                params.append(scope)
+            else:
+                clauses.append("LOWER(t.scope) = LOWER(?)")
+                params.append(scope)
+        if status:
+            clauses.append("LOWER(t.status) = LOWER(?)")
+            params.append(status)
+        with self._conn() as conn:
+            if project_id:
+                resolved_proj = self._resolve_project_id(conn, project_id)
+                clauses.append("t.project_id = ?")
+                params.append(resolved_proj or project_id)
+            where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+            sql = (
+                "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                "p.status AS project_status, p.priority AS project_priority "
+                f"FROM tasks t LEFT JOIN projects p ON p.id = t.project_id {where}"
+            )
+            rows = conn.execute(sql, params).fetchall()
+            tasks = [self._enrich_task(conn, r, now) for r in rows]
+        if tag:
+            want_tag = normalize_tag(tag)
+            tasks = [t for t in tasks if want_tag in (t.get("tags") or [])]
+        if only_blocked:
+            tasks = [
+                t
+                for t in tasks
+                if t["status"] in ("todo", "in_progress")
+                and (t["project_id"] is None or t["project_status"] == "active")
+                and len(t["blockers"]) > 0
+            ]
+        if status and status.lower() == "done":
+            tasks.sort(
+                key=lambda t: t["completed_at"] or t["updated_at"] or "",
+                reverse=True,
+            )
+        else:
+            tasks.sort(
+                key=lambda t: (
+                    -PRIORITY_RANK.get(t["effective_priority"], 2),
+                    t["due_at"] or "9999-12-31",
+                    t["created_at"],
+                )
+            )
+        return tasks
+
+    def update_task(
+        self,
+        task_id: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        project_id: str | None = None,
+        clear_project: bool = False,
+        scope: str | None = None,
+        status: str | None = None,
+        priority: str | int | None = None,
+        due_at: str | None = None,
+        clear_due_at: bool = False,
+        defer_until: str | None = None,
+        clear_defer_until: bool = False,
+        recurrence: dict[str, Any] | None = None,
+        clear_recurrence: bool = False,
+        remind_at: str | None = None,
+        clear_remind_at: bool = False,
+        checklist: list[Any] | None = None,
+        checklist_ordered: bool | None = None,
+        tags: list[str] | str | None = None,
+        metadata: dict[str, Any] | None = None,
+        merge_metadata: bool = True,
+        expected_updated_at: str | None = None,
+        actor: str = "system",
+    ) -> dict[str, Any]:
+        with self._conn() as conn:
+            existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if not existing:
+                raise KeyError(f"Task not found: {task_id}")
+            if expected_updated_at is not None and existing["updated_at"] != expected_updated_at:
+                current_row = conn.execute(
+                    "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                    "p.status AS project_status, p.priority AS project_priority "
+                    "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
+                    (task_id,),
+                ).fetchone()
+                raise ConflictError(
+                    f"Task {task_id} was updated elsewhere since you opened it.",
+                    entity_type="task",
+                    entity_id=task_id,
+                    expected_updated_at=expected_updated_at,
+                    actual_updated_at=str(existing["updated_at"]),
+                    current=self._enrich_task(conn, current_row, utc_now()) if current_row else None,
+                )
+            updates: dict[str, Any] = {}
+            if title is not None:
+                updates["title"] = title
+            if description is not None:
+                updates["description"] = description
+            if clear_project:
+                updates["project_id"] = None
+            elif project_id is not None:
+                resolved_proj = self._resolve_project_id(conn, project_id)
+                if not resolved_proj:
+                    raise KeyError(f"Project not found: {project_id}")
+                updates["project_id"] = resolved_proj
+            if scope is not None:
+                updates["scope"] = scope
+            if status is not None:
+                updates["status"] = status
+                if status == "done" and existing["completed_at"] is None:
+                    updates["completed_at"] = utc_now_iso()
+                elif status != "done":
+                    updates["completed_at"] = None
+            if priority is not None:
+                updates["priority"] = normalize_priority(priority, allow_inherit=True)
+            if clear_due_at:
+                updates["due_at"] = None
+            elif due_at is not None:
+                updates["due_at"] = due_at
+            if clear_defer_until:
+                updates["defer_until"] = None
+            elif defer_until is not None:
+                updates["defer_until"] = defer_until
+            if (
+                metadata is not None
+                or recurrence is not None
+                or clear_recurrence
+                or remind_at is not None
+                or clear_remind_at
+                or checklist is not None
+                or checklist_ordered is not None
+                or tags is not None
+            ):
+                merged = _loads_json(existing["metadata"]) if merge_metadata else {}
+                prev_remind_at = merged.get("remind_at")
+                if metadata is not None:
+                    merged.update(metadata)
+                if clear_recurrence:
+                    merged.pop("recurrence", None)
+                elif recurrence is not None:
+                    norm_rec = normalize_recurrence(recurrence)
+                    if norm_rec is not None:
+                        merged["recurrence"] = norm_rec
+                    else:
+                        merged.pop("recurrence", None)
+                elif "recurrence" in merged:
+                    norm_rec = normalize_recurrence(merged.get("recurrence"))
+                    if norm_rec is not None:
+                        merged["recurrence"] = norm_rec
+                    else:
+                        merged.pop("recurrence", None)
+                if clear_remind_at:
+                    merged.pop("remind_at", None)
+                    merged.pop("reminded_at", None)
+                elif remind_at is not None:
+                    norm_rem = normalize_remind_at(remind_at)
+                    if norm_rem is not None:
+                        merged["remind_at"] = norm_rem
+                        if norm_rem != prev_remind_at:
+                            merged.pop("reminded_at", None)
+                    else:
+                        merged.pop("remind_at", None)
+                        merged.pop("reminded_at", None)
+                if checklist is not None:
+                    merged["checklist"] = normalize_checklist(checklist)
+                elif "checklist" in merged and isinstance(merged["checklist"], list):
+                    merged["checklist"] = normalize_checklist(merged["checklist"])
+                if checklist_ordered is not None:
+                    merged["checklist_ordered"] = bool(checklist_ordered)
+                if tags is not None:
+                    norm_tags = normalize_tags(tags)
+                    if norm_tags:
+                        merged["tags"] = norm_tags
+                    else:
+                        merged.pop("tags", None)
+                elif "tags" in merged:
+                    norm_tags = normalize_tags(merged.get("tags"))
+                    if norm_tags:
+                        merged["tags"] = norm_tags
+                    else:
+                        merged.pop("tags", None)
+                updates["metadata"] = _dumps_json(merged)
+            if updates:
+                updates["updated_at"] = utc_now_iso()
+                set_sql = ", ".join(f"{k} = ?" for k in updates)
+                conn.execute(
+                    f"UPDATE tasks SET {set_sql} WHERE id = ?",
+                    [*updates.values(), task_id],
+                )
+                self._log(conn, "task", task_id, "updated", actor=actor, details=updates)
+        return self.get_task(task_id)  # type: ignore[return-value]
+
+    def apply_checklist_ops(
+        self,
+        task_id: str,
+        ops: list[dict[str, Any]],
+        *,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Atomically apply per-item checklist operations without clobbering concurrent edits.
+
+        Supported ops:
+          - {"op": "add", "text": "...", "id": optional_id}
+          - {"op": "set_done", "id": optional_id, "text": optional_text, "done": bool}
+          - {"op": "toggle", "id": optional_id, "text": optional_text}
+          - {"op": "remove", "id": optional_id, "text": optional_text}
+          - {"op": "clear_checked", "ids": optional_list_of_ids}
+        """
+        if not isinstance(ops, list):
+            raise ValueError("ops must be a list of checklist operation objects")
+
+        def _find_idx(items: list[dict[str, Any]], item_id: str | None, text: str | None) -> int | None:
+            if item_id:
+                for idx, it in enumerate(items):
+                    if it.get("id") == item_id:
+                        return idx
+            if text:
+                needle = text.strip().lower()
+                for idx, it in enumerate(items):
+                    if str(it.get("text", "")).strip().lower() == needle:
+                        return idx
+            return None
+
+        conn = connect(self.db_path)
+        try:
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE;")
+            existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if not existing:
+                conn.execute("ROLLBACK;")
+                raise KeyError(f"Task not found: {task_id}")
+
+            meta = _loads_json(existing["metadata"])
+            items = normalize_checklist(meta.get("checklist") if isinstance(meta.get("checklist"), list) else [])
+
+            for raw_op in ops:
+                if not isinstance(raw_op, dict):
+                    raise ValueError("Each checklist op must be a JSON object")
+                kind = str(raw_op.get("op", "")).strip().lower()
+                item_id = str(raw_op.get("id") or "").strip() or None
+                text = str(raw_op.get("text") or "").strip() or None
+
+                if kind == "add":
+                    if not text:
+                        continue
+                    idx = _find_idx(items, item_id, text)
+                    if idx is not None:
+                        if items[idx]["done"]:
+                            items[idx]["done"] = False
+                    else:
+                        new_id = item_id if item_id and all(it["id"] != item_id for it in items) else uuid.uuid4().hex[:8]
+                        items.append({"id": new_id, "text": text, "done": False})
+                elif kind == "set_done":
+                    idx = _find_idx(items, item_id, text)
+                    if idx is not None:
+                        items[idx]["done"] = bool(raw_op.get("done", False))
+                elif kind == "toggle":
+                    idx = _find_idx(items, item_id, text)
+                    if idx is not None:
+                        items[idx]["done"] = not bool(items[idx]["done"])
+                elif kind == "remove":
+                    idx = _find_idx(items, item_id, text)
+                    if idx is not None:
+                        items.pop(idx)
+                elif kind == "clear_checked":
+                    raw_ids = raw_op.get("ids")
+                    if isinstance(raw_ids, list) and len(raw_ids) > 0:
+                        id_set = {str(x) for x in raw_ids}
+                        items = [it for it in items if not (it["done"] and it["id"] in id_set)]
+                    else:
+                        items = [it for it in items if not it["done"]]
+                elif kind == "set_ordered":
+                    meta["checklist_ordered"] = bool(raw_op.get("ordered", False))
+                elif kind == "move":
+                    idx = _find_idx(items, item_id, text)
+                    delta = int(raw_op.get("delta", 0))
+                    if idx is not None and delta != 0:
+                        new_idx = max(0, min(len(items) - 1, idx + delta))
+                        if new_idx != idx:
+                            moved = items.pop(idx)
+                            items.insert(new_idx, moved)
+                else:
+                    raise ValueError(f"Unsupported checklist op: {kind!r}")
+
+            meta["checklist"] = items
+            now_iso = utc_now_iso()
+            conn.execute(
+                "UPDATE tasks SET metadata = ?, updated_at = ? WHERE id = ?",
+                (_dumps_json(meta), now_iso, task_id),
+            )
+            self._log(
+                conn,
+                "task",
+                task_id,
+                "checklist_updated",
+                actor=actor,
+                details={"ops_count": len(ops), "checklist_count": len(items)},
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+        return self.get_task(task_id)  # type: ignore[return-value]
+
+    def complete_task(
+        self,
+        task_id: str,
+        *,
+        actor: str = "system",
+        as_of: datetime | None = None,
+        expected_due_at: Any = _UNSET,
+    ) -> dict[str, Any]:
+        """Mark a task done and return the completed task plus newly unblocked downstream tasks."""
+        now = as_of or utc_now()
+        with self._conn() as conn:
+            existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if not existing:
+                raise KeyError(f"Task not found: {task_id}")
+
+            existing_meta = _loads_json(existing["metadata"])
+            rec = normalize_recurrence(existing_meta.get("recurrence"))
+            if (
+                rec is not None
+                and existing["status"] != "done"
+                and expected_due_at is not _UNSET
+                and existing["due_at"] != expected_due_at
+            ):
+                current_task = self.get_task(task_id, as_of=now)
+                return {
+                    "task": current_task,
+                    "newly_unblocked": [],
+                    "next_occurrence": current_task,
+                    "rolled_in_place": False,
+                    "already_rolled": True,
+                }
+
+            # Identify downstream tasks that were blocked before completion
+            downstream_rows = conn.execute(
+                "SELECT DISTINCT task_id FROM dependencies "
+                "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
+                (task_id,),
+            ).fetchall()
+            downstream_ids = [r["task_id"] for r in downstream_rows]
+            was_actionable = {
+                did: self._is_task_actionable_by_id(conn, did, now) for did in downstream_ids
+            }
+
+            now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            rolled_in_place = False
+
+            if rec is not None and existing["status"] != "done":
+                task_tz = self._resolve_tz_in_conn(conn, existing["scope"])
+                # Repeating task: roll the SAME task ID forward in-place using local calendar date
+                next_due, next_defer = compute_next_occurrence_dates(
+                    rec,
+                    completed_on=now.astimezone(task_tz).date(),
+                    previous_due_at=existing["due_at"],
+                )
+                next_meta = dict(existing_meta)
+                next_meta["recurrence"] = rec
+                next_meta["last_roll"] = {
+                    "due_at": existing["due_at"],
+                    "defer_until": existing["defer_until"],
+                    "remind_at": existing_meta.get("remind_at"),
+                    "reminded_at": existing_meta.get("reminded_at"),
+                    "due_reminded_at": existing_meta.get("due_reminded_at"),
+                    "last_completed_at": existing_meta.get("last_completed_at"),
+                    "checklist": existing_meta.get("checklist"),
+                }
+                next_meta["last_completed_at"] = now_iso
+                next_meta.pop("reminded_at", None)
+                next_meta.pop("due_reminded_at", None)
+
+                # Reset checklist items to unchecked for the next occurrence (preserving IDs)
+                if isinstance(next_meta.get("checklist"), list):
+                    next_meta["checklist"] = normalize_checklist(
+                        [
+                            {"id": i.get("id"), "text": str(i.get("text", "")), "done": False}
+                            for i in next_meta["checklist"]
+                            if isinstance(i, dict) and str(i.get("text", "")).strip()
+                        ]
+                    )
+
+                # Preserve local wall-clock reminder time across DST transitions
+                prev_rem_raw = existing_meta.get("remind_at")
+                prev_rem_dt = parse_reminder_iso(prev_rem_raw, tz=task_tz)
+                if prev_rem_dt is not None:
+                    prev_local = prev_rem_dt.astimezone(task_tz)
+                    next_due_d = date.fromisoformat(next_due[:10])
+                    prev_due_dt = parse_iso(existing["due_at"], tz=task_tz)
+                    day_offset = (
+                        (prev_local.date() - prev_due_dt.astimezone(task_tz).date()).days
+                        if prev_due_dt is not None
+                        else 0
+                    )
+                    target_date = next_due_d + timedelta(days=day_offset)
+                    if isinstance(prev_rem_raw, str) and not (
+                        prev_rem_raw.endswith("Z") or re.search(r"[+-]\d{2}:?\d{2}$", prev_rem_raw)
+                    ):
+                        next_meta["remind_at"] = (
+                            f"{target_date.isoformat()}T{prev_local.hour:02d}:{prev_local.minute:02d}"
+                        )
+                    else:
+                        next_local_dt = datetime(
+                            target_date.year,
+                            target_date.month,
+                            target_date.day,
+                            prev_local.hour,
+                            prev_local.minute,
+                            tzinfo=task_tz,
+                        )
+                        next_meta["remind_at"] = next_local_dt.astimezone(timezone.utc).strftime(
+                            "%Y-%m-%dT%H:%M:%SZ"
+                        )
+
+                conn.execute(
+                    "UPDATE tasks SET status = 'todo', due_at = ?, defer_until = ?, metadata = ?, "
+                    "completed_at = NULL, updated_at = ? WHERE id = ?",
+                    (next_due, next_defer, _dumps_json(next_meta), now_iso, task_id),
+                )
+                # Satisfy any pending downstream task-dependencies waiting on this occurrence
+                conn.execute(
+                    "UPDATE dependencies SET status = 'satisfied', satisfied_at = ?, satisfied_by = ? "
+                    "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
+                    (now_iso, f"task:{task_id}", task_id),
+                )
+                self._log(
+                    conn,
+                    "task",
+                    task_id,
+                    "completed",
+                    actor=actor,
+                    details={
+                        "rolled_in_place": True,
+                        "previous_due_at": existing["due_at"],
+                        "next_due_at": next_due,
+                        "next_defer_until": next_defer,
+                    },
+                )
+                rolled_in_place = True
+            else:
+                conn.execute(
+                    "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ?",
+                    (now_iso, now_iso, task_id),
+                )
+                # Mark matching task-dependencies as satisfied for clear audit history
+                conn.execute(
+                    "UPDATE dependencies SET status = 'satisfied', satisfied_at = ?, satisfied_by = ? "
+                    "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
+                    (now_iso, f"task:{task_id}", task_id),
+                )
+                self._log(conn, "task", task_id, "completed", actor=actor)
+
+        newly_unblocked: list[dict[str, Any]] = []
+        for did in downstream_ids:
+            if not was_actionable.get(did, False):
+                t = self.get_task(did, as_of=now)
+                if t and t["is_actionable"]:
+                    newly_unblocked.append(t)
+
+        updated_task = self.get_task(task_id, as_of=now)
+        return {
+            "task": updated_task,
+            "newly_unblocked": newly_unblocked,
+            "next_occurrence": updated_task if rolled_in_place else None,
+            "rolled_in_place": rolled_in_place,
+        }
+
+    def delete_task(
+        self,
+        task_id: str,
+        *,
+        permanent: bool = False,
+        delete_downstream: bool = False,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Soft-delete (Trash) a task by default; pass permanent=True to purge forever.
+
+        When `delete_downstream=True`, also trashes/deletes open tasks that directly depend
+        on this task so deleting a prerequisite doesn't unexpectedly unblock them.
+        """
+        now_iso = utc_now_iso()
+        downstream_deleted_ids: list[str] = []
+        with self._conn() as conn:
+            del_clause = "" if permanent else " AND deleted_at IS NULL"
+            existing = conn.execute(
+                f"SELECT id, title, project_id, deleted_at FROM tasks WHERE id = ?{del_clause}",
+                (task_id,),
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Task not found: {task_id}")
+            if delete_downstream:
+                dep_rows = conn.execute(
+                    "SELECT DISTINCT t.id, t.title, t.project_id FROM dependencies d "
+                    "JOIN tasks t ON t.id = d.task_id "
+                    "WHERE d.dep_type = 'task' AND d.target_task_id = ? "
+                    "AND d.status = 'pending' AND t.deleted_at IS NULL "
+                    "AND t.status IN ('todo', 'in_progress')",
+                    (task_id,),
+                ).fetchall()
+                for dr in dep_rows:
+                    if dr["id"] == task_id:
+                        continue
+                    downstream_deleted_ids.append(dr["id"])
+                    if permanent:
+                        conn.execute("DELETE FROM tasks WHERE id = ?", (dr["id"],))
+                    else:
+                        conn.execute(
+                            "UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?",
+                            (now_iso, now_iso, dr["id"]),
+                        )
+                    self._log(
+                        conn,
+                        "task",
+                        dr["id"],
+                        "deleted" if permanent else "trashed",
+                        actor=actor,
+                        details={
+                            "title": dr["title"],
+                            "project_id": dr["project_id"],
+                            "permanent": permanent,
+                            "cascaded_from_blocker": task_id,
+                        },
+                    )
+            if permanent:
+                conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+                action = "deleted"
+            else:
+                conn.execute(
+                    "UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?",
+                    (now_iso, now_iso, task_id),
+                )
+                action = "trashed"
+            self._log(
+                conn,
+                "task",
+                task_id,
+                action,
+                actor=actor,
+                details={
+                    "title": existing["title"],
+                    "project_id": existing["project_id"],
+                    "permanent": permanent,
+                    "downstream_deleted_ids": downstream_deleted_ids,
+                },
+            )
+        return {
+            "deleted": True,
+            "trashed": not permanent,
+            "permanent": permanent,
+            "task_id": task_id,
+            "title": existing["title"],
+            "downstream_deleted_ids": downstream_deleted_ids,
+        }
+
+    def restore_task(
+        self,
+        task_id: str,
+        *,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Restore a soft-deleted task from Trash."""
+        now_iso = utc_now_iso()
+        with self._conn() as conn:
+            existing = conn.execute(
+                "SELECT id, title, project_id, deleted_at FROM tasks WHERE id = ?",
+                (task_id,),
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Task not found: {task_id}")
+            new_project_id = existing["project_id"]
+            if new_project_id:
+                proj = conn.execute(
+                    "SELECT deleted_at FROM projects WHERE id = ?", (new_project_id,)
+                ).fetchone()
+                if not proj or proj["deleted_at"] is not None:
+                    new_project_id = None
+            conn.execute(
+                "UPDATE tasks SET deleted_at = NULL, project_id = ?, updated_at = ? WHERE id = ?",
+                (new_project_id, now_iso, task_id),
+            )
+            self._log(
+                conn,
+                "task",
+                task_id,
+                "restored",
+                actor=actor,
+                details={"title": existing["title"], "project_id": new_project_id},
+            )
+        return {
+            "restored": True,
+            "task": self.get_task(task_id),
+        }
+
+    def list_trash(self, *, as_of: datetime | None = None) -> dict[str, Any]:
+        """List all soft-deleted projects and tasks currently in Trash."""
+        now = as_of or utc_now()
+        with self._conn() as conn:
+            proj_rows = conn.execute(
+                "SELECT * FROM projects WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+            ).fetchall()
+            task_rows = conn.execute(
+                "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                "p.status AS project_status, p.priority AS project_priority "
+                "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
+                "WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC"
+            ).fetchall()
+            projects = [self._row_to_project(r) for r in proj_rows]
+            tasks = [self._enrich_task(conn, r, now) for r in task_rows]
+        return {"projects": projects, "tasks": tasks}
+
+    def empty_trash(self, *, actor: str = "Shared") -> dict[str, Any]:
+        """Permanently purge all soft-deleted tasks and projects from Trash."""
+        with self._conn() as conn:
+            t_count = conn.execute(
+                "DELETE FROM tasks WHERE deleted_at IS NOT NULL"
+            ).rowcount
+            p_count = conn.execute(
+                "DELETE FROM projects WHERE deleted_at IS NOT NULL"
+            ).rowcount
+            self._log(
+                conn,
+                "system",
+                "trash",
+                "trash_emptied",
+                actor=actor,
+                details={"deleted_tasks": t_count, "deleted_projects": p_count},
+            )
+        return {
+            "emptied": True,
+            "deleted_tasks": t_count,
+            "deleted_projects": p_count,
+        }
+
+    def list_activity(
+        self,
+        *,
+        limit: int = 50,
+        before_id: int | None = None,
+        entity_type: str | None = None,
+        entity_id: str | None = None,
+        actor: str | None = None,
+        automations_only: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Return recent audit/event log entries (newest first), with optional cursor & filters."""
+        capped = max(1, min(int(limit), 500))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if before_id is not None:
+            clauses.append("id < ?")
+            params.append(int(before_id))
+        if entity_type:
+            clauses.append("LOWER(entity_type) = LOWER(?)")
+            params.append(entity_type)
+        if entity_id:
+            clauses.append("entity_id = ?")
+            params.append(entity_id)
+        if actor:
+            clauses.append("LOWER(actor) = LOWER(?)")
+            params.append(actor)
+        if automations_only:
+            clauses.append("LOWER(actor) IN ('gmail-monitor', 'reminder-monitor', 'notifications', 'system')")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"SELECT * FROM activity_log {where} ORDER BY id DESC LIMIT ?"
+        params.append(capped)
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "entity_type": r["entity_type"],
+                "entity_id": r["entity_id"],
+                "action": r["action"],
+                "actor": r["actor"],
+                "details": _loads_json(r["details"]),
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
+    def reopen_task(
+        self,
+        task_id: str,
+        *,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Smart reopen (undo Done): restores a completed task to 'todo' (or rolls back
+        an in-place repeating task's last completion), cleans up any legacy auto-spawned
+        repeat occurrence, and re-arms task dependencies satisfied by it.
+        """
+        now_iso = utc_now_iso()
+        removed_spawned: list[str] = []
+        rearmed_deps: list[str] = []
+        rolled_back = False
+
+        with self._conn() as conn:
+            existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if not existing:
+                raise KeyError(f"Task not found: {task_id}")
+
+            existing_meta = _loads_json(existing["metadata"])
+            last_roll = existing_meta.get("last_roll")
+            if existing["status"] != "done" and isinstance(last_roll, dict):
+                restored_meta = dict(existing_meta)
+                restored_meta.pop("last_roll", None)
+                for key in ("remind_at", "reminded_at", "due_reminded_at", "last_completed_at", "checklist"):
+                    if last_roll.get(key) is not None:
+                        restored_meta[key] = last_roll[key]
+                    else:
+                        restored_meta.pop(key, None)
+                conn.execute(
+                    "UPDATE tasks SET status = 'todo', due_at = ?, defer_until = ?, metadata = ?, "
+                    "completed_at = NULL, updated_at = ? WHERE id = ?",
+                    (
+                        last_roll.get("due_at"),
+                        last_roll.get("defer_until"),
+                        _dumps_json(restored_meta),
+                        now_iso,
+                        task_id,
+                    ),
+                )
+                rolled_back = True
+            else:
+                conn.execute(
+                    "UPDATE tasks SET status = 'todo', completed_at = NULL, updated_at = ? WHERE id = ?",
+                    (now_iso, task_id),
+                )
+
+                # Remove any legacy untouched auto-spawned next occurrence for this repeating task
+                candidates = conn.execute(
+                    "SELECT id, metadata, created_at, updated_at FROM tasks "
+                    "WHERE status = 'todo' AND id != ?",
+                    (task_id,),
+                ).fetchall()
+                for cand in candidates:
+                    meta = _loads_json(cand["metadata"])
+                    if meta.get("previous_task_id") == task_id and cand["created_at"] == cand["updated_at"]:
+                        conn.execute("DELETE FROM tasks WHERE id = ?", (cand["id"],))
+                        removed_spawned.append(cand["id"])
+
+            # Re-arm any task dependencies that were automatically satisfied by completing this task
+            dep_rows = conn.execute(
+                "SELECT id FROM dependencies "
+                "WHERE dep_type = 'task' AND target_task_id = ? AND satisfied_by = ? AND status = 'satisfied'",
+                (task_id, f"task:{task_id}"),
+            ).fetchall()
+            for dr in dep_rows:
+                conn.execute(
+                    "UPDATE dependencies SET status = 'pending', satisfied_at = NULL, satisfied_by = '' "
+                    "WHERE id = ?",
+                    (dr["id"],),
+                )
+                rearmed_deps.append(dr["id"])
+
+            self._log(
+                conn,
+                "task",
+                task_id,
+                "reopened",
+                actor=actor,
+                details={
+                    "rolled_back": rolled_back,
+                    "removed_spawned_task_ids": removed_spawned,
+                    "rearmed_dependency_ids": rearmed_deps,
+                },
+            )
+
+        return {
+            "task": self.get_task(task_id),
+            "rolled_back": rolled_back,
+            "removed_spawned_task_ids": removed_spawned,
+            "rearmed_dependency_ids": rearmed_deps,
+        }
+
+    # ------------------------------------------------------------------
+    # Dependencies / Blockers
+    # ------------------------------------------------------------------
+
+    def add_dependency(
+        self,
+        task_id: str,
+        dep_type: str,
+        *,
+        target_task_id: str | None = None,
+        unlock_at: str | None = None,
+        description: str = "",
+        source_query: str = "",
+        metadata: dict[str, Any] | None = None,
+        actor: str = "system",
+    ) -> dict[str, Any]:
+        dep_type_norm = dep_type.strip().lower()
+        with self._conn() as conn:
+            if not conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
+                raise KeyError(f"Task not found: {task_id}")
+
+            if dep_type_norm == "task":
+                if not target_task_id:
+                    raise ValueError("target_task_id is required for dep_type='task'")
+                if target_task_id == task_id:
+                    raise ValueError("A task cannot depend on itself")
+                target = conn.execute(
+                    "SELECT id, title FROM tasks WHERE id = ?", (target_task_id,)
+                ).fetchone()
+                if not target:
+                    raise KeyError(f"Target task not found: {target_task_id}")
+                if self._creates_cycle(conn, task_id, target_task_id):
+                    raise ValueError(
+                        f"Adding dependency {task_id} -> {target_task_id} would create a cycle"
+                    )
+                if not description:
+                    description = f"Waiting on task {target_task_id}: {target['title']}"
+            elif dep_type_norm == "date":
+                if not unlock_at:
+                    raise ValueError("unlock_at (ISO date/datetime) is required for dep_type='date'")
+                parse_iso(unlock_at)  # validate format
+                if not description:
+                    description = f"Blocked until {unlock_at}"
+
+            did = self._next_seq_id(conn, "dependency", "d")
+            now = utc_now_iso()
+            conn.execute(
+                "INSERT INTO dependencies "
+                "(id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                (
+                    did,
+                    task_id,
+                    dep_type_norm,
+                    target_task_id,
+                    unlock_at,
+                    description,
+                    source_query,
+                    _dumps_json(metadata),
+                    now,
+                ),
+            )
+            self._log(
+                conn,
+                "dependency",
+                did,
+                "created",
+                actor=actor,
+                details={
+                    "task_id": task_id,
+                    "dep_type": dep_type_norm,
+                    "target_task_id": target_task_id,
+                    "unlock_at": unlock_at,
+                },
+            )
+            row = conn.execute("SELECT * FROM dependencies WHERE id = ?", (did,)).fetchone()
+            return self._row_to_dep(row)
+
+    def resolve_dependency(
+        self,
+        dependency_id: str,
+        *,
+        status: str = "satisfied",
+        satisfied_by: str = "system",
+        note: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        as_of: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Clear or waive a dependency and return the updated dependency + task actionability."""
+        now = as_of or utc_now()
+        now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM dependencies WHERE id = ?", (dependency_id,)
+            ).fetchone()
+            if not row:
+                raise KeyError(f"Dependency not found: {dependency_id}")
+
+            merged_meta = _loads_json(row["metadata"])
+            if metadata:
+                merged_meta.update(metadata)
+            if note:
+                merged_meta["resolution_note"] = note
+
+            conn.execute(
+                "UPDATE dependencies SET status = ?, satisfied_at = ?, satisfied_by = ?, metadata = ? "
+                "WHERE id = ?",
+                (status, now_iso, satisfied_by, _dumps_json(merged_meta), dependency_id),
+            )
+            self._log(
+                conn,
+                "dependency",
+                dependency_id,
+                f"resolved:{status}",
+                actor=satisfied_by,
+                details={"task_id": row["task_id"], "note": note},
+            )
+            updated_row = conn.execute(
+                "SELECT * FROM dependencies WHERE id = ?", (dependency_id,)
+            ).fetchone()
+            dep = self._row_to_dep(updated_row)
+
+        task = self.get_task(row["task_id"], as_of=now)
+        return {
+            "dependency": dep,
+            "task": task,
+            "task_now_actionable": bool(task and task["is_actionable"]),
+        }
+
+    def update_dependency(
+        self,
+        dependency_id: str,
+        *,
+        description: str | None = None,
+        source_query: str | None = None,
+        unlock_at: str | None = None,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Update a dependency's description, source_query, or unlock_at in-place (preserving created_at)."""
+        with self._conn() as conn:
+            existing = conn.execute(
+                "SELECT * FROM dependencies WHERE id = ?", (dependency_id,)
+            ).fetchone()
+            if not existing:
+                raise KeyError(f"Dependency not found: {dependency_id}")
+
+            updates: dict[str, Any] = {}
+            if description is not None:
+                updates["description"] = description.strip()
+            if source_query is not None:
+                updates["source_query"] = source_query.strip()
+            if unlock_at is not None:
+                if existing["dep_type"] == "date" and parse_iso(unlock_at) is None:
+                    raise ValueError(f"Invalid unlock_at date: {unlock_at}")
+                updates["unlock_at"] = unlock_at.strip()
+
+            if updates:
+                set_sql = ", ".join(f"{k} = ?" for k in updates)
+                conn.execute(
+                    f"UPDATE dependencies SET {set_sql} WHERE id = ?",
+                    [*updates.values(), dependency_id],
+                )
+                self._log(
+                    conn,
+                    "dependency",
+                    dependency_id,
+                    "updated",
+                    actor=actor,
+                    details={"task_id": existing["task_id"], **updates},
+                )
+            row = conn.execute(
+                "SELECT * FROM dependencies WHERE id = ?", (dependency_id,)
+            ).fetchone()
+            return self._row_to_dep(row)
+
+    def list_pending_external_dependencies(
+        self,
+        *,
+        dep_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List pending non-task/non-date dependencies (e.g., email/external) for monitors."""
+        clauses = [
+            "d.status = 'pending'",
+            "t.status IN ('todo', 'in_progress')",
+            "t.deleted_at IS NULL",
+        ]
+        params: list[Any] = []
+        if dep_type:
+            clauses.append("LOWER(d.dep_type) = LOWER(?)")
+            params.append(dep_type)
+        else:
+            clauses.append("d.dep_type NOT IN ('task', 'date')")
+        sql = (
+            "SELECT d.*, t.title AS task_title, t.scope AS task_scope, t.project_id AS project_id "
+            f"FROM dependencies d JOIN tasks t ON t.id = d.task_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY d.created_at ASC"
+        )
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+            results: list[dict[str, Any]] = []
+            for r in rows:
+                item = self._row_to_dep(r)
+                item["task_title"] = r["task_title"]
+                item["task_scope"] = r["task_scope"]
+                item["project_id"] = r["project_id"]
+                results.append(item)
+            return results
+
+    # ------------------------------------------------------------------
+    # Next Actions
+    # ------------------------------------------------------------------
+
+    def list_tags(
+        self,
+        *,
+        scope: str | None = None,
+        include_shared: bool = True,
+        include_done: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Return unique normalized tags with task counts, sorted by count desc then alpha."""
+        tasks = self.list_tasks(scope=scope, include_shared=include_shared)
+        counts: dict[str, int] = {}
+        for t in tasks:
+            if not include_done and t["status"] == "done":
+                continue
+            for slug in t.get("tags") or []:
+                counts[slug] = counts.get(slug, 0) + 1
+        return [
+            {"tag": slug, "count": cnt}
+            for slug, cnt in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+
+    def next_actions(
+        self,
+        *,
+        scope: str | None = None,
+        include_shared: bool = False,
+        project_id: str | None = None,
+        tag: str | None = None,
+        as_of: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return all currently unblocked, actionable tasks."""
+        now = as_of or utc_now()
+        tasks = self.list_tasks(
+            project_id=project_id,
+            scope=scope,
+            include_shared=include_shared,
+            tag=tag,
+            as_of=now,
+        )
+        return [t for t in tasks if t["is_actionable"]]
+
+    # ------------------------------------------------------------------
+    # Internal dependency evaluation helpers
+    # ------------------------------------------------------------------
+
+    def _creates_cycle(
+        self, conn: sqlite3.Connection, task_id: str, target_task_id: str
+    ) -> bool:
+        """Return True if target_task_id already transitively depends on task_id."""
+        visited: set[str] = set()
+        stack = [target_task_id]
+        while stack:
+            current = stack.pop()
+            if current == task_id:
+                return True
+            if current in visited:
+                continue
+            visited.add(current)
+            rows = conn.execute(
+                "SELECT target_task_id FROM dependencies "
+                "WHERE task_id = ? AND dep_type = 'task' AND target_task_id IS NOT NULL",
+                (current,),
+            ).fetchall()
+            for r in rows:
+                stack.append(r["target_task_id"])
+        return False
+
+    def _is_dep_satisfied(
+        self,
+        conn: sqlite3.Connection,
+        dep: sqlite3.Row,
+        now: datetime,
+        *,
+        task_tz: ZoneInfo | None = None,
+    ) -> bool:
+        if dep["status"] in ("satisfied", "waived"):
+            return True
+        if dep["dep_type"] == "task":
+            if not dep["target_task_id"]:
+                return False
+            target = conn.execute(
+                "SELECT status, deleted_at FROM tasks WHERE id = ?", (dep["target_task_id"],)
+            ).fetchone()
+            return bool(target and (target["status"] == "done" or target["deleted_at"] is not None))
+        if dep["dep_type"] == "date":
+            unlock_dt = parse_iso(dep["unlock_at"], tz=task_tz)
+            return unlock_dt is not None and unlock_dt <= now
+        return False
+
+    def _is_task_actionable_by_id(
+        self, conn: sqlite3.Connection, task_id: str, now: datetime
+    ) -> bool:
+        row = conn.execute(
+            "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+            "p.status AS project_status, p.priority AS project_priority "
+            "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
+            (task_id,),
+        ).fetchone()
+        if not row:
+            return False
+        return self._enrich_task(conn, row, now)["is_actionable"]
+
+    def _enrich_task(
+        self, conn: sqlite3.Connection, row: sqlite3.Row, now: datetime
+    ) -> dict[str, Any]:
+        task_tz = self._resolve_tz_in_conn(conn, row["scope"])
+        dep_rows = conn.execute(
+            "SELECT * FROM dependencies WHERE task_id = ? ORDER BY created_at ASC",
+            (row["id"],),
+        ).fetchall()
+        dependencies: list[dict[str, Any]] = []
+        active_blockers: list[dict[str, Any]] = []
+        for d in dep_rows:
+            d_dict = self._row_to_dep(d)
+            satisfied = self._is_dep_satisfied(conn, d, now, task_tz=task_tz)
+            d_dict["is_satisfied"] = satisfied
+            if d_dict["dep_type"] == "task":
+                target_row = (
+                    conn.execute(
+                        "SELECT t.status, t.deleted_at, p.status AS project_status, p.title AS project_title "
+                        "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
+                        (d_dict["target_task_id"],),
+                    ).fetchone()
+                    if d_dict.get("target_task_id")
+                    else None
+                )
+                if target_row is None:
+                    d_dict["target_status"] = "missing"
+                    d_dict["target_project_status"] = None
+                    d_dict["target_project_title"] = None
+                else:
+                    d_dict["target_status"] = (
+                        "trashed" if target_row["deleted_at"] is not None else target_row["status"]
+                    )
+                    d_dict["target_project_status"] = target_row["project_status"]
+                    d_dict["target_project_title"] = target_row["project_title"]
+            dependencies.append(d_dict)
+            if not satisfied:
+                active_blockers.append(d_dict)
+
+        defer_dt = parse_iso(row["defer_until"], tz=task_tz)
+        is_deferred = defer_dt is not None and defer_dt > now
+        if is_deferred:
+            active_blockers.append(
+                {
+                    "id": None,
+                    "task_id": row["id"],
+                    "dep_type": "defer",
+                    "description": f"Deferred until {row['defer_until']}",
+                    "unlock_at": row["defer_until"],
+                    "status": "pending",
+                    "is_satisfied": False,
+                }
+            )
+
+        is_deleted = row["deleted_at"] is not None
+        project_active = row["project_id"] is None or row["project_status"] == "active"
+        is_open = row["status"] in ("todo", "in_progress")
+        is_actionable = (not is_deleted) and is_open and project_active and len(active_blockers) == 0
+
+        unblocks_count = conn.execute(
+            "SELECT COUNT(DISTINCT d.task_id) AS cnt "
+            "FROM dependencies d JOIN tasks dt ON dt.id = d.task_id "
+            "WHERE d.dep_type = 'task' AND d.target_task_id = ? "
+            "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress') "
+            "AND dt.deleted_at IS NULL",
+            (row["id"],),
+        ).fetchone()["cnt"]
+
+        constraint_warnings = (
+            self._due_date_constraint_warnings(conn, row["id"], row["due_at"])
+            if is_open
+            else []
+        )
+
+        own_priority = normalize_priority(row["priority"], allow_inherit=True)
+        project_priority = (
+            normalize_priority(row["project_priority"], allow_inherit=False)
+            if row["project_id"] is not None
+            else "medium"
+        )
+        base_priority = project_priority if own_priority == "inherit" else own_priority
+
+        due_dt = parse_iso(row["due_at"], tz=task_tz, end_of_day=True)
+        due_soon = bool(
+            is_open and due_dt is not None and due_dt <= now + timedelta(days=1)
+        )
+        effective_priority = "high" if due_soon else base_priority
+
+        meta = _loads_json(row["metadata"])
+        rec = normalize_recurrence(meta.get("recurrence"))
+
+        return {
+            "id": row["id"],
+            "project_id": row["project_id"],
+            "project_title": row["project_title"],
+            "project_scope": row["project_scope"],
+            "project_status": row["project_status"],
+            "project_priority": project_priority if row["project_id"] is not None else None,
+            "title": row["title"],
+            "description": row["description"],
+            "scope": row["scope"],
+            "status": row["status"],
+            "priority": own_priority,
+            "effective_priority": effective_priority,
+            "due_escalated": due_soon and base_priority != "high",
+            "due_at": row["due_at"],
+            "defer_until": row["defer_until"],
+            "recurrence": rec,
+            "remind_at": meta.get("remind_at"),
+            "reminded_at": meta.get("reminded_at"),
+            "due_reminded_at": meta.get("due_reminded_at"),
+            "last_completed_at": meta.get("last_completed_at"),
+            "can_undo_roll": bool(meta.get("last_roll")),
+            "tags": normalize_tags(meta.get("tags")),
+            "metadata": meta,
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "completed_at": row["completed_at"],
+            "deleted_at": row["deleted_at"],
+            "dependencies": dependencies,
+            "blockers": active_blockers,
+            "is_actionable": is_actionable,
+            "unblocks_count": unblocks_count,
+            "constraint_warnings": constraint_warnings,
+        }
+
+    def _due_date_constraint_warnings(
+        self, conn: sqlite3.Connection, task_id: str, task_due_at: str | None
+    ) -> list[str]:
+        """Soft constraint: if task_id transitively blocks any open downstream task B
+        that has a due_at, task_id should have a due_at <= B.due_at.
+        """
+        # BFS over downstream open tasks that depend on task_id
+        visited: set[str] = {task_id}
+        queue: list[str] = [task_id]
+        downstream_with_due: list[tuple[datetime, str, str, str]] = []
+
+        while queue:
+            current = queue.pop(0)
+            rows = conn.execute(
+                "SELECT dt.id, dt.title, dt.due_at "
+                "FROM dependencies d JOIN tasks dt ON dt.id = d.task_id "
+                "WHERE d.dep_type = 'task' AND d.target_task_id = ? "
+                "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress')",
+                (current,),
+            ).fetchall()
+            for r in rows:
+                did = r["id"]
+                if did in visited:
+                    continue
+                visited.add(did)
+                queue.append(did)
+                dt = parse_iso(r["due_at"])
+                if dt is not None:
+                    downstream_with_due.append((dt, r["due_at"], did, r["title"]))
+
+        if not downstream_with_due:
+            return []
+
+        downstream_with_due.sort(key=lambda item: item[0])
+        earliest_dt, earliest_raw, earliest_id, earliest_title = downstream_with_due[0]
+
+        task_due_dt = parse_iso(task_due_at)
+        if task_due_dt is None:
+            return [
+                f"Blocks '{earliest_title}' ({earliest_id}, due {earliest_raw}), "
+                f"so this task should have a due date on or before {earliest_raw}."
+            ]
+        if task_due_dt > earliest_dt:
+            return [
+                f"Due {task_due_at} is after downstream task '{earliest_title}' "
+                f"({earliest_id}, due {earliest_raw}); should be due on or before {earliest_raw}."
+            ]
+        return []
+
+    def list_constraint_warnings(self) -> list[dict[str, Any]]:
+        """Return all open tasks that currently violate a soft due-date constraint."""
+        tasks = self.list_tasks()
+        out: list[dict[str, Any]] = []
+        for t in tasks:
+            if t.get("constraint_warnings"):
+                out.append(
+                    {
+                        "task_id": t["id"],
+                        "title": t["title"],
+                        "scope": t["scope"],
+                        "due_at": t["due_at"],
+                        "warnings": t["constraint_warnings"],
+                    }
+                )
+        return out
+
+    def _row_to_dep(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "task_id": row["task_id"],
+            "dep_type": row["dep_type"],
+            "target_task_id": row["target_task_id"],
+            "unlock_at": row["unlock_at"],
+            "description": row["description"],
+            "source_query": row["source_query"],
+            "status": row["status"],
+            "satisfied_at": row["satisfied_at"],
+            "satisfied_by": row["satisfied_by"],
+            "metadata": _loads_json(row["metadata"]),
+            "created_at": row["created_at"],
+        }

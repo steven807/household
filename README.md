@@ -1,2 +1,43 @@
-# household
-Personal, self-hosted household task manager
+# Household
+
+A private, local-first task manager, dependency engine, and personal AI assistant built for 1..N household members. Runs on your own macOS or Linux host, connects securely to your phones and computers over a private [Tailscale](https://tailscale.com/) network, and combines a zero-CDN Progressive Web App (PWA) with an optional [OpenClaw](https://github.com/openclaw/openclaw) MCP agent and strictly read-only Gmail blocker monitoring.
+
+## Highlights
+
+- **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on other tasks (with cycle protection and transitive due-date warnings), future dates, or incoming emails. The **Next** view shows only what you can act on right now; **Blocked** shows what's waiting (including `project on hold` / `cancelled` / `deleted` indicators).
+- **Multi-Member Scopes (`1..N` + `Shared`):** Configure household members in `data/household_config.json`. Projects and tasks have independent scopes, with per-member IANA timezones, cross-user push alerts (assignments & unblocks), and configurable per-member **Morning Briefings**.
+- **Ordered & Unordered Shared Checklists:** Switch any checklist between **List** mode (groceries: checked items sink to the bottom, 1-tap *Clear checked*) and **Steps** mode (`1., 2., 3.` procedures: items stay in order when checked, with `↑`/`↓` reorder controls). Atomic per-item operations merge concurrent offline/online edits cleanly.
+- **Unified Inline Filter/Search & `#tags`:** Combine Project chips, `#tag` chips, and instant full-text search in one bar above a single grouped task view.
+- **Native Web Push & Offline-First PWA:** Zero external CDNs, zero build step, instant launch from local cache, offline action queueing, soft-delete Trash, stale-edit conflict protection, and encrypted Web Push alerts (iOS Home Screen PWA + desktop browsers).
+- **Strictly Read-Only Gmail Integration (Optional):** Hardcoded to `gmail.readonly` OAuth scope with untrusted-content prompt-injection framing and proactive OAuth health alerts.
+- **Automated Hot SQLite Backups:** Online `hh backup run` with `PRAGMA integrity_check`, 14-day rotation (`data/backups/`), and safe `hh backup restore`.
+
+## Quick Start
+
+```zsh
+git clone https://github.com/steven807/household.git
+cd household
+uv sync --extra dev
+.venv/bin/pytest -v
+
+# Interactive onboarding wizard (creates data/household_config.json, SQLite DB, VAPID keys)
+.venv/bin/hh init
+
+# Start background web service (macOS LaunchAgent or Linux systemd user service)
+.venv/bin/hh web start
+
+# Expose privately over Tailscale HTTPS
+tailscale serve --bg 8787
+```
+
+## Documentation
+
+- **[Overview](docs/OVERVIEW.md)** — design philosophy, core capabilities, and intentional trade-offs.
+- **[Architecture](docs/ARCHITECTURE.md)** — system diagram, SQLite schema, security/privacy model, and background crons.
+- **[Installation & Gotchas](docs/INSTALL.md)** — full macOS/Linux setup, OpenClaw MCP + zero-LLM cron configuration, Gmail read-only setup, and production lessons learned.
+- **[iPhone Setup Guide](docs/IPHONE_SETUP.md)** — 2-minute Home Screen PWA + Tailscale + push notification guide for household members.
+- **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
+
+## License
+
+[BSD 3-Clause License](LICENSE).

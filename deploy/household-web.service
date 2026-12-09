@@ -1,0 +1,16 @@
+[Unit]
+Description=Household Web Dashboard & PWA (hh-web)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={{REPO_DIR}}
+Environment=HOUSEHOLD_HOME={{REPO_DIR}}
+Environment=HOUSEHOLD_WEB_HOST=127.0.0.1
+Environment=HOUSEHOLD_WEB_PORT=8787
+ExecStart={{REPO_DIR}}/.venv/bin/hh-web
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
