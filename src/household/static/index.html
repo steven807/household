@@ -2487,6 +2487,19 @@
       return `<span class="entity-id">${escapeHtml(id)}</span>`;
     }
 
+    function blockerTypeIcon(depType) {
+      const t = String(depType || "").toLowerCase();
+      const map = {
+        defer: { icon: "⏳", label: "Deferred" },
+        date: { icon: "📅", label: "Date blocker" },
+        task: { icon: "🔗", label: "Blocked by task" },
+        email: { icon: "✉️", label: "Waiting on email" },
+        person: { icon: "👤", label: "Waiting on person" },
+      };
+      const entry = map[t] || { icon: "🚧", label: depType ? `Blocked (${depType})` : "Blocked" };
+      return `<span title="${escapeHtml(entry.label)}" aria-label="${escapeHtml(entry.label)}" style="margin-right:3px;">${entry.icon}</span>`;
+    }
+
     function blockerStateNoteHtml(b) {
       if (!b || b.dep_type !== "task") return "";
       const notes = [];
@@ -3181,7 +3194,7 @@
                 <div class="blocker-list">
                   ${(t.blockers || []).map((b) => `
                     <div class="blocker-item">
-                      <span><strong>[${escapeHtml(b.dep_type)}]</strong>${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}</span>
+                      <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}</span>
                       ${blockerDeadEndWaiveBtn(b)}
                     </div>
                   `).join("")}
@@ -4769,7 +4782,7 @@
           : "";
         return `
         <div class="checklist-row" style="align-items:flex-start;">
-          <span style="flex:1;min-width:0;"><strong>[${escapeHtml(b.dep_type)}]</strong>${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
+          <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
           <div style="display:flex;gap:4px;flex-shrink:0;">
             ${emailBtns}
             ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">×</button>` : ""}
@@ -4778,7 +4791,7 @@
       }).join("");
       const pendingHtml = detailPendingBlockers.map((p, idx) => `
         <div class="checklist-row">
-          <span><strong>[${escapeHtml(p.payload.dep_type)}]</strong> ${escapeHtml(p.label)}</span>
+          <span>${blockerTypeIcon(p.payload.dep_type)} ${escapeHtml(p.label)}</span>
           <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">×</button>
         </div>
       `).join("");
