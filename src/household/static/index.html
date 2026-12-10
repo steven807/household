@@ -1019,6 +1019,47 @@
       gap: 8px;
       flex-shrink: 0;
     }
+    .filter-toggle-btn {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+    .filter-toggle-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .filter-toggle-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+    .proj-section-title.overdue {
+      color: var(--danger, #dc2626);
+    }
+    .later-toggle-btn {
+      width: 100%;
+      margin-top: 10px;
+      padding: 9px 12px;
+      border: 1px dashed var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: left;
+      cursor: pointer;
+    }
+    .later-toggle-btn:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
     .filter-tag-picker {
       display: none;
       width: 100%;
@@ -1613,6 +1654,7 @@
           <button id="filter-clear-btn" type="button" class="filter-chip-close" onclick="event.stopPropagation(); clearAllFilters()" aria-label="Clear search and filters" title="Clear">×</button>
         </div>
         <div class="filter-bar-actions">
+          <button id="filter-upcoming-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterUpcoming()" title="Show tasks due in the next 7 days">Next 7d</button>
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;">
             <input id="filter-include-done" type="checkbox" onchange="toggleFilterIncludeDone(this.checked)" style="width:15px;height:15px;margin:0;" />
             Done
@@ -2068,10 +2110,13 @@
     let activeTab = "next";
     let compactMode = localStorage.getItem("hh_compact_mode") === "true";
     let showIds = localStorage.getItem("hh_show_ids") === "true";
-    let filterState = { open: false, projectId: null, tags: [], query: "", includeDone: false };
+    function defaultFilterState() {
+      return { open: false, projectId: null, tags: [], query: "", includeDone: false, upcoming: false, showLater: false };
+    }
+    let filterState = defaultFilterState();
 
     function hasActiveFilter() {
-      return Boolean(filterState.projectId || filterState.tags.length || filterState.query.trim());
+      return Boolean(filterState.projectId || filterState.tags.length || filterState.query.trim() || filterState.upcoming);
     }
     let isOffline = false;
     let isSyncing = false;
@@ -3188,12 +3233,102 @@
         ).join("");
       }
 
+      function renderUpcomingTaskList({ next = [], blocked = [], done = [], hideProject = false }) {
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const todayYear = now.getFullYear();
+        const prioRank = { high: 0, medium: 1, low: 2 };
+        const stateRank = { next: 0, blocked: 1, done: 2 };
+
+        const parseDue = (raw) => {
+          if (!raw) return null;
+          const ymd = String(raw).trim().slice(0, 10);
+          const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+          if (!m) return null;
+          const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+          const dayDiff = Math.round((dt.getTime() - todayStart.getTime()) / 86400000);
+          return { ymd, dt, dayDiff };
+        };
+
+        const entries = [];
+        for (const [state, list] of [["next", next], ["blocked", blocked], ["done", done]]) {
+          for (const t of list) {
+            const due = parseDue(t.due_at);
+            if (!due) continue;
+            entries.push({ task: t, state, due });
+          }
+        }
+
+        const sortEntries = (arr) => arr.sort((a, b) => {
+          if (a.due.ymd !== b.due.ymd) return a.due.ymd.localeCompare(b.due.ymd);
+          if (stateRank[a.state] !== stateRank[b.state]) return stateRank[a.state] - stateRank[b.state];
+          const pa = prioRank[a.task.effective_priority || a.task.priority || "medium"] ?? 1;
+          const pb = prioRank[b.task.effective_priority || b.task.priority || "medium"] ?? 1;
+          if (pa !== pb) return pa - pb;
+          return (a.task.title || "").localeCompare(b.task.title || "");
+        });
+
+        const fmtDayLabel = (due) => {
+          if (due.dayDiff === 0) return "Today";
+          if (due.dayDiff === 1) return "Tomorrow";
+          const opts = due.dt.getFullYear() === todayYear
+            ? { weekday: "short", month: "short", day: "numeric" }
+            : { weekday: "short", month: "short", day: "numeric", year: "numeric" };
+          return due.dt.toLocaleDateString(undefined, opts);
+        };
+
+        const groupByDay = (list) => {
+          const map = new Map();
+          for (const entry of sortEntries(list)) {
+            if (!map.has(entry.due.ymd)) {
+              map.set(entry.due.ymd, { label: fmtDayLabel(entry.due), items: [] });
+            }
+            map.get(entry.due.ymd).items.push(entry);
+          }
+          return Array.from(map.values());
+        };
+
+        const overdue = sortEntries(entries.filter((e) => e.due.dayDiff < 0));
+        const within7 = entries.filter((e) => e.due.dayDiff >= 0 && e.due.dayDiff <= 7);
+        const later = entries.filter((e) => e.due.dayDiff > 7);
+
+        const sections = [];
+        if (overdue.length) {
+          sections.push(
+            `<div class="proj-section-title overdue">Overdue (${overdue.length})</div>` +
+            overdue.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+          );
+        }
+        for (const g of groupByDay(within7)) {
+          sections.push(
+            `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` +
+            g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+          );
+        }
+
+        let html = sections.length
+          ? sections.join("")
+          : `<div class="empty">Nothing due in the next 7 days.</div>`;
+
+        if (later.length) {
+          const caret = filterState.showLater ? "▾" : "▸";
+          html += `<button type="button" class="later-toggle-btn" onclick="toggleFilterShowLater()">${caret} Later (${later.length})</button>`;
+          if (filterState.showLater) {
+            html += groupByDay(later).map((g) =>
+              `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` +
+              g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+            ).join("");
+          }
+        }
+        return html;
+      }
+
       syncFilterBarUI(projList);
       if (hasActiveFilter()) {
         const rawQuery = filterState.query.trim();
         const rawTokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
         // If the user only typed "#" to browse tags with no other filters, keep showing the current tab underneath
-        if (!filterState.projectId && !filterState.tags.length && rawTokens.length === 1 && rawTokens[0] === "#") {
+        if (!filterState.projectId && !filterState.tags.length && !filterState.upcoming && rawTokens.length === 1 && rawTokens[0] === "#") {
           // Fall through to current tab while tag picker is shown in filter bar
         } else {
           const searchTokens = rawTokens.filter((tok) => tok !== "#");
@@ -3236,9 +3371,9 @@
             : blockedList.filter(taskMatches);
           const fDone = filterState.includeDone ? doneList.filter(taskMatches) : [];
 
-          // When searching free text without a project or tag chip, also include matching Projects
+          // When searching free text without a project, tag, or upcoming chip, also include matching Projects
           let matchingProjHtml = "";
-          if (!proj && !filterState.tags.length && searchTokens.length) {
+          if (!proj && !filterState.tags.length && !filterState.upcoming && searchTokens.length) {
             const matchedProjs = projList.filter((p) => {
               if (!matchScope(p)) return false;
               const notes = (p.metadata && p.metadata.notes) || "";
@@ -3267,13 +3402,20 @@
             }
           }
 
-          const taskHtml = renderGroupedTaskList({
-            next: fNext,
-            blocked: fBlocked,
-            done: fDone,
-            hideProject: Boolean(proj),
-            emptyText: matchingProjHtml ? "" : `No matching ${filterState.includeDone ? "" : "open "}tasks.`,
-          });
+          const taskHtml = filterState.upcoming
+            ? renderUpcomingTaskList({
+                next: fNext,
+                blocked: fBlocked,
+                done: fDone,
+                hideProject: Boolean(proj),
+              })
+            : renderGroupedTaskList({
+                next: fNext,
+                blocked: fBlocked,
+                done: fDone,
+                hideProject: Boolean(proj),
+                emptyText: matchingProjHtml ? "" : `No matching ${filterState.includeDone ? "" : "open "}tasks.`,
+              });
           content.innerHTML = matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
           return;
         }
@@ -3355,6 +3497,7 @@
       const chips = document.getElementById("filter-chips");
       const inp = document.getElementById("filter-input");
       const doneCb = document.getElementById("filter-include-done");
+      const upcomingBtn = document.getElementById("filter-upcoming-btn");
       const picker = document.getElementById("filter-tag-picker");
       if (!bar) return;
 
@@ -3365,6 +3508,11 @@
       if (!visible) return;
 
       const chipHtml = [];
+      if (filterState.upcoming) {
+        chipHtml.push(
+          `<span class="filter-chip"><span>Next 7 days</span><button type="button" class="filter-chip-close" onclick="event.stopPropagation(); removeUpcomingFilter()" aria-label="Remove Next 7 days filter">×</button></span>`
+        );
+      }
       if (filterState.projectId) {
         const proj = projList.find((p) => p.id === filterState.projectId);
         const label = proj ? proj.title : filterState.projectId;
@@ -3382,6 +3530,7 @@
         inp.value = filterState.query;
       }
       if (doneCb) doneCb.checked = Boolean(filterState.includeDone);
+      if (upcomingBtn) upcomingBtn.classList.toggle("active", Boolean(filterState.upcoming));
 
       // Show #tag picker when typing "#" / "#prefix" OR when bar is open with empty query & no chips
       if (picker) {
@@ -3441,8 +3590,37 @@
           filterState.projectId = null;
           syncTabHighlights();
           render();
+        } else if (filterState.upcoming) {
+          filterState.upcoming = false;
+          filterState.showLater = false;
+          syncTabHighlights();
+          render();
         }
       }
+    }
+
+    function toggleFilterUpcoming() {
+      filterState.upcoming = !filterState.upcoming;
+      if (!filterState.upcoming) {
+        filterState.showLater = false;
+      } else {
+        filterState.open = true;
+      }
+      syncTabHighlights();
+      render();
+    }
+
+    function removeUpcomingFilter() {
+      filterState.upcoming = false;
+      filterState.showLater = false;
+      if (!hasActiveFilter()) filterState.open = false;
+      syncTabHighlights();
+      render();
+    }
+
+    function toggleFilterShowLater() {
+      filterState.showLater = !filterState.showLater;
+      render();
     }
 
     function removeProjectFilter() {
@@ -3460,7 +3638,7 @@
     }
 
     function clearAllFilters() {
-      filterState = { open: false, projectId: null, tags: [], query: "", includeDone: false };
+      filterState = defaultFilterState();
       const inp = document.getElementById("filter-input");
       if (inp) inp.value = "";
       syncTabHighlights();
@@ -3511,7 +3689,7 @@
 
     function syncTabHighlights() {
       const filtering = hasActiveFilter() && !(
-        !filterState.projectId && !filterState.tags.length && filterState.query.trim() === "#"
+        !filterState.projectId && !filterState.tags.length && !filterState.upcoming && filterState.query.trim() === "#"
       );
       ["next", "blocked", "projects", "done"].forEach((t) => {
         document.getElementById(`tab-${t}`).classList.toggle("active", !filtering && t === activeTab);
@@ -3943,7 +4121,7 @@
     }
 
     function setTab(tab) {
-      filterState = { open: false, projectId: null, tags: [], query: "", includeDone: false };
+      filterState = defaultFilterState();
       const inp = document.getElementById("filter-input");
       if (inp) inp.value = "";
       activeTab = tab;
