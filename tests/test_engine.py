@@ -377,9 +377,19 @@ def test_transitive_priority_constraint_warnings(engine: HouseholdEngine) -> Non
     d = engine.create_task("Step D", priority="medium")
     e = engine.create_task("Step E", priority="high")
     engine.add_dependency(e["id"], "task", target_task_id=d["id"])
+    assert engine.get_task(d["id"])["priority_warning"] is True
     assert any("Priority is medium" in w for w in engine.get_task(d["id"])["constraint_warnings"])
+
+    # Within the Medium priority bucket, tasks with priority warnings sort to the top
+    # (ahead of earlier/dated medium tasks, but still below High-priority tasks)
+    m_plain = engine.create_task("Plain Medium", priority="medium", due_at="2027-06-15")
+    h_plain = engine.create_task("Plain High", priority="high")
+    ordered_ids = [t["id"] for t in engine.next_actions()]
+    assert ordered_ids.index(h_plain["id"]) < ordered_ids.index(d["id"]) < ordered_ids.index(m_plain["id"])
+
     engine.delete_task(e["id"])
     assert engine.get_task(d["id"])["constraint_warnings"] == []
+    assert engine.get_task(d["id"])["priority_warning"] is False
 
 
 def test_project_status_transitions_and_blocked_filter(engine: HouseholdEngine) -> None:

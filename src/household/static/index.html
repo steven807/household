@@ -3286,6 +3286,9 @@
           const pa = prioRank[a.task.effective_priority || a.task.priority || "medium"] ?? 1;
           const pb = prioRank[b.task.effective_priority || b.task.priority || "medium"] ?? 1;
           if (pa !== pb) return pa - pb;
+          const wa = a.task.priority_warning ? 0 : 1;
+          const wb = b.task.priority_warning ? 0 : 1;
+          if (wa !== wb) return wa - wb;
           return (a.task.title || "").localeCompare(b.task.title || "");
         });
 

@@ -1143,6 +1143,7 @@ class HouseholdEngine:
             tasks.sort(
                 key=lambda t: (
                     -PRIORITY_RANK.get(t["effective_priority"], 2),
+                    0 if t.get("priority_warning") else 1,
                     t["due_at"] or "9999-12-31",
                     t["created_at"],
                 )
@@ -2316,6 +2317,7 @@ class HouseholdEngine:
             "is_actionable": is_actionable,
             "unblocks_count": unblocks_count,
             "constraint_warnings": constraint_warnings,
+            "priority_warning": any(w.startswith("Priority is ") for w in constraint_warnings),
         }
 
     def _downstream_constraint_warnings(
