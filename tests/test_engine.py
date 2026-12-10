@@ -345,6 +345,43 @@ def test_transitive_due_date_constraint_warnings(engine: HouseholdEngine) -> Non
     assert engine.list_constraint_warnings() == []
 
 
+def test_transitive_priority_constraint_warnings(engine: HouseholdEngine) -> None:
+    # Chain: A (low) blocks B (medium), B blocks C (inherits high from project)
+    proj = engine.create_project("Urgent Fix", priority="high")
+    a = engine.create_task("Step A", priority="low")
+    b = engine.create_task("Step B", priority="medium")
+    c = engine.create_task("Step C", project_id=proj["id"], priority="inherit", due_at="2026-12-01")
+    engine.add_dependency(b["id"], "task", target_task_id=a["id"])
+    engine.add_dependency(c["id"], "task", target_task_id=b["id"])
+
+    # Both A and B should emit BOTH due-date and priority warnings from C
+    a_cur = engine.get_task(a["id"])
+    b_cur = engine.get_task(b["id"])
+    c_cur = engine.get_task(c["id"])
+    assert len(a_cur["constraint_warnings"]) == 2
+    assert any("2026-12-01" in w for w in a_cur["constraint_warnings"])
+    assert any("Priority is low" in w and "high" in w for w in a_cur["constraint_warnings"])
+    assert len(b_cur["constraint_warnings"]) == 2
+    assert any("Priority is medium" in w and "high" in w for w in b_cur["constraint_warnings"])
+    assert c_cur["constraint_warnings"] == []
+
+    # Raising B to high clears B's priority warning (leaving only due-date warning)
+    engine.update_task(b["id"], priority="high", due_at="2026-11-30")
+    assert engine.get_task(b["id"])["constraint_warnings"] == []
+
+    # Raising A to high + setting due date clears all warnings
+    engine.update_task(a["id"], priority="high", due_at="2026-11-29")
+    assert engine.list_constraint_warnings() == []
+
+    # Soft-deleted downstream high-priority task should NOT emit a warning
+    d = engine.create_task("Step D", priority="medium")
+    e = engine.create_task("Step E", priority="high")
+    engine.add_dependency(e["id"], "task", target_task_id=d["id"])
+    assert any("Priority is medium" in w for w in engine.get_task(d["id"])["constraint_warnings"])
+    engine.delete_task(e["id"])
+    assert engine.get_task(d["id"])["constraint_warnings"] == []
+
+
 def test_project_status_transitions_and_blocked_filter(engine: HouseholdEngine) -> None:
     p = engine.create_project("Kitchen Remodel")
     t1 = engine.create_task("Pick tiles", project_id=p["id"])

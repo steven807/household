@@ -2260,12 +2260,6 @@ class HouseholdEngine:
             (row["id"],),
         ).fetchone()["cnt"]
 
-        constraint_warnings = (
-            self._due_date_constraint_warnings(conn, row["id"], row["due_at"])
-            if is_open
-            else []
-        )
-
         own_priority = normalize_priority(row["priority"], allow_inherit=True)
         project_priority = (
             normalize_priority(row["project_priority"], allow_inherit=False)
@@ -2273,6 +2267,12 @@ class HouseholdEngine:
             else "medium"
         )
         base_priority = project_priority if own_priority == "inherit" else own_priority
+
+        constraint_warnings = (
+            self._downstream_constraint_warnings(conn, row["id"], row["due_at"], base_priority)
+            if is_open
+            else []
+        )
 
         due_dt = parse_iso(row["due_at"], tz=task_tz, end_of_day=True)
         due_soon = bool(
@@ -2318,24 +2318,35 @@ class HouseholdEngine:
             "constraint_warnings": constraint_warnings,
         }
 
-    def _due_date_constraint_warnings(
-        self, conn: sqlite3.Connection, task_id: str, task_due_at: str | None
+    def _downstream_constraint_warnings(
+        self,
+        conn: sqlite3.Connection,
+        task_id: str,
+        task_due_at: str | None,
+        task_priority: str,
     ) -> list[str]:
-        """Soft constraint: if task_id transitively blocks any open downstream task B
-        that has a due_at, task_id should have a due_at <= B.due_at.
+        """Soft transitivity constraints over all open downstream tasks B that
+        transitively depend on task_id:
+        1. Due-date: if any B has a due_at, task_id should have due_at <= B.due_at.
+        2. Priority: if any B has a higher resolved priority than task_id, warn.
         """
-        # BFS over downstream open tasks that depend on task_id
+        # Single BFS over open, non-deleted downstream tasks that depend on task_id
         visited: set[str] = {task_id}
         queue: list[str] = [task_id]
         downstream_with_due: list[tuple[datetime, str, str, str]] = []
+        downstream_priorities: list[tuple[int, str, str, str]] = []
 
         while queue:
             current = queue.pop(0)
             rows = conn.execute(
-                "SELECT dt.id, dt.title, dt.due_at "
-                "FROM dependencies d JOIN tasks dt ON dt.id = d.task_id "
+                "SELECT dt.id, dt.title, dt.due_at, dt.priority, dt.project_id, "
+                "p.priority AS project_priority "
+                "FROM dependencies d "
+                "JOIN tasks dt ON dt.id = d.task_id "
+                "LEFT JOIN projects p ON p.id = dt.project_id "
                 "WHERE d.dep_type = 'task' AND d.target_task_id = ? "
-                "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress')",
+                "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress') "
+                "AND dt.deleted_at IS NULL",
                 (current,),
             ).fetchall()
             for r in rows:
@@ -2347,28 +2358,47 @@ class HouseholdEngine:
                 dt = parse_iso(r["due_at"])
                 if dt is not None:
                     downstream_with_due.append((dt, r["due_at"], did, r["title"]))
+                d_own = normalize_priority(r["priority"], allow_inherit=True)
+                d_proj = (
+                    normalize_priority(r["project_priority"], allow_inherit=False)
+                    if r["project_id"] is not None
+                    else "medium"
+                )
+                d_prio = d_proj if d_own == "inherit" else d_own
+                downstream_priorities.append(
+                    (PRIORITY_RANK.get(d_prio, 2), d_prio, did, r["title"])
+                )
 
-        if not downstream_with_due:
-            return []
+        warnings: list[str] = []
 
-        downstream_with_due.sort(key=lambda item: item[0])
-        earliest_dt, earliest_raw, earliest_id, earliest_title = downstream_with_due[0]
+        if downstream_with_due:
+            downstream_with_due.sort(key=lambda item: item[0])
+            earliest_dt, earliest_raw, earliest_id, earliest_title = downstream_with_due[0]
+            task_due_dt = parse_iso(task_due_at)
+            if task_due_dt is None:
+                warnings.append(
+                    f"Blocks '{earliest_title}' ({earliest_id}, due {earliest_raw}), "
+                    f"so this task should have a due date on or before {earliest_raw}."
+                )
+            elif task_due_dt > earliest_dt:
+                warnings.append(
+                    f"Due {task_due_at} is after downstream task '{earliest_title}' "
+                    f"({earliest_id}, due {earliest_raw}); should be due on or before {earliest_raw}."
+                )
 
-        task_due_dt = parse_iso(task_due_at)
-        if task_due_dt is None:
-            return [
-                f"Blocks '{earliest_title}' ({earliest_id}, due {earliest_raw}), "
-                f"so this task should have a due date on or before {earliest_raw}."
-            ]
-        if task_due_dt > earliest_dt:
-            return [
-                f"Due {task_due_at} is after downstream task '{earliest_title}' "
-                f"({earliest_id}, due {earliest_raw}); should be due on or before {earliest_raw}."
-            ]
-        return []
+        if downstream_priorities:
+            downstream_priorities.sort(key=lambda item: (-item[0], item[2]))
+            top_rank, top_prio, top_id, top_title = downstream_priorities[0]
+            if top_rank > PRIORITY_RANK.get(task_priority, 2):
+                warnings.append(
+                    f"Priority is {task_priority}, but this blocks higher-priority task "
+                    f"'{top_title}' ({top_id}, {top_prio}); consider raising priority to {top_prio}."
+                )
+
+        return warnings
 
     def list_constraint_warnings(self) -> list[dict[str, Any]]:
-        """Return all open tasks that currently violate a soft due-date constraint."""
+        """Return all open tasks that currently violate a soft transitivity constraint (due date or priority)."""
         tasks = self.list_tasks()
         out: list[dict[str, Any]] = []
         for t in tasks:

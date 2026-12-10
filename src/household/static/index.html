@@ -2487,6 +2487,14 @@
       return `<span class="entity-id">${escapeHtml(id)}</span>`;
     }
 
+    function constraintWarningBadge(warnings) {
+      if (!warnings || !warnings.length) return "";
+      const hasDue = warnings.some((w) => !String(w).startsWith("Priority is "));
+      const hasPrio = warnings.some((w) => String(w).startsWith("Priority is "));
+      const label = hasDue && hasPrio ? "⚠ Due & Priority" : hasPrio ? "⚠ Priority" : "⚠ Due date";
+      return `<span class="badge badge-warn">${label}</span>`;
+    }
+
     function blockerTypeIcon(depType) {
       const t = String(depType || "").toLowerCase();
       const map = {
@@ -3184,7 +3192,7 @@
                   ${otherScopeBadge(t.scope)}
                   ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
                   ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
-                  ${t.constraint_warnings && t.constraint_warnings.length ? `<span class="badge badge-warn">⚠ Due date</span>` : ""}
+                  ${constraintWarningBadge(t.constraint_warnings)}
                   ${checklistBadge(t.metadata)}
                   ${reminderBadge(t.remind_at, t.reminded_at)}
                   ${repeatBadge(t.recurrence)}
@@ -3213,7 +3221,7 @@
                 ${otherScopeBadge(t.scope)}
                 ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
                 ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
-                ${t.constraint_warnings && t.constraint_warnings.length ? `<span class="badge badge-warn">⚠ Due date</span>` : ""}
+                ${constraintWarningBadge(t.constraint_warnings)}
                 ${checklistBadge(t.metadata)}
                 ${reminderBadge(t.remind_at, t.reminded_at)}
                 ${repeatBadge(t.recurrence)}
