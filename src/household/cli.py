@@ -541,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "init":
         try:
-            res = run_init_wizard(
+            init_res = run_init_wizard(
                 home_dir=args.home_dir,
                 members=args.members,
                 admin=args.admin,
@@ -553,19 +553,19 @@ def main(argv: list[str] | None = None) -> int:
                 non_interactive=args.non_interactive or args.json,
             )
             if args.json:
-                print(json.dumps(res, indent=2, default=str))
+                print(json.dumps(init_res, indent=2, default=str))
             else:
-                for line in res["actions"]:
+                for line in init_res["actions"]:
                     print(f"  ✓ {line}")
-                if res["installed_services"]:
+                if init_res["installed_services"]:
                     print("\nService setup:")
-                    for svc in res["installed_services"]:
+                    for svc in init_res["installed_services"]:
                         mark = "✓" if svc.get("ok") else "✗"
                         detail = svc.get("error") or svc.get("output") or ""
                         print(f"  {mark} {svc['label']}" + (f" — {detail}" if detail else ""))
                 else:
                     print("\nNext steps (run these or re-run with --install-services):")
-                    for cmd in res["service_commands"]:
+                    for cmd in init_res["service_commands"]:
                         print(f"  {cmd}")
             return 0
         except (ValueError, RuntimeError, FileNotFoundError) as exc:
@@ -573,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     engine = HouseholdEngine(db_path=args.db)
+    res: Any = None
 
     try:
         if args.command == "next":
@@ -993,13 +994,13 @@ def main(argv: list[str] | None = None) -> int:
                 if args.enable and args.disable:
                     raise ValueError("Cannot pass both --enable and --disable")
                 if args.enable or args.disable or args.time:
-                    target_scope = args.scope or DEFAULT_ACTOR
+                    target_scope = args.scope or args.actor
                     enabled_val = True if args.enable else (False if args.disable else None)
                     res = engine.set_digest_settings(
                         target_scope,
                         enabled=enabled_val,
                         time=args.time,
-                        actor=DEFAULT_ACTOR,
+                        actor=args.actor,
                     )
                 elif args.scope:
                     res = engine.get_digest_settings(args.scope)

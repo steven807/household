@@ -19,6 +19,13 @@ from household.notifications import (
     notify_task_assigned,
     notify_tasks_unblocked_by_completion,
 )
+from household.types import (
+    CompleteTaskResult,
+    ConstraintWarningDict,
+    DependencyDict,
+    ProjectDict,
+    TaskDict,
+)
 
 def _build_mcp_instructions() -> str:
     members = get_members()
@@ -93,7 +100,7 @@ def get_next_actions(
     include_shared: bool = False,
     project_id: str | None = None,
     tag: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[TaskDict]:
     """Return currently unblocked Next Actions, optionally filtered by scope (member name or 'Shared'), project, or tag slug."""
     return _engine().next_actions(
         scope=scope,
@@ -107,7 +114,7 @@ def get_next_actions(
 def list_projects(
     scope: str | None = None,
     status: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[ProjectDict]:
     """List household projects, optionally filtered by scope or status ('active', 'on_hold', 'completed', 'archived')."""
     return _engine().list_projects(scope=scope, status=status)
 
@@ -122,7 +129,7 @@ def create_project(
     project_id: str | None = None,
     metadata: dict[str, Any] | None = None,
     actor: str = "Shared",
-) -> dict[str, Any]:
+) -> ProjectDict:
     """Create a new household project. priority: 'high', 'medium' (default), or 'low'. Scope defaults to sender's personal scope unless 'Shared'."""
     return _engine().create_project(
         title,
@@ -147,7 +154,7 @@ def update_project(
     metadata: dict[str, Any] | None = None,
     complete_open_tasks: bool = False,
     actor: str = "Shared",
-) -> dict[str, Any]:
+) -> ProjectDict:
     """Update an existing project's fields (status: 'active'|'on_hold'|'completed'|'archived', priority: 'high'|'medium'|'low') or merge metadata. Set complete_open_tasks=True when marking a project 'completed' if the user confirmed marking its remaining open tasks done."""
     return _engine().update_project(
         project_id,
@@ -200,7 +207,7 @@ def list_tasks(
     status: str | None = None,
     tag: str | None = None,
     only_blocked: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[TaskDict]:
     """List tasks with their current blockers and actionability status. Optionally filter by tag slug."""
     return _engine().list_tasks(
         project_id=project_id,
@@ -213,7 +220,7 @@ def list_tasks(
 
 
 @mcp.tool()
-def get_task(task_id: str) -> dict[str, Any] | None:
+def get_task(task_id: str) -> TaskDict | None:
     """Fetch a single task by ID (e.g. 't-1') including all dependencies and blockers."""
     return _engine().get_task(task_id)
 
@@ -234,7 +241,7 @@ def create_task(
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
     actor: str = "Shared",
-) -> dict[str, Any]:
+) -> TaskDict:
     """Create a new task. Keep `description` a short 1-line summary. Pass optional `tags` (list of slugs like ['distribute', 'errand']) for cross-cutting labels. Pass checklist items via `checklist` (list of strings or {text, done} dicts) — set `checklist_ordered=True` for step-by-step instructions/procedures (keeps order when checked) and `False`/omit for unordered lists like groceries. Put longer Markdown details in `metadata.notes`."""
     task = _engine().create_task(
         title,
@@ -276,7 +283,7 @@ def update_task(
     tags: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
     actor: str = "openclaw",
-) -> dict[str, Any]:
+) -> TaskDict:
     """Update a task's fields (including `tags`, `checklist`, `checklist_ordered`, `remind_at`, `recurrence`) or merge `metadata` (detailed notes in `metadata.notes`)."""
     engine = _engine()
     prev_task = engine.get_task(task_id) if scope is not None else None
@@ -314,7 +321,7 @@ def update_checklist(
     task_id: str,
     ops: list[dict[str, Any]],
     actor: str = "Shared",
-) -> dict[str, Any]:
+) -> TaskDict:
     """Atomically apply per-item checklist operations without clobbering concurrent edits.
 
     Each op in `ops` is a dict:
@@ -354,7 +361,7 @@ def restore_project(
 
 
 @mcp.tool()
-def complete_task(task_id: str, actor: str = "openclaw") -> dict[str, Any]:
+def complete_task(task_id: str, actor: str = "openclaw") -> CompleteTaskResult:
     """Mark a task as done, auto-spawn the next occurrence if repeating, and return any newly unblocked downstream tasks."""
     res = _engine().complete_task(task_id, actor=actor)
     if res.get("newly_unblocked"):
@@ -389,7 +396,7 @@ def add_dependency(
     source_query: str = "",
     metadata: dict[str, Any] | None = None,
     actor: str = "openclaw",
-) -> dict[str, Any]:
+) -> DependencyDict:
     """Add a blocker to a task. dep_type can be 'task', 'date', 'email', 'external', or any custom string."""
     return _engine().add_dependency(
         task_id,
@@ -410,7 +417,7 @@ def update_dependency(
     source_query: str | None = None,
     unlock_at: str | None = None,
     actor: str = "Shared",
-) -> dict[str, Any]:
+) -> DependencyDict:
     """Update an existing dependency's description, Gmail source_query, or unlock_at date in-place (preserving created_at)."""
     return _engine().update_dependency(
         dependency_id,
@@ -438,13 +445,13 @@ def resolve_dependency(
 
 
 @mcp.tool()
-def list_pending_external_dependencies(dep_type: str | None = None) -> list[dict[str, Any]]:
+def list_pending_external_dependencies(dep_type: str | None = None) -> list[DependencyDict]:
     """List pending external/email blockers (used by background monitors and triage)."""
     return _engine().list_pending_external_dependencies(dep_type=dep_type)
 
 
 @mcp.tool()
-def list_constraint_warnings() -> list[dict[str, Any]]:
+def list_constraint_warnings() -> list[ConstraintWarningDict]:
     """List soft due-date constraint warnings (e.g. an upstream blocking task missing a due date or due after a downstream task it blocks)."""
     return _engine().list_constraint_warnings()
 

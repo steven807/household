@@ -42,6 +42,7 @@ This file gives AI coding sessions full context on the project's architecture, c
 - `src/household/init_wizard.py` — `hh init` onboarding wizard and LaunchAgent / systemd unit renderers.
 - `src/household/cli.py` — `hh` CLI (`init`, `next`, `project`, `task`, `checklist`, `dep`, `trash`, `activity`, `tz`, `export`, `gmail`, `monitor`, `backup`, `web`).
 - `src/household/mcp_server.py` — `hh-mcp` stdio MCP server (`mcp` v2 `MCPServer`) registered in OpenClaw as `household`.
+- `src/household/types.py` — shared `TypedDict` domain models (`TaskDict`, `ProjectDict`, `DependencyDict`, `ChecklistItem`, `RecurrenceDict`, etc.).
 - `src/household/notifications.py` — VAPID key management, cross-user push helpers, and Apple/browser Web Push delivery (logged to `activity_log`).
 - `src/household/web.py` + `src/household/static/` — `hh-web` FastAPI server and zero-CDN PWA (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`).
 - `src/household/gmail_client.py` — strictly read-only Gmail API client + query policy + prompt-injection framing.
@@ -51,8 +52,9 @@ This file gives AI coding sessions full context on the project's architecture, c
 
 ## 4. Common Dev & Ops Commands
 ```zsh
-# Run full test suite (fast, uses isolated tmp SQLite DBs & config)
+# Run full test suite & static type checker (fast, uses isolated tmp SQLite DBs & config)
 .venv/bin/pytest -v
+.venv/bin/mypy src tests
 
 # Manage background hh-web service (macOS launchd / Linux systemd; HTML/JS edits reload without restart)
 .venv/bin/hh web status

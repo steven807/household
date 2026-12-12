@@ -15,6 +15,7 @@ from pywebpush import WebPushException, webpush
 
 from household.config import get_members, get_project_root, get_shared_scope, resolve_member
 from household.db import connect, init_db
+from household.types import TaskDict
 from household.engine import utc_now_iso
 
 
@@ -218,7 +219,7 @@ def other_member_scopes(actor: str | None) -> list[str]:
 
 def notify_task_assigned(
     notifier: NotificationService,
-    task: dict[str, Any],
+    task: TaskDict,
     *,
     actor: str,
     is_reassignment: bool = False,
@@ -260,8 +261,8 @@ def notify_task_assigned(
 
 def notify_tasks_unblocked_by_completion(
     notifier: NotificationService,
-    completed_task: dict[str, Any],
-    newly_unblocked: list[dict[str, Any]],
+    completed_task: TaskDict | None,
+    newly_unblocked: list[TaskDict],
     *,
     actor: str,
 ) -> list[dict[str, Any]]:
@@ -271,7 +272,11 @@ def notify_tasks_unblocked_by_completion(
         return []
     actor_clean = resolve_member(actor) or actor
     shared_low = get_shared_scope().lower()
-    completed_title = str(completed_task.get("title") or completed_task.get("id") or "a task")
+    completed_title = (
+        str(completed_task.get("title") or completed_task.get("id") or "a task")
+        if completed_task is not None
+        else "a task"
+    )
     results: list[dict[str, Any]] = []
 
     for task in newly_unblocked:

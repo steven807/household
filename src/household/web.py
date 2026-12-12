@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import re
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -24,6 +25,13 @@ from household.notifications import (
     notify_task_assigned,
     notify_tasks_unblocked_by_completion,
     update_vapid_subject,
+)
+from household.types import (
+    ActivityEntry,
+    CompleteTaskResult,
+    DependencyDict,
+    ProjectDict,
+    TaskDict,
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -345,7 +353,7 @@ def create_app(
 
     @app.get("/api/events")
     async def api_events(request: Request) -> StreamingResponse:
-        async def event_stream():
+        async def event_stream() -> AsyncIterator[str]:
             last_version = get_engine().state_version()
             yield f"event: connected\ndata: {json.dumps({'version': last_version})}\n\n"
             ticks_since_keepalive = 0
@@ -382,7 +390,7 @@ def create_app(
         include_shared: bool = Query(default=False),
         project_id: str | None = Query(default=None),
         tag: str | None = Query(default=None),
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskDict]:
         return get_engine().next_actions(
             scope=scope,
             include_shared=include_shared,
@@ -410,7 +418,7 @@ def create_app(
         status: str | None = Query(default=None),
         tag: str | None = Query(default=None),
         only_blocked: bool = Query(default=False),
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskDict]:
         return get_engine().list_tasks(
             project_id=project_id,
             scope=scope,
@@ -421,7 +429,7 @@ def create_app(
         )
 
     @app.post("/api/tasks", status_code=201)
-    async def api_create_task(body: TaskCreate) -> dict[str, Any]:
+    async def api_create_task(body: TaskCreate) -> TaskDict:
         try:
             task = get_engine().create_task(
                 body.title,
@@ -443,7 +451,7 @@ def create_app(
         return task
 
     @app.post("/api/tasks/{task_id}/complete")
-    async def api_complete_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
+    async def api_complete_task(task_id: str, body: TaskComplete) -> CompleteTaskResult:
         try:
             kwargs: dict[str, Any] = {"actor": body.actor}
             if "expected_due_at" in body.model_fields_set:
@@ -468,7 +476,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.patch("/api/tasks/{task_id}")
-    async def api_update_task(task_id: str, body: TaskUpdate) -> dict[str, Any]:
+    async def api_update_task(task_id: str, body: TaskUpdate) -> TaskDict:
         engine = get_engine()
         prev_task = engine.get_task(task_id) if body.scope is not None else None
         try:
@@ -546,11 +554,11 @@ def create_app(
     async def api_list_projects(
         scope: str | None = Query(default=None),
         status: str | None = Query(default=None),
-    ) -> list[dict[str, Any]]:
+    ) -> list[ProjectDict]:
         return get_engine().list_projects(scope=scope, status=status)
 
     @app.post("/api/projects", status_code=201)
-    async def api_create_project(body: ProjectCreate) -> dict[str, Any]:
+    async def api_create_project(body: ProjectCreate) -> ProjectDict:
         try:
             return get_engine().create_project(
                 body.title,
@@ -579,7 +587,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.patch("/api/projects/{project_id}")
-    async def api_update_project(project_id: str, body: ProjectUpdate) -> dict[str, Any]:
+    async def api_update_project(project_id: str, body: ProjectUpdate) -> ProjectDict:
         try:
             return get_engine().update_project(
                 project_id,
@@ -658,7 +666,7 @@ def create_app(
         entity_id: str | None = Query(default=None),
         actor: str | None = Query(default=None),
         automations_only: bool = Query(default=False),
-    ) -> list[dict[str, Any]]:
+    ) -> list[ActivityEntry]:
         return get_engine().list_activity(
             limit=limit,
             before_id=before_id,
@@ -715,7 +723,7 @@ def create_app(
     @app.post("/api/tasks/{task_id}/checklist")
     async def api_apply_checklist_ops(
         task_id: str, body: ChecklistOpsRequest
-    ) -> dict[str, Any]:
+    ) -> TaskDict:
         try:
             return get_engine().apply_checklist_ops(
                 task_id, body.ops, actor=body.actor
@@ -726,7 +734,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/dependencies", status_code=201)
-    async def api_add_dependency(task_id: str, body: DependencyCreate) -> dict[str, Any]:
+    async def api_add_dependency(task_id: str, body: DependencyCreate) -> DependencyDict:
         try:
             return get_engine().add_dependency(
                 task_id,
@@ -760,7 +768,7 @@ def create_app(
     @app.patch("/api/dependencies/{dependency_id}")
     async def api_update_dependency(
         dependency_id: str, body: DependencyUpdate
-    ) -> dict[str, Any]:
+    ) -> DependencyDict:
         try:
             return get_engine().update_dependency(
                 dependency_id,

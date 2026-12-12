@@ -9,6 +9,7 @@ from typing import Any
 
 from household.config import get_export_dir, get_scopes
 from household.engine import HouseholdEngine, slugify, utc_now
+from household.types import ProjectDict, TaskDict
 
 
 @dataclass
@@ -18,7 +19,7 @@ class ExportOptions:
     include_metadata: bool = True
 
 
-def _format_task_line(task: dict[str, Any], *, include_project: bool = True) -> str:
+def _format_task_line(task: TaskDict, *, include_project: bool = True) -> str:
     checkbox = "[x]" if task["status"] == "done" else "[ ]"
     parts: list[str] = [f"- {checkbox} **{task['title']}** (`{task['id']}`)"]
     badges: list[str] = []
@@ -51,7 +52,7 @@ def _format_task_line(task: dict[str, Any], *, include_project: bool = True) -> 
     return "".join(parts)
 
 
-def _append_task_details(lines: list[str], task: dict[str, Any]) -> None:
+def _append_task_details(lines: list[str], task: TaskDict) -> None:
     if task.get("description"):
         lines.append(f"  - {task['description']}")
     meta = task.get("metadata") or {}
@@ -95,7 +96,7 @@ def render_next_actions_md(
 
     # Group by scope preserving configured order, plus any custom scopes
     scopes_order = opts.scopes_order if opts.scopes_order is not None else get_scopes()
-    grouped: dict[str, list[dict[str, Any]]] = {s: [] for s in scopes_order}
+    grouped: dict[str, list[TaskDict]] = {s: [] for s in scopes_order}
     for task in actions:
         scope = task["scope"]
         grouped.setdefault(scope, []).append(task)
@@ -115,7 +116,7 @@ def render_next_actions_md(
 
 def render_project_md(
     engine: HouseholdEngine,
-    project: dict[str, Any],
+    project: ProjectDict,
     *,
     options: ExportOptions | None = None,
     as_of: datetime | None = None,
@@ -192,7 +193,7 @@ def render_project_md(
     return "\n".join(lines)
 
 
-def _project_export_filenames(projects: list[dict[str, Any]]) -> dict[str, str]:
+def _project_export_filenames(projects: list[ProjectDict]) -> dict[str, str]:
     """Map each project's ID to a readable filename stem derived from its current title."""
     base_counts: dict[str, int] = {}
     bases: dict[str, str] = {}

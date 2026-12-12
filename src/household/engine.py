@@ -17,6 +17,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from household.config import SHARED_SCOPE, get_members, resolve_member
 from household.db import connect, init_db
+from household.types import (
+    ActivityEntry,
+    ChecklistItem,
+    CompleteTaskResult,
+    ConstraintWarningDict,
+    DependencyDict,
+    ProjectDict,
+    RecurrenceDict,
+    TaskDict,
+)
 
 
 def validate_timezone(tz_name: str) -> ZoneInfo:
@@ -131,11 +141,11 @@ def normalize_tags(items: list[Any] | str | None) -> list[str]:
     return out
 
 
-def normalize_checklist(items: list[Any] | None) -> list[dict[str, Any]]:
+def normalize_checklist(items: list[Any] | None) -> list[ChecklistItem]:
     """Normalize a checklist of strings or {id?, text, done} dicts into [{id, text, done}]."""
     if not items:
         return []
-    out: list[dict[str, Any]] = []
+    out: list[ChecklistItem] = []
     seen_ids: set[str] = set()
     for item in items:
         if isinstance(item, str):
@@ -178,7 +188,7 @@ RECURRENCE_FREQUENCIES: tuple[str, ...] = ("daily", "weekly", "monthly", "yearly
 RECURRENCE_MODES: tuple[str, ...] = ("schedule", "after_completion")
 
 
-def normalize_recurrence(value: dict[str, Any] | None) -> dict[str, Any] | None:
+def normalize_recurrence(value: dict[str, Any] | RecurrenceDict | None) -> RecurrenceDict | None:
     """Validate and normalize a recurrence rule dict, or return None if disabled."""
     if not value:
         return None
@@ -237,7 +247,7 @@ def _add_recurrence_interval(anchor: date, frequency: str, interval: int) -> dat
 
 
 def compute_next_occurrence_dates(
-    recurrence: dict[str, Any],
+    recurrence: RecurrenceDict,
     *,
     completed_on: date,
     previous_due_at: str | None = None,
@@ -305,7 +315,7 @@ class ConflictError(RuntimeError):
         entity_id: str,
         expected_updated_at: str,
         actual_updated_at: str,
-        current: dict[str, Any] | None = None,
+        current: ProjectDict | TaskDict | dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.entity_type = entity_type
@@ -579,7 +589,7 @@ class HouseholdEngine:
         project_id: str | None = None,
         metadata: dict[str, Any] | None = None,
         actor: str = "Shared",
-    ) -> dict[str, Any]:
+    ) -> ProjectDict:
         resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
         norm_priority = normalize_priority(priority, allow_inherit=False)
         now = utc_now_iso()
@@ -612,7 +622,7 @@ class HouseholdEngine:
 
     def get_project(
         self, project_id: str, *, include_deleted: bool = False
-    ) -> dict[str, Any] | None:
+    ) -> ProjectDict | None:
         with self._conn() as conn:
             resolved = self._resolve_project_id(conn, project_id, include_deleted=include_deleted)
             if not resolved:
@@ -631,7 +641,7 @@ class HouseholdEngine:
         scope: str | None = None,
         status: str | None = None,
         include_deleted: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ProjectDict]:
         clauses: list[str] = []
         params: list[Any] = []
         if not include_deleted:
@@ -664,7 +674,7 @@ class HouseholdEngine:
         complete_open_tasks: bool = False,
         expected_updated_at: str | None = None,
         actor: str = "system",
-    ) -> dict[str, Any]:
+    ) -> ProjectDict:
         with self._conn() as conn:
             resolved_id = self._resolve_project_id(conn, project_id)
             if not resolved_id:
@@ -939,7 +949,7 @@ class HouseholdEngine:
             "restored_task_ids": restored_task_ids,
         }
 
-    def _row_to_project(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _row_to_project(self, row: sqlite3.Row) -> ProjectDict:
         return {
             "id": row["id"],
             "title": row["title"],
@@ -968,14 +978,14 @@ class HouseholdEngine:
         priority: str | int | None = None,
         due_at: str | None = None,
         defer_until: str | None = None,
-        recurrence: dict[str, Any] | None = None,
+        recurrence: dict[str, Any] | RecurrenceDict | None = None,
         remind_at: str | None = None,
         checklist: list[Any] | None = None,
         checklist_ordered: bool | None = None,
         tags: list[str] | str | None = None,
         metadata: dict[str, Any] | None = None,
         actor: str = "Shared",
-    ) -> dict[str, Any]:
+    ) -> TaskDict:
         resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
         norm_priority = normalize_priority(priority, allow_inherit=True)
         meta = dict(metadata or {})
@@ -1068,7 +1078,7 @@ class HouseholdEngine:
         *,
         as_of: datetime | None = None,
         include_deleted: bool = False,
-    ) -> dict[str, Any] | None:
+    ) -> TaskDict | None:
         now = as_of or utc_now()
         del_clause = "" if include_deleted else " AND t.deleted_at IS NULL"
         with self._conn() as conn:
@@ -1094,7 +1104,7 @@ class HouseholdEngine:
         only_blocked: bool = False,
         include_deleted: bool = False,
         as_of: datetime | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskDict]:
         now = as_of or utc_now()
         clauses: list[str] = []
         params: list[Any] = []
@@ -1165,7 +1175,7 @@ class HouseholdEngine:
         clear_due_at: bool = False,
         defer_until: str | None = None,
         clear_defer_until: bool = False,
-        recurrence: dict[str, Any] | None = None,
+        recurrence: dict[str, Any] | RecurrenceDict | None = None,
         clear_recurrence: bool = False,
         remind_at: str | None = None,
         clear_remind_at: bool = False,
@@ -1176,7 +1186,7 @@ class HouseholdEngine:
         merge_metadata: bool = True,
         expected_updated_at: str | None = None,
         actor: str = "system",
-    ) -> dict[str, Any]:
+    ) -> TaskDict:
         with self._conn() as conn:
             existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if not existing:
@@ -1301,7 +1311,7 @@ class HouseholdEngine:
         ops: list[dict[str, Any]],
         *,
         actor: str = "Shared",
-    ) -> dict[str, Any]:
+    ) -> TaskDict:
         """Atomically apply per-item checklist operations without clobbering concurrent edits.
 
         Supported ops:
@@ -1314,7 +1324,7 @@ class HouseholdEngine:
         if not isinstance(ops, list):
             raise ValueError("ops must be a list of checklist operation objects")
 
-        def _find_idx(items: list[dict[str, Any]], item_id: str | None, text: str | None) -> int | None:
+        def _find_idx(items: list[ChecklistItem], item_id: str | None, text: str | None) -> int | None:
             if item_id:
                 for idx, it in enumerate(items):
                     if it.get("id") == item_id:
@@ -1418,7 +1428,7 @@ class HouseholdEngine:
         actor: str = "system",
         as_of: datetime | None = None,
         expected_due_at: Any = _UNSET,
-    ) -> dict[str, Any]:
+    ) -> CompleteTaskResult:
         """Mark a task done and return the completed task plus newly unblocked downstream tasks."""
         now = as_of or utc_now()
         with self._conn() as conn:
@@ -1560,7 +1570,7 @@ class HouseholdEngine:
                 )
                 self._log(conn, "task", task_id, "completed", actor=actor)
 
-        newly_unblocked: list[dict[str, Any]] = []
+        newly_unblocked: list[TaskDict] = []
         for did in downstream_ids:
             if not was_actionable.get(did, False):
                 t = self.get_task(did, as_of=now)
@@ -1750,7 +1760,7 @@ class HouseholdEngine:
         entity_id: str | None = None,
         actor: str | None = None,
         automations_only: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ActivityEntry]:
         """Return recent audit/event log entries (newest first), with optional cursor & filters."""
         capped = max(1, min(int(limit), 500))
         clauses: list[str] = []
@@ -1896,7 +1906,7 @@ class HouseholdEngine:
         source_query: str = "",
         metadata: dict[str, Any] | None = None,
         actor: str = "system",
-    ) -> dict[str, Any]:
+    ) -> DependencyDict:
         dep_type_norm = dep_type.strip().lower()
         with self._conn() as conn:
             if not conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
@@ -2018,7 +2028,7 @@ class HouseholdEngine:
         source_query: str | None = None,
         unlock_at: str | None = None,
         actor: str = "Shared",
-    ) -> dict[str, Any]:
+    ) -> DependencyDict:
         """Update a dependency's description, source_query, or unlock_at in-place (preserving created_at)."""
         with self._conn() as conn:
             existing = conn.execute(
@@ -2060,7 +2070,7 @@ class HouseholdEngine:
         self,
         *,
         dep_type: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[DependencyDict]:
         """List pending non-task/non-date dependencies (e.g., email/external) for monitors."""
         clauses = [
             "d.status = 'pending'",
@@ -2080,7 +2090,7 @@ class HouseholdEngine:
         )
         with self._conn() as conn:
             rows = conn.execute(sql, params).fetchall()
-            results: list[dict[str, Any]] = []
+            results: list[DependencyDict] = []
             for r in rows:
                 item = self._row_to_dep(r)
                 item["task_title"] = r["task_title"]
@@ -2121,7 +2131,7 @@ class HouseholdEngine:
         project_id: str | None = None,
         tag: str | None = None,
         as_of: datetime | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[TaskDict]:
         """Return all currently unblocked, actionable tasks."""
         now = as_of or utc_now()
         tasks = self.list_tasks(
@@ -2196,14 +2206,14 @@ class HouseholdEngine:
 
     def _enrich_task(
         self, conn: sqlite3.Connection, row: sqlite3.Row, now: datetime
-    ) -> dict[str, Any]:
+    ) -> TaskDict:
         task_tz = self._resolve_tz_in_conn(conn, row["scope"])
         dep_rows = conn.execute(
             "SELECT * FROM dependencies WHERE task_id = ? ORDER BY created_at ASC",
             (row["id"],),
         ).fetchall()
-        dependencies: list[dict[str, Any]] = []
-        active_blockers: list[dict[str, Any]] = []
+        dependencies: list[DependencyDict] = []
+        active_blockers: list[DependencyDict] = []
         for d in dep_rows:
             d_dict = self._row_to_dep(d)
             satisfied = self._is_dep_satisfied(conn, d, now, task_tz=task_tz)
@@ -2399,10 +2409,10 @@ class HouseholdEngine:
 
         return warnings
 
-    def list_constraint_warnings(self) -> list[dict[str, Any]]:
+    def list_constraint_warnings(self) -> list[ConstraintWarningDict]:
         """Return all open tasks that currently violate a soft transitivity constraint (due date or priority)."""
         tasks = self.list_tasks()
-        out: list[dict[str, Any]] = []
+        out: list[ConstraintWarningDict] = []
         for t in tasks:
             if t.get("constraint_warnings"):
                 out.append(
@@ -2416,7 +2426,7 @@ class HouseholdEngine:
                 )
         return out
 
-    def _row_to_dep(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _row_to_dep(self, row: sqlite3.Row) -> DependencyDict:
         return {
             "id": row["id"],
             "task_id": row["task_id"],

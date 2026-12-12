@@ -84,7 +84,8 @@ def test_email_blocker_monitor_clears_and_notifies(tmp_path: Path) -> None:
         description="Waiting for attorney draft email",
         source_query="from:attorney@firm.com trust",
     )
-    assert not engine.get_task(task["id"])["is_actionable"]
+    fetched = engine.get_task(task["id"])
+    assert fetched is not None and not fetched["is_actionable"]
 
     fake_gmail = _FakeGmail(
         {
@@ -107,14 +108,16 @@ def test_email_blocker_monitor_clears_and_notifies(tmp_path: Path) -> None:
     assert dry["cleared_count"] == 1
     assert dry["dry_run"] is True
     assert fake_notifier.sent == []
-    assert not engine.get_task(task["id"])["is_actionable"]
+    fetched = engine.get_task(task["id"])
+    assert fetched is not None and not fetched["is_actionable"]
 
     # Live run should clear blocker, unblock task, and push notification
     live = check_email_blockers(engine, fake_gmail, notifier=fake_notifier, dry_run=False)  # type: ignore[arg-type]
     assert live["cleared_count"] == 1
     assert live["notifications_sent"] == 1
     assert [t["id"] for t in live["unblocked_tasks"]] == [task["id"]]
-    assert engine.get_task(task["id"])["is_actionable"] is True
+    fetched_live = engine.get_task(task["id"])
+    assert fetched_live is not None and fetched_live["is_actionable"] is True
     assert fake_notifier.sent[0]["scope"] == "Shared"
     assert "Updated Trust Draft Attached" in fake_notifier.sent[0]["body"]
 

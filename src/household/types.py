@@ -1,0 +1,127 @@
+"""Shared TypedDict domain models for Household."""
+
+from __future__ import annotations
+
+from typing import Any, Literal, NotRequired, TypedDict
+
+Priority = Literal["low", "medium", "high"]
+TaskPriority = Literal["low", "medium", "high", "inherit"]
+RecurrenceFrequency = Literal["daily", "weekly", "monthly", "yearly"]
+RecurrenceMode = Literal["schedule", "after_completion"]
+
+
+class ChecklistItem(TypedDict):
+    id: str
+    text: str
+    done: bool
+
+
+class RecurrenceDict(TypedDict):
+    frequency: str
+    interval: int
+    mode: str
+    lead_days: int
+
+
+class DependencyDict(TypedDict):
+    id: str | None
+    task_id: str
+    dep_type: str
+    description: str
+    status: str
+    target_task_id: NotRequired[str | None]
+    unlock_at: NotRequired[str | None]
+    source_query: NotRequired[str | None]
+    satisfied_at: NotRequired[str | None]
+    satisfied_by: NotRequired[str | None]
+    metadata: NotRequired[dict[str, Any]]
+    created_at: NotRequired[str]
+    is_satisfied: NotRequired[bool]
+    target_status: NotRequired[str | None]
+    target_project_status: NotRequired[str | None]
+    target_project_title: NotRequired[str | None]
+    # Present on list_pending_external_dependencies() results
+    task_title: NotRequired[str]
+    task_scope: NotRequired[str]
+    task_status: NotRequired[str]
+    project_id: NotRequired[str | None]
+
+
+class ProjectDict(TypedDict):
+    id: str
+    title: str
+    description: str
+    scope: str
+    status: str
+    priority: str
+    metadata: dict[str, Any]
+    created_at: str
+    updated_at: str
+    deleted_at: str | None
+    # Present when requested with include_tasks=True or task counts
+    tasks: NotRequired[list[TaskDict]]
+    open_task_count: NotRequired[int]
+    total_task_count: NotRequired[int]
+
+
+class TaskDict(TypedDict):
+    id: str
+    project_id: str | None
+    project_title: str | None
+    project_scope: str | None
+    project_status: str | None
+    project_priority: str | None
+    title: str
+    description: str
+    scope: str
+    status: str
+    priority: str
+    effective_priority: str
+    due_escalated: bool
+    due_at: str | None
+    defer_until: str | None
+    recurrence: RecurrenceDict | None
+    remind_at: str | None
+    reminded_at: str | None
+    due_reminded_at: str | None
+    last_completed_at: str | None
+    can_undo_roll: bool
+    tags: list[str]
+    metadata: dict[str, Any]
+    created_at: str
+    updated_at: str
+    completed_at: str | None
+    deleted_at: str | None
+    dependencies: list[DependencyDict]
+    blockers: list[DependencyDict]
+    is_actionable: bool
+    unblocks_count: int
+    constraint_warnings: list[str]
+    priority_warning: bool
+
+
+class ConstraintWarningDict(TypedDict):
+    task_id: str
+    title: str
+    scope: str
+    due_at: str | None
+    warnings: list[str]
+
+
+class CompleteTaskResult(TypedDict):
+    task: TaskDict | None
+    newly_unblocked: list[TaskDict]
+    next_occurrence: TaskDict | None
+    rolled_in_place: bool
+    already_completed: NotRequired[bool]
+    already_rolled: NotRequired[bool]
+
+
+class ActivityEntry(TypedDict):
+    id: int
+    entity_type: str
+    entity_id: str
+    action: str
+    actor: str
+    details: dict[str, Any]
+    created_at: str

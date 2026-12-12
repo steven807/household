@@ -208,8 +208,11 @@ def check_email_blockers(
                 cleared.append({**match_info, "dry_run": True})
                 continue
 
+            dep_id = dep["id"]
+            if not dep_id:
+                continue
             res = engine.resolve_dependency(
-                dep["id"],
+                dep_id,
                 status="satisfied",
                 satisfied_by="gmail-monitor",
                 note=f"Matched email '{top.get('subject', '')}' from {top.get('from', '')}",
