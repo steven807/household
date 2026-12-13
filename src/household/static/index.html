@@ -124,7 +124,7 @@
     body {
       display: flex;
       flex-direction: column;
-      height: 100dvh;
+      height: var(--vvh, 100dvh);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
@@ -1199,7 +1199,11 @@
     .modal-backdrop {
       display: none;
       position: fixed;
-      inset: 0;
+      left: 0;
+      right: 0;
+      top: var(--vvt, 0px);
+      height: var(--vvh, 100dvh);
+      bottom: auto;
       z-index: 50;
       background: var(--backdrop);
       align-items: flex-end;
@@ -1212,7 +1216,7 @@
     .modal {
       width: 100%;
       max-width: 520px;
-      max-height: 88dvh;
+      max-height: calc(var(--vvh, 100dvh) - 32px);
       overflow-y: auto;
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
@@ -1565,18 +1569,21 @@
       margin-left: 3px;
     }
 
-    .detail-body {
+    .detail-scroll {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
-      padding: 14px 16px;
+    }
+
+    .detail-body {
+      padding: 14px 16px 28px;
     }
 
     @media (min-width: 640px) {
       .detail-body {
-        padding: 14px 18px;
+        padding: 14px 18px 24px;
       }
     }
 
@@ -1597,6 +1604,10 @@
       background: var(--surface);
       border-top: 1px solid var(--border);
       padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+    }
+
+    body.keyboard-open .detail-footer {
+      padding-bottom: 10px;
     }
 
     @media (min-width: 640px) {
@@ -1864,6 +1875,7 @@
           </div>
         </div>
 
+        <div id="detail-scroll" class="detail-scroll">
         <div class="detail-top">
           <div id="d-warnings" class="warn-box"></div>
           <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:4px;">
@@ -2057,6 +2069,7 @@
               <button id="d-undo-roll-btn" type="button" class="mini-btn" style="display:none;" onclick="undoLastRepeatCompletion()">Undo last completion</button>
             </div>
           </div>
+        </div>
         </div>
 
         <div class="detail-footer">
@@ -6485,8 +6498,22 @@
       }
     }
 
-    // --- Keep full-screen sheets (Agent, Search, Project Tasks) pinned to iOS visualViewport ---
-    function syncVisualViewport() {
+    // --- Keep full-screen sheets & focused inputs visible above the iOS keyboard ---
+    function scrollFocusedInputIntoView() {
+      const active = document.activeElement;
+      if (!active || active.id === "chat-input") return;
+      const isTextInput =
+        active.tagName === "TEXTAREA" ||
+        (active.tagName === "INPUT" && !["checkbox", "radio", "button", "submit"].includes(active.type));
+      if (!isTextInput) return;
+      try {
+        active.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+      } catch (_) {
+        try { active.scrollIntoView(false); } catch (__) {}
+      }
+    }
+
+    function syncVisualViewport(scrollActive = false) {
       const vv = window.visualViewport;
       const active = document.activeElement;
       const inputFocused = Boolean(
@@ -6509,15 +6536,20 @@
       if (document.getElementById("chat-sheet").classList.contains("open")) {
         const box = document.getElementById("chat-messages");
         if (box) box.scrollTop = box.scrollHeight;
+      } else if (scrollActive && inputFocused) {
+        requestAnimationFrame(scrollFocusedInputIntoView);
       }
     }
     if (window.visualViewport) {
-      window.visualViewport.addEventListener("resize", syncVisualViewport);
-      window.visualViewport.addEventListener("scroll", syncVisualViewport);
+      window.visualViewport.addEventListener("resize", () => syncVisualViewport(true));
+      window.visualViewport.addEventListener("scroll", () => syncVisualViewport(false));
     }
-    document.addEventListener("focusin", () => setTimeout(syncVisualViewport, 50));
-    document.addEventListener("focusout", () => setTimeout(syncVisualViewport, 120));
-    syncVisualViewport();
+    document.addEventListener("focusin", () => {
+      setTimeout(() => syncVisualViewport(true), 60);
+      setTimeout(() => syncVisualViewport(true), 320);
+    });
+    document.addEventListener("focusout", () => setTimeout(() => syncVisualViewport(false), 140));
+    syncVisualViewport(false);
 
     // Boot: render cached view immediately, then sync + fetch fresh data + live SSE
     applyHouseholdConfig();
