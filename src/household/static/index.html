@@ -3648,7 +3648,7 @@
                   ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
                 </div>
               </div>
-              <button class="icon-btn" type="button" style="flex-shrink:0;padding:6px 9px;font-size:14px;" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}">✎</button>
+              <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
             </div>
           </div>
         `;
