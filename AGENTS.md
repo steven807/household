@@ -44,7 +44,7 @@ This file gives AI coding sessions repository-specific context, code invariants,
 - `deploy/` — `com.household.web.plist` (macOS LaunchAgent template), `household-web.service` (Linux systemd user unit template), `household_config.example.json`.
 - `tests/` — pytest suite (`conftest.py`, `test_engine.py`, `test_web.py`, `test_monitor.py`, `test_cli.py`, `test_mcp.py`).
 
-## 4. Common Dev Commands
+## 4. Common Dev Commands & Deployment
 ```zsh
 # Run full test suite & static type checker (fast, uses isolated tmp SQLite DBs & config)
 .venv/bin/pytest -v
@@ -55,6 +55,15 @@ openclaw gateway restart
 openclaw logs --limit 40
 ```
 *(For `hh web`, `hh monitor`, `hh backup`, and all other `hh` CLI commands, run `.venv/bin/hh skill`. Note: HTML/JS edits in `src/household/static/` reload without restarting `hh-web`.)*
+
+### Deploying & Publishing (Two Parts)
+After tests pass and changes are committed with `jj`:
+1. **Push to GitHub (`jj`):** Advance `main` to the committed revision and push:
+   ```zsh
+   jj --no-pager bookmark set main -r @-
+   jj --no-pager git push --bookmark main
+   ```
+2. **Deploy to the backend host:** Read `ops/AGENTS.local.md` (gitignored) for the host-specific deploy script and flags (`--sync-deps` when `pyproject.toml`/`uv.lock` changes, `--no-restart` for HTML/JS/docs-only edits). The deploy script `rsync`s code (excluding `.venv`, `data`, `ops`, `exports`, `.pytest_cache`), runs `pytest` on the backend host, restarts `hh-web` and OpenClaw gateway, and checks `/api/health`.
 
 ## 5. Managing OpenClaw for Household
 - **API key & billing:** OpenClaw reads `GEMINI_API_KEY` from `~/.openclaw/.env` (`0600`). Use a **Tier 1 paid** Google AI Studio API key with a monthly spend cap at `https://ai.studio/spend`. After rotating the key in `~/.openclaw/.env`, run `openclaw gateway restart`.
