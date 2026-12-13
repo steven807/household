@@ -3422,30 +3422,22 @@
             return true;
           };
 
-          const doneOnly =
-            filterState.includeDone &&
-            !proj &&
-            !filterState.tags.length &&
-            !searchTokens.length &&
-            !filterState.upcoming &&
-            !filterState.blockedOnly;
-
           const allSource = proj ? (stateCache.allTasks || []) : null;
-          const fNext = (doneOnly || filterState.blockedOnly)
+          const fNext = (filterState.includeDone || filterState.blockedOnly)
             ? []
             : (proj
                 ? allSource.filter((t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length && taskMatches(t))
                 : nextList.filter(taskMatches));
-          const fBlocked = doneOnly
+          const fBlocked = filterState.includeDone
             ? []
             : (proj
                 ? allSource.filter((t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0 && taskMatches(t))
                 : blockedList.filter(taskMatches));
           const fDone = filterState.includeDone ? doneList.filter(taskMatches) : [];
 
-          // When searching free text without a project, tag, upcoming, or blocked chip, also include matching Projects
+          // When searching free text without a project, tag, or active view, also include matching Projects
           let matchingProjHtml = "";
-          if (!proj && !filterState.tags.length && !filterState.upcoming && !filterState.blockedOnly && searchTokens.length) {
+          if (!proj && !filterState.tags.length && !filterState.upcoming && !filterState.blockedOnly && !filterState.includeDone && searchTokens.length) {
             const matchedProjs = projList.filter((p) => {
               if (!matchScope(p)) return false;
               const notes = (p.metadata && p.metadata.notes) || "";
@@ -3474,11 +3466,11 @@
             }
           }
 
-          const emptyMsg = doneOnly
-            ? "No completed tasks yet."
+          const emptyMsg = filterState.includeDone
+            ? (proj || filterState.tags.length || searchTokens.length ? "No matching completed tasks." : "No completed tasks yet.")
             : (filterState.blockedOnly && !proj && !filterState.tags.length && !searchTokens.length
                 ? "Nothing is currently blocked."
-                : `No matching ${filterState.includeDone ? "" : "open "}tasks.`);
+                : "No matching open tasks.");
 
           const taskHtml = filterState.upcoming
             ? renderUpcomingTaskList({
@@ -3609,21 +3601,6 @@
       if (!visible) return;
 
       const chipHtml = [];
-      if (filterState.upcoming) {
-        chipHtml.push(
-          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeUpcomingFilter()" aria-label="Remove Upcoming view" title="Tap to remove"><span>Upcoming</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
-        );
-      }
-      if (filterState.blockedOnly) {
-        chipHtml.push(
-          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); toggleFilterBlocked()" aria-label="Remove Blocked filter" title="Tap to remove"><span>Blocked</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
-        );
-      }
-      if (filterState.includeDone) {
-        chipHtml.push(
-          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); toggleFilterDone()" aria-label="Remove Done filter" title="Tap to remove"><span>Done</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
-        );
-      }
       if (filterState.projectId) {
         const proj = projList.find((p) => p.id === filterState.projectId);
         const label = proj ? proj.title : filterState.projectId;
@@ -3641,22 +3618,19 @@
         inp.value = filterState.query;
       }
       if (upcomingBtn) {
-        upcomingBtn.style.display = filterState.upcoming ? "none" : "";
-        upcomingBtn.classList.remove("active");
+        upcomingBtn.style.display = "";
+        upcomingBtn.classList.toggle("active", Boolean(filterState.upcoming));
       }
       if (blockedBtn) {
         blockedBtn.textContent = blockedCount ? `Blocked (${blockedCount})` : "Blocked";
-        blockedBtn.style.display = filterState.blockedOnly ? "none" : "";
-        blockedBtn.classList.remove("active");
+        blockedBtn.style.display = "";
+        blockedBtn.classList.toggle("active", Boolean(filterState.blockedOnly));
       }
       if (doneBtn) {
-        doneBtn.style.display = filterState.includeDone ? "none" : "";
-        doneBtn.classList.remove("active");
+        doneBtn.style.display = "";
+        doneBtn.classList.toggle("active", Boolean(filterState.includeDone));
       }
-      if (actionsRow) {
-        const anyBelow = !filterState.upcoming || !filterState.blockedOnly || !filterState.includeDone;
-        actionsRow.style.display = anyBelow ? "" : "none";
-      }
+      if (actionsRow) actionsRow.style.display = "";
 
       // Show #tag picker when typing "#" / "#prefix" OR when bar is open with empty query & no chips
       if (picker) {
@@ -3734,24 +3708,39 @@
     }
 
     function toggleFilterBlocked() {
-      filterState.blockedOnly = !filterState.blockedOnly;
-      if (filterState.blockedOnly) filterState.open = true;
+      const next = !filterState.blockedOnly;
+      filterState.blockedOnly = next;
+      if (next) {
+        filterState.upcoming = false;
+        filterState.showLater = false;
+        filterState.includeDone = false;
+        filterState.open = true;
+      }
       syncTabHighlights();
       render();
     }
 
     function toggleFilterDone() {
-      filterState.includeDone = !filterState.includeDone;
-      if (filterState.includeDone) filterState.open = true;
+      const next = !filterState.includeDone;
+      filterState.includeDone = next;
+      if (next) {
+        filterState.upcoming = false;
+        filterState.showLater = false;
+        filterState.blockedOnly = false;
+        filterState.open = true;
+      }
       syncTabHighlights();
       render();
     }
 
     function toggleFilterUpcoming() {
-      filterState.upcoming = !filterState.upcoming;
-      if (!filterState.upcoming) {
+      const next = !filterState.upcoming;
+      filterState.upcoming = next;
+      if (!next) {
         filterState.showLater = false;
       } else {
+        filterState.blockedOnly = false;
+        filterState.includeDone = false;
         filterState.open = true;
       }
       syncTabHighlights();
