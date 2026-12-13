@@ -599,6 +599,35 @@ def test_configurable_members_and_scopes_api_and_notifications(
         get_household_config()
 
 
+def test_send_push_truncates_oversized_payload_for_apns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from household.notifications import NotificationService
+
+    captured: list[str] = []
+
+    def fake_webpush(**kwargs: object) -> None:
+        captured.append(str(kwargs["data"]))
+
+    monkeypatch.setattr("household.notifications.webpush", fake_webpush)
+    svc = NotificationService(
+        db_path=tmp_path / "push_trunc.db",
+        keys_path=tmp_path / "vapid.json",
+    )
+    svc.subscribe("Alice", {"endpoint": "https://push.example/1", "keys": {"p256dh": "p256", "auth": "auth"}})
+    svc.send_push("T" * 500, "B" * 5000, scope="Alice")
+
+    assert len(captured) == 1
+    assert len(captured[0].encode("utf-8")) < 2048
+    payload = json.loads(captured[0])
+    assert len(payload["title"]) == 120
+    assert payload["title"].endswith("…")
+    assert len(payload["body"]) == 1000
+    assert payload["body"].endswith("…")
+
+
 
 
 

@@ -151,7 +151,10 @@ class NotificationService:
             or "https://household.ts.net"
         )
         subs = self.list_subscriptions(scope=scope)
-        payload = json.dumps({"title": title, "body": body, "url": url})
+        safe_title = title if len(title) <= 120 else f"{title[:119]}…"
+        safe_body = body if len(body) <= 1000 else f"{body[:999]}…"
+        safe_url = url[:500] if url else "/"
+        payload = json.dumps({"title": safe_title, "body": safe_body, "url": safe_url})
 
         sent = 0
         removed = 0
