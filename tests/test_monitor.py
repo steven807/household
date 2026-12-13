@@ -408,5 +408,96 @@ def test_due_soon_suppressed_when_morning_briefing_enabled(tmp_path: Path) -> No
     assert by_id[t_shared_due["id"]]["scope"] == "Bob"
 
 
+def test_per_member_gmail_token_paths_and_privacy_isolation(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    import pytest
+    from household.gmail_client import get_gmail_token_path, list_connected_gmail_members
+
+    monkeypatch.setenv("HOUSEHOLD_HOME", str(tmp_path))
+    monkeypatch.delenv("HOUSEHOLD_GMAIL_TOKEN", raising=False)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    # Legacy single-mailbox token exists -> admin (Alice) falls back to it, Bob NEVER does
+    legacy = data_dir / "gmail_token.json"
+    legacy.write_text("{}", encoding="utf-8")
+
+    assert get_gmail_token_path("Alice") == legacy
+    assert get_gmail_token_path("Bob") == data_dir / "gmail_token_bob.json"
+    assert list_connected_gmail_members() == [("Alice", legacy)]
+
+    # Writing for Alice always targets per-member file
+    assert get_gmail_token_path("Alice", for_write=True) == data_dir / "gmail_token_alice.json"
+
+    # Once Bob authorizes his own token, both members appear connected with distinct files
+    bob_tok = data_dir / "gmail_token_bob.json"
+    bob_tok.write_text("{}", encoding="utf-8")
+    assert list_connected_gmail_members() == [("Alice", legacy), ("Bob", bob_tok)]
+
+    # Unknown member raises ValueError
+    with pytest.raises(ValueError, match="Unknown household member"):
+        get_gmail_token_path("Charlie")
+
+
+def test_per_member_email_blocker_routing_and_reauth_alerts(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "per_member_gmail.db")
+
+    # Alice personal task, Bob personal task, and Shared task
+    t_alice = engine.create_task("Alice receipt", scope="Alice")
+    t_bob = engine.create_task("Bob invoice", scope="Bob")
+    t_shared = engine.create_task("Shared contractor quote", scope="Shared")
+
+    engine.add_dependency(t_alice["id"], "email", source_query="from:alice-vendor@example.com")
+    engine.add_dependency(t_bob["id"], "email", source_query="from:bob-vendor@example.com")
+    engine.add_dependency(t_shared["id"], "email", source_query="from:roofer@example.com")
+
+    # Alice's mailbox has BOTH alice-vendor AND bob-vendor (to prove Bob's task never queries Alice's mail!)
+    alice_gmail = _FakeGmail(
+        {
+            "alice-vendor@example.com": [
+                {"id": "m-a1", "from": "alice-vendor@example.com", "subject": "Alice Receipt", "date": "2026-12-10"}
+            ],
+            "bob-vendor@example.com": [
+                {"id": "m-leak", "from": "bob-vendor@example.com", "subject": "Should Not Match Bob", "date": "2026-12-10"}
+            ],
+            "roofer@example.com": [
+                {"id": "m-s1", "from": "roofer@example.com", "subject": "Roof Quote", "date": "2026-12-10"}
+            ],
+        }
+    )
+
+    class _ExpiredGmail(_FakeGmail):
+        def verify_auth(self) -> None:
+            raise GmailAuthError("Bob token expired")
+
+    bob_gmail = _ExpiredGmail({})
+    notifier = _FakeNotifier()
+
+    res = check_email_blockers(
+        engine,
+        gmail_by_member={"Alice": alice_gmail, "Bob": bob_gmail},
+        notifier=notifier,  # type: ignore[arg-type]
+        dry_run=False,
+        as_of=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc),
+    )
+
+    # Bob's expired token alerted Bob specifically, without breaking Alice's or Shared blockers
+    assert res["auth_alert_sent"] is True
+    reauth_pushes = [p for p in notifier.sent if p["title"] == "Gmail Re-Auth Needed"]
+    assert len(reauth_pushes) == 1
+    assert reauth_pushes[0]["scope"] == "Bob"
+    assert "--member Bob" in reauth_pushes[0]["body"]
+
+    # Alice's personal task and the Shared task both cleared via Alice's mailbox; Bob's stayed blocked!
+    cleared_ids = {c["task_id"]: c for c in res["cleared"]}
+    assert set(cleared_ids.keys()) == {t_alice["id"], t_shared["id"]}
+    assert cleared_ids[t_alice["id"]]["gmail_account"] == "Alice"
+    assert cleared_ids[t_shared["id"]]["gmail_account"] == "Alice"
+    bob_after = engine.get_task(t_bob["id"])
+    assert bob_after is not None and bob_after["is_actionable"] is False
+
+
+
 
 

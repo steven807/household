@@ -12,12 +12,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from household.config import get_project_root
 from household.backup import DEFAULT_KEEP, list_backups, restore_backup, run_backup
-from household.config import SHARED_SCOPE
+from household.config import SHARED_SCOPE, get_members, get_project_root
 from household.engine import HouseholdEngine
 from household.exporter import export_all_markdown
-from household.gmail_client import ReadOnlyGmailClient
+from household.gmail_client import (
+    ReadOnlyGmailClient,
+    get_gmail_token_path,
+    list_connected_gmail_members,
+)
 from household.init_wizard import (
     render_launchagent_plist,
     render_systemd_unit,
@@ -311,11 +314,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_gmail = sub.add_parser("gmail", help="Strictly read-only Gmail helpers")
     gmail_sub = p_gmail.add_subparsers(dest="subcommand", required=True)
 
-    gmail_sub.add_parser("auth", help="Authorize read-only Gmail OAuth token via browser")
+    p_gmail_auth = gmail_sub.add_parser("auth", help="Authorize read-only Gmail OAuth token via browser")
+    p_gmail_auth.add_argument("--member", help="Household member name to authorize (saves data/gmail_token_<member>.json)")
     p_gmail_search = gmail_sub.add_parser("search", help="Search Gmail (read-only)")
     p_gmail_search.add_argument("query", help="Gmail search query (e.g. 'from:attorney' or 'in:inbox')")
+    p_gmail_search.add_argument("--member", help="Household member whose Gmail to search")
     p_gmail_search.add_argument("--max", dest="max_results", type=int, default=10)
     p_gmail_search.add_argument("--body", action="store_true", help="Include plain-text body preview")
+    gmail_sub.add_parser("status", help="Show which household members have read-only Gmail connected")
 
     # hh monitor ...
     p_mon = sub.add_parser("monitor", help="Run automated blocker monitors")
@@ -944,10 +950,28 @@ def main(argv: list[str] | None = None) -> int:
             _print_output(res, as_json=args.json)
 
         elif args.command == "gmail":
-            client = ReadOnlyGmailClient()
+            if args.subcommand == "status":
+                connected_map = dict(list_connected_gmail_members())
+                status_rows = [
+                    {
+                        "member": m,
+                        "connected": m in connected_map,
+                        "token_path": str(connected_map[m] if m in connected_map else get_gmail_token_path(m, for_write=True)),
+                    }
+                    for m in get_members()
+                ]
+                if args.json:
+                    _print_output(status_rows, as_json=True)
+                else:
+                    for row in status_rows:
+                        mark = "✓ connected" if row["connected"] else "✗ not connected"
+                        print(f"{row['member']:12} | {mark:15} | {row['token_path']}")
+                return 0
+            client = ReadOnlyGmailClient(member=args.member)
             if args.subcommand == "auth":
                 token_path = client.authorize_interactive()
-                print(f"Saved read-only Gmail token to {token_path}")
+                who = f" for {client.member}" if client.member else ""
+                print(f"Saved read-only Gmail token{who} to {token_path}")
                 return 0
             elif args.subcommand == "search":
                 res = client.search_messages(

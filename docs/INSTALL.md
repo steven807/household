@@ -119,20 +119,32 @@ uv sync --extra dev
 
 ## 5. Strictly Read-Only Gmail Integration (Optional)
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a project, enable the **Gmail API**, and configure **Google Auth Platform → Audience** (OAuth consent screen).
-2. **Set Publishing Status to `In production`** (you do *not* need to submit for Google App Verification for personal use — up to 100 personal users are allowed, and this prevents 7-day refresh-token expiry).
+Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json`) is needed for the entire household. Each household member then authorizes their own Gmail account separately so personal emails stay private to that member.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a single project, enable the **Gmail API**, and configure **Google Auth Platform → Audience** (OAuth consent screen).
+2. **Set Publishing Status to `In production`** (you do *not* need to submit for Google App Verification for personal use — up to 100 personal users can authorize against your project, and this prevents 7-day refresh-token expiry).
+   - *(If you leave Publishing Status in `Testing`, you must add each household member's Gmail address under **Test users**, and tokens will expire every 7 days.)*
 3. Create an **OAuth Client ID** of type **Desktop app**, download the JSON, and save it to:
    ```zsh
    mkdir -p "$REPO_DIR/data" && chmod 700 "$REPO_DIR/data"
    mv ~/Downloads/client_secret_*.json "$REPO_DIR/data/gmail_credentials.json"
    chmod 600 "$REPO_DIR/data/gmail_credentials.json"
    ```
-4. Authorize read-only access (`gmail.readonly` only):
+4. Authorize read-only access (`gmail.readonly` only) **once per household member** who wants Gmail integration:
    ```zsh
    cd "$REPO_DIR"
-   .venv/bin/hh gmail auth
+   .venv/bin/hh gmail auth --member Alice
+   .venv/bin/hh gmail auth --member Bob
    ```
-   *(On the unverified personal app warning screen, click **Advanced → Go to <app> (unsafe) → Continue**.)*
+   - Each member signs into their own Google account in the browser window. *(On the unverified personal app warning screen, click **Advanced → Go to `<app>` (unsafe) → Continue**.)*
+   - Tokens are saved separately as `data/gmail_token_<member>.json` with `0600` permissions.
+   - If your host is headless (e.g., a Mac mini without a display), you can run `hh gmail auth --member <Name>` on a laptop with the same `data/gmail_credentials.json` and `scp` the resulting `data/gmail_token_<name>.json` (`chmod 600`) to `$REPO_DIR/data/` on the host.
+5. Verify who is connected:
+   ```zsh
+   .venv/bin/hh gmail status
+   ```
+   - **Privacy & routing:** Agent searches (`gmail_search_readonly`), PWA query previews, and personal-scope email blockers only read that member's own mailbox. `Shared` email blockers check all connected mailboxes.
+   - *(Backwards compatibility: if an older single-mailbox `data/gmail_token.json` exists, it continues to work as a fallback for the configured `admin` member only — never for other members.)*
 
 ---
 

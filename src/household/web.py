@@ -786,15 +786,17 @@ def create_app(
     async def api_gmail_test_query(
         q: str = Query(..., min_length=1),
         max_results: int = Query(default=3, ge=1, le=10),
+        member: str | None = Query(default=None),
     ) -> dict[str, Any]:
         """Run a strictly read-only Gmail search preview for testing email blocker queries."""
         try:
-            client = ReadOnlyGmailClient()
+            client = ReadOnlyGmailClient(member=member)
             effective_q = build_effective_query(q, client.policy)
             matches = client.search_messages(q, max_results=max_results, include_body=False)
             return {
                 "query": q,
                 "effective_query": effective_q,
+                "member": client.member,
                 "count": len(matches),
                 "matches": [
                     {
@@ -806,6 +808,8 @@ def create_app(
                     for m in matches
                 ],
             }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 

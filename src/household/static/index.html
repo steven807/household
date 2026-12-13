@@ -4795,7 +4795,8 @@
         box.textContent = `Testing Gmail query: ${q} …`;
       }
       try {
-        const res = await api(`/api/gmail/test-query?q=${encodeURIComponent(q)}&max_results=3`, {}, 15000);
+        const memberParam = activeUser ? `&member=${encodeURIComponent(activeUser)}` : "";
+        const res = await api(`/api/gmail/test-query?q=${encodeURIComponent(q)}&max_results=3${memberParam}`, {}, 15000);
         const matches = res.matches || [];
         if (box) {
           if (!matches.length) {

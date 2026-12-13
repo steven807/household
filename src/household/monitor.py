@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
-from household.config import get_admin, get_members, get_shared_scope
+from household.config import get_admin, get_members, get_shared_scope, resolve_member
 from household.db import connect
 from household.engine import (
     HouseholdEngine,
@@ -15,7 +15,11 @@ from household.engine import (
     parse_reminder_iso,
     utc_now,
 )
-from household.gmail_client import GmailAuthError, ReadOnlyGmailClient
+from household.gmail_client import (
+    GmailAuthError,
+    ReadOnlyGmailClient,
+    list_connected_gmail_members,
+)
 from household.notifications import NotificationService
 
 
@@ -37,13 +41,23 @@ def _after_epoch_clause(created_at: str | None) -> str:
     return f"after:{int(dt.timestamp())}"
 
 
-def _last_gmail_auth_event(engine: HouseholdEngine) -> tuple[str, datetime | None] | None:
+def _gmail_auth_entity_id(member: str | None = None) -> str:
+    return f"gmail_auth:{member.lower()}" if member else "gmail_auth"
+
+
+def _last_gmail_auth_event(
+    engine: HouseholdEngine,
+    *,
+    member: str | None = None,
+) -> tuple[str, datetime | None] | None:
     """Return (action, created_at_dt) for the latest gmail_auth system log entry."""
+    entity_id = _gmail_auth_entity_id(member)
     with connect(engine.db_path) as conn:
         row = conn.execute(
             "SELECT action, created_at FROM activity_log "
-            "WHERE entity_type = 'system' AND entity_id = 'gmail_auth' "
-            "ORDER BY id DESC LIMIT 1"
+            "WHERE entity_type = 'system' AND entity_id = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (entity_id,),
         ).fetchone()
     if not row:
         return None
@@ -55,13 +69,15 @@ def _log_gmail_auth_event(
     action: str,
     *,
     now_iso: str,
+    member: str | None = None,
     details: dict[str, Any] | None = None,
 ) -> None:
+    entity_id = _gmail_auth_entity_id(member)
     with connect(engine.db_path) as conn:
         conn.execute(
             "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
-            "VALUES ('system', 'gmail_auth', ?, 'gmail-monitor', ?, ?)",
-            (action, json.dumps(details or {}, sort_keys=True), now_iso),
+            "VALUES ('system', ?, ?, 'gmail-monitor', ?, ?)",
+            (entity_id, action, json.dumps(details or {}, sort_keys=True), now_iso),
         )
 
 
@@ -74,12 +90,13 @@ def _maybe_send_gmail_auth_alert(
     cooldown_hours: float,
     now: datetime,
     dry_run: bool,
+    member: str | None = None,
 ) -> tuple[bool, int]:
     """Send a deduplicated push alert when Gmail OAuth fails to refresh."""
     if dry_run or notifier is None:
         return False, 0
 
-    last = _last_gmail_auth_event(engine)
+    last = _last_gmail_auth_event(engine, member=member)
     if last is not None:
         last_action, last_dt = last
         if (
@@ -89,9 +106,10 @@ def _maybe_send_gmail_auth_alert(
         ):
             return False, 0
 
+    auth_cmd = f"hh gmail auth --member {member}" if member else "hh gmail auth"
     push_res = notifier.send_push(
         title="Gmail Re-Auth Needed",
-        body="Gmail access expired or failed to refresh. Run `hh gmail auth` on your Mac to restore email monitoring.",
+        body=f"Gmail access expired or failed to refresh. Run `{auth_cmd}` on your host to restore email monitoring.",
         scope=alert_scope,
         url="/",
     )
@@ -100,6 +118,7 @@ def _maybe_send_gmail_auth_alert(
         engine,
         "auth_alert_sent",
         now_iso=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        member=member,
         details={"error": error_message, "scope": alert_scope, "sent": sent},
     )
     return True, sent
@@ -107,8 +126,9 @@ def _maybe_send_gmail_auth_alert(
 
 def check_email_blockers(
     engine: HouseholdEngine,
-    gmail: GmailSearcher,
+    gmail: GmailSearcher | None = None,
     *,
+    gmail_by_member: dict[str, GmailSearcher] | None = None,
     notifier: NotificationService | None = None,
     dry_run: bool = False,
     alert_scope: str | None = None,
@@ -117,12 +137,12 @@ def check_email_blockers(
 ) -> dict[str, Any]:
     """Check all pending `email` dependencies against Gmail (read-only).
 
-    When a matching email arrives:
-    1. Marks the dependency satisfied (with matched email metadata).
-    2. If the task is now unblocked and `notifier` is provided, pushes an alert
-       to the task's scope.
-    3. If Gmail OAuth fails to refresh (`GmailAuthError`), sends a deduplicated push
-       alert (at most once per `auth_alert_cooldown_hours`, resetting on recovery).
+    Supports either a single `gmail` client or per-member `gmail_by_member`
+    routing:
+    - Personal-scope tasks only query that member's connected mailbox.
+    - `Shared` tasks query all connected mailboxes until a match is found.
+    - Proactive OAuth verification runs per connected mailbox and sends a
+      deduplicated re-auth alert to the affected member (or `alert_scope`).
     """
     resolved_alert_scope = alert_scope or get_admin()
     now = as_of or utc_now()
@@ -136,116 +156,179 @@ def check_email_blockers(
     auth_error: str | None = None
     auth_alert_sent = False
 
-    # Proactively verify Gmail OAuth even if there are 0 pending email blockers
-    verify_fn = getattr(gmail, "verify_auth", None)
-    if callable(verify_fn):
-        try:
-            verify_fn()
-        except GmailAuthError as exc:
-            auth_error = str(exc)
-            errors.append(f"gmail-auth: {exc}")
-            auth_alert_sent, sent = _maybe_send_gmail_auth_alert(
-                engine,
-                notifier,
-                error_message=auth_error,
-                alert_scope=resolved_alert_scope,
-                cooldown_hours=auth_alert_cooldown_hours,
-                now=now,
-                dry_run=dry_run,
-            )
-            notifications_sent += sent
+    # Build normalized list of (member_key_or_None, alert_target, client)
+    multi_mode = gmail_by_member is not None
+    clients: list[tuple[str | None, str, GmailSearcher]] = []
+    if gmail_by_member is not None:
+        for m_name, m_client in gmail_by_member.items():
+            canonical = resolve_member(m_name) or m_name
+            clients.append((canonical, canonical, m_client))
+    elif gmail is not None:
+        clients.append((None, resolved_alert_scope, gmail))
 
-    if auth_error is None:
-        for dep in pending:
-            source_query = (dep.get("source_query") or "").strip()
-            if not source_query:
-                continue
+    healthy_clients: list[tuple[str | None, str, GmailSearcher]] = []
+    failed_members: set[str | None] = set()
 
-            checked += 1
-            meta = dep.get("metadata") or {}
-            match_existing = bool(meta.get("match_existing", False))
-            query = source_query
-            if not match_existing and "after:" not in query.lower():
-                after_clause = _after_epoch_clause(dep.get("created_at"))
-                if after_clause:
-                    query = f"({source_query}) {after_clause}"
-
+    # Proactively verify Gmail OAuth for each connected mailbox
+    for member_key, target_scope, client in clients:
+        verify_fn = getattr(client, "verify_auth", None)
+        if callable(verify_fn):
             try:
-                matches = gmail.search_messages(query, max_results=3)
+                verify_fn()
             except GmailAuthError as exc:
-                auth_error = str(exc)
-                errors.append(f"gmail-auth: {exc}")
-                auth_alert_sent, sent = _maybe_send_gmail_auth_alert(
+                err_str = str(exc)
+                if auth_error is None:
+                    auth_error = err_str
+                prefix = f"gmail-auth ({member_key})" if member_key else "gmail-auth"
+                errors.append(f"{prefix}: {exc}")
+                sent_flag, sent_count = _maybe_send_gmail_auth_alert(
                     engine,
                     notifier,
-                    error_message=auth_error,
-                    alert_scope=resolved_alert_scope,
+                    error_message=err_str,
+                    alert_scope=target_scope,
                     cooldown_hours=auth_alert_cooldown_hours,
                     now=now,
                     dry_run=dry_run,
+                    member=member_key,
                 )
-                notifications_sent += sent
-                break
+                auth_alert_sent = auth_alert_sent or sent_flag
+                notifications_sent += sent_count
+                failed_members.add(member_key)
+                continue
+        healthy_clients.append((member_key, target_scope, client))
+
+    by_member_lower: dict[str, tuple[str | None, str, GmailSearcher]] = {
+        m.lower(): entry for entry in healthy_clients if (m := entry[0]) is not None
+    }
+
+    for dep in pending:
+        source_query = (dep.get("source_query") or "").strip()
+        if not source_query:
+            continue
+
+        if multi_mode:
+            task_member = resolve_member(dep.get("task_scope"))
+            if task_member is not None:
+                entry = by_member_lower.get(task_member.lower())
+                candidates = [entry] if entry is not None else []
+            else:
+                candidates = list(healthy_clients)
+        else:
+            candidates = list(healthy_clients)
+
+        if not candidates:
+            continue
+
+        checked += 1
+        meta = dep.get("metadata") or {}
+        match_existing = bool(meta.get("match_existing", False))
+        query = source_query
+        if not match_existing and "after:" not in query.lower():
+            after_clause = _after_epoch_clause(dep.get("created_at"))
+            if after_clause:
+                query = f"({source_query}) {after_clause}"
+
+        matched_top: dict[str, Any] | None = None
+        matched_member: str | None = None
+        for member_key, target_scope, client in candidates:
+            if member_key in failed_members:
+                continue
+            try:
+                matches = client.search_messages(query, max_results=3)
+            except GmailAuthError as exc:
+                err_str = str(exc)
+                if auth_error is None:
+                    auth_error = err_str
+                prefix = f"gmail-auth ({member_key})" if member_key else "gmail-auth"
+                errors.append(f"{prefix}: {exc}")
+                sent_flag, sent_count = _maybe_send_gmail_auth_alert(
+                    engine,
+                    notifier,
+                    error_message=err_str,
+                    alert_scope=target_scope,
+                    cooldown_hours=auth_alert_cooldown_hours,
+                    now=now,
+                    dry_run=dry_run,
+                    member=member_key,
+                )
+                auth_alert_sent = auth_alert_sent or sent_flag
+                notifications_sent += sent_count
+                failed_members.add(member_key)
+                continue
             except Exception as exc:
                 errors.append(f"dep {dep['id']}: {exc}")
                 continue
 
-            if not matches:
+            if matches:
+                matched_top = matches[0]
+                matched_member = member_key
+                break
+
+        if matched_top is None:
+            continue
+
+        top = matched_top
+        match_info: dict[str, Any] = {
+            "dependency_id": dep["id"],
+            "task_id": dep["task_id"],
+            "task_title": dep.get("task_title", ""),
+            "gmail_message_id": top["id"],
+            "gmail_subject": top.get("subject", ""),
+            "gmail_from": top.get("from", ""),
+            "gmail_date": top.get("date", ""),
+        }
+        if matched_member:
+            match_info["gmail_account"] = matched_member
+
+        if dry_run:
+            cleared.append({**match_info, "dry_run": True})
+            continue
+
+        dep_id = dep["id"]
+        if not dep_id:
+            continue
+        res_meta: dict[str, Any] = {
+            "gmail_message_id": top["id"],
+            "gmail_thread_id": top.get("thread_id", ""),
+            "gmail_subject": top.get("subject", ""),
+            "gmail_from": top.get("from", ""),
+            "gmail_date": top.get("date", ""),
+        }
+        if matched_member:
+            res_meta["gmail_account"] = matched_member
+        res = engine.resolve_dependency(
+            dep_id,
+            status="satisfied",
+            satisfied_by="gmail-monitor",
+            note=f"Matched email '{top.get('subject', '')}' from {top.get('from', '')}",
+            metadata=res_meta,
+        )
+        cleared.append(match_info)
+
+        if res["task_now_actionable"] and res["task"]:
+            task = res["task"]
+            unblocked_tasks.append(task)
+            if notifier is not None:
+                push_res = notifier.send_push(
+                    title="Task Unblocked",
+                    body=f"{task['title']} — email arrived: {top.get('subject', '(no subject)')}",
+                    scope=task["scope"],
+                    url="/",
+                )
+                notifications_sent += push_res.get("sent", 0)
+
+    if not dry_run:
+        for member_key, _, _ in healthy_clients:
+            if member_key in failed_members:
                 continue
-
-            top = matches[0]
-            match_info = {
-                "dependency_id": dep["id"],
-                "task_id": dep["task_id"],
-                "task_title": dep.get("task_title", ""),
-                "gmail_message_id": top["id"],
-                "gmail_subject": top.get("subject", ""),
-                "gmail_from": top.get("from", ""),
-                "gmail_date": top.get("date", ""),
-            }
-
-            if dry_run:
-                cleared.append({**match_info, "dry_run": True})
-                continue
-
-            dep_id = dep["id"]
-            if not dep_id:
-                continue
-            res = engine.resolve_dependency(
-                dep_id,
-                status="satisfied",
-                satisfied_by="gmail-monitor",
-                note=f"Matched email '{top.get('subject', '')}' from {top.get('from', '')}",
-                metadata={
-                    "gmail_message_id": top["id"],
-                    "gmail_thread_id": top.get("thread_id", ""),
-                    "gmail_subject": top.get("subject", ""),
-                    "gmail_from": top.get("from", ""),
-                    "gmail_date": top.get("date", ""),
-                },
-            )
-            cleared.append(match_info)
-
-            if res["task_now_actionable"] and res["task"]:
-                task = res["task"]
-                unblocked_tasks.append(task)
-                if notifier is not None:
-                    push_res = notifier.send_push(
-                        title="Task Unblocked",
-                        body=f"{task['title']} — email arrived: {top.get('subject', '(no subject)')}",
-                        scope=task["scope"],
-                        url="/",
-                    )
-                    notifications_sent += push_res.get("sent", 0)
-
-    if auth_error is None and not dry_run:
-        last = _last_gmail_auth_event(engine)
-        if last is not None and last[0] == "auth_alert_sent":
-            _log_gmail_auth_event(
-                engine,
-                "auth_recovered",
-                now_iso=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            )
+            last = _last_gmail_auth_event(engine, member=member_key)
+            if last is not None and last[0] == "auth_alert_sent":
+                _log_gmail_auth_event(
+                    engine,
+                    "auth_recovered",
+                    now_iso=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    member=member_key,
+                )
 
     return {
         "pending_email_blockers": len(pending),
@@ -267,8 +350,20 @@ def check_email_blockers(
 def run_default_email_monitor(*, dry_run: bool = False, notify: bool = True) -> dict[str, Any]:
     """Convenience entrypoint for CLI, MCP, and OpenClaw cron."""
     engine = HouseholdEngine()
-    gmail = ReadOnlyGmailClient()
     notifier = NotificationService() if notify else None
+    connected = list_connected_gmail_members()
+    if connected:
+        gmail_by_member: dict[str, GmailSearcher] = {
+            member: ReadOnlyGmailClient(member=member, token_path=path)
+            for member, path in connected
+        }
+        return check_email_blockers(
+            engine,
+            gmail_by_member=gmail_by_member,
+            notifier=notifier,
+            dry_run=dry_run,
+        )
+    gmail = ReadOnlyGmailClient()
     return check_email_blockers(engine, gmail, notifier=notifier, dry_run=dry_run)
 
 
