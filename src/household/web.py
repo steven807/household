@@ -337,6 +337,18 @@ def create_app(
     async def icon() -> FileResponse:
         return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
 
+    @app.get("/apple-touch-icon.png", include_in_schema=False)
+    async def apple_touch_icon() -> FileResponse:
+        return FileResponse(STATIC_DIR / "apple-touch-icon.png", media_type="image/png")
+
+    @app.get("/icon-192.png", include_in_schema=False)
+    async def icon_192() -> FileResponse:
+        return FileResponse(STATIC_DIR / "icon-192.png", media_type="image/png")
+
+    @app.get("/icon-512.png", include_in_schema=False)
+    async def icon_512() -> FileResponse:
+        return FileResponse(STATIC_DIR / "icon-512.png", media_type="image/png")
+
     # --- Health ---
 
     @app.get("/api/health")

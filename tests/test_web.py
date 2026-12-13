@@ -29,6 +29,11 @@ def test_pwa_static_assets(tmp_path: Path) -> None:
     assert client.get("/manifest.webmanifest").status_code == 200
     assert client.get("/sw.js").status_code == 200
     assert client.get("/icon.svg").status_code == 200
+    for png_path in ("/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"):
+        r = client.get(png_path)
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "image/png"
+        assert r.content.startswith(b"\x89PNG\r\n\x1a\n")
     assert client.get("/api/health").json() == {"status": "ok"}
     v1 = client.get("/api/version").json()["version"]
     client.post("/api/tasks", json={"title": "Trigger version bump", "actor": "Alice"})
