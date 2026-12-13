@@ -39,10 +39,11 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 
 ## Everyday Use
 - **Next:** Shows only tasks that are ready right now (high-priority and due-soon items highlighted at the top).
-- **Tap any task or project** to view/edit its detailed notes, checklist, project assignment, tags, due date, repeat schedule, or blockers.
-- **Done (button & tab):** Tap **Done** on any task to check it off—if you tapped it by mistake, open the **Done** tab and tap **Reopen**.
-- **+ Add:** Quickly add a task (or a project when on the **Projects** tab). Defaults to your personal scope; switch to **Shared** or another member if needed.
-- **Ask Agent (bottom bar):** Type anything in plain English or tap **Agent** to open the full-screen conversation. Examples:
+- **Projects & Lists:** Tap any project or list card to open its items; tap the pencil icon to edit the project or list itself. Tap any task to view or edit its notes, checklist, tags, due date, repeat schedule, or blockers.
+- **Completing & Undoing:** Tap **Done** on any task to check it off—an **Undo** banner appears briefly if you tapped by mistake, or you can find and reopen completed tasks anytime under **Filter → Done**.
+- **+ Add & Quick-Add:** Tap **+ Add** in the top bar to add a task, project, or list (or use the quick-add row at the top of any open project or list). New items default to your personal scope, or `Shared` when added inside a `Shared` project.
+- **Filter:** Tap **Filter** in the top bar to search, filter by project or `#tag`, or switch to **Upcoming**, **Blocked**, or **Done** views.
+- **Agent:** Tap **Agent** in the top bar to ask or instruct the AI assistant in plain English. Examples:
   - *"Add a shared task to schedule the roof inspection"*
   - *"What are we still waiting on for the insurance claim?"*
   - *"Remind me to call the dentist next Monday"*

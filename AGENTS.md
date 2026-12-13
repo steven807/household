@@ -20,6 +20,7 @@ This file gives AI coding sessions repository-specific context, code invariants,
 - **Gmail read-only guardrail:** Never add send, delete, trash, or label-modifying methods to `gmail_client.py` or `mcp_server.py` (`READONLY_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]`).
 - **Schema extensibility:** Keep `scope`, `status`, and `dep_type` as unconstrained `TEXT` columns and store experimental/domain-specific fields in JSON `metadata` columns before promoting them via `schema_migrations`.
 - **Keep `hh skill` in sync:** Whenever adding or changing `hh` CLI commands or operational rules, update `src/household/skill.py`.
+- **Documentation perspective:** Write user-facing docs (`README.md`, `docs/*.md`) from the point of view of someone who has never seen Household before. Give features and concepts weight proportional to their importance and distinctiveness — never overemphasize items simply because they were added or changed recently.
 
 ## 3. Codebase Layout
 - `src/household/config.py` — paths (`HOUSEHOLD_HOME`, `HOUSEHOLD_DB_PATH`, `HOUSEHOLD_EXPORT_DIR`) and file-based member/admin config (`data/household_config.json`, built-in `SHARED_SCOPE`).

@@ -1,6 +1,6 @@
 # Household — System Architecture
 
-A private, local-first household task, dependency, and personal agent system for 1..N household members, running on macOS and accessible exclusively over Tailscale.
+A private, local-first household task, dependency, and personal agent system for 1..N household members, running on macOS or Linux and accessible exclusively over Tailscale.
 
 ---
 
@@ -79,13 +79,13 @@ flowchart TB
 ### OpenClaw Integration (`mcp_server.py` + `~/.openclaw/`)
 - **LLM Backend:** Google Gemini API (`google/gemini-4-hydrogen` primary, `google/gemini-4-neon` fallback), authenticated via `~/.openclaw/.env` (`GEMINI_API_KEY`).
 - **MCP Server (`household`):** Registered via `openclaw mcp set household` over stdio (`hh-mcp`), exposing tools covering projects, tasks, `#tags`, atomic checklists, dependencies, Trash/restore, scope moves, Markdown export, read-only Gmail search/read (with prompt-injection framing), blocker monitor runs, and Web Push notifications.
-- **Interactive MCP vs. Local Bulk Python API:** OpenClaw stays sandboxed to MCP tools only (`tools.profile = "minimal"`, no shell/filesystem access) to minimize prompt-injection blast radius during chat and email triage. For bulk imports or large reorganizations (e.g. importing dozens of list items or consolidating projects), a local coding agent or operator can call `HouseholdEngine` directly in Python (`.venv/bin/python3`) to execute the same validated, `activity_log`-audited operations in one fast pass (see `hh skill`).
+- **Interactive MCP vs. Local Python API:** OpenClaw stays sandboxed to MCP tools (`tools.profile = "minimal"`, no shell/filesystem access) to minimize prompt-injection blast radius during chat and email triage. For bulk imports or migrations, local scripts or coding agents can call `HouseholdEngine` directly in Python (`.venv/bin/python3`) using the same validated, `activity_log`-audited operations (see `hh skill --api`).
 - **Sender-Aware Scoping:**
   - `data/household_config.json`, `~/.openclaw/workspace/USER.md`, and MCP instructions encode the household rules: requests from a member default to that member's personal scope, unspecified CLI runs default to `Shared`, and `Shared` is used whenever explicitly stated.
   - Web UI `/api/agent` isolates conversations into separate OpenClaw session keys (`agent:main:web-<member>`) and prefixes `[Sender: <name>]`.
 
 ### "Next Actions" Web Dashboard & iPhone PWA (`web.py`, `static/`)
-- **Minimal Stack:** FastAPI + single-file HTML/CSS/JS with zero external CDN requests (unified filtered task list with composable Project, `#tag`, and text search, ordered/unordered checklists, Trash, and Developer/Event Log sheet).
+- **Minimal Stack:** FastAPI + single-file HTML/CSS/JS with zero external CDN requests (**Next / Projects / Lists** tabs, unified **Filter** bar with Project, `#tag`, text search, and **Upcoming / Blocked / Done** views, ordered/unordered checklists, Trash, and Developer/Event Log sheet).
 - **PWA + Native Web Push (`notifications.py`, `sw.js`, `manifest.webmanifest`):**
   - Served over Tailscale Serve HTTPS (`https://<host>.<tailnet>.ts.net`), enabling iOS Home Screen installation and native lock-screen Web Push alerts (plus desktop browser push).
   - Tapping a push notification opens directly into the Household PWA (one-app experience for alerts + replies).
@@ -109,7 +109,7 @@ flowchart TB
 | Surface | Protection |
 | :--- | :--- |
 | **Network** | `hh-web` binds `127.0.0.1:8787` only; exposed exclusively to your private Tailscale tailnet via `tailscale serve`. |
-| **Gmail** | `gmail.readonly` OAuth scope only; credentials and tokens stored locally with `0600` permissions and ignored by `jj`. |
+| **Gmail** | `gmail.readonly` OAuth scope only; credentials and tokens stored locally with `0600` permissions and excluded by `.gitignore`. |
 | **Push Alerts** | End-to-end encrypted (RFC 8291 ECDH + VAPID) between your Mac and Apple APNs; VAPID private key stored in `data/vapid_keys.json` (`0600`). |
 | **Version Control** | `.gitignore` excludes `data/*.db*`, `data/backups/`, `data/household_config.json`, `data/vapid_keys.json`, `data/gmail_*.json`, `ops/`, `.venv/`, and `exports/`. |
 
