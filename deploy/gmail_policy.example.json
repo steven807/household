@@ -1,0 +1,15 @@
+{
+  "base_query": "in:inbox",
+  "max_results": 20,
+  "exclude_queries": [
+    "from:substack.com",
+    "from:newsletters.example.com"
+  ],
+  "ignore_senders": [
+    "@substack\\.com",
+    "newsletter@"
+  ],
+  "ignore_subjects": [
+    "\\bweekly digest\\b"
+  ]
+}

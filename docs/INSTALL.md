@@ -145,6 +145,31 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
    ```
    - **Privacy & routing:** Agent searches (`gmail_search_readonly`), PWA query previews, and personal-scope email blockers only read that member's own mailbox. `Shared` email blockers check all connected mailboxes.
 
+### Daily Inbox Scan (Optional)
+
+Each connected member can optionally run a daily pre-filtered Gmail scan (`hh monitor inbox`) that surfaces new actionable tasks (not already in their personal or `Shared` tasks) tagged `#daily-update`:
+
+1. **Preview with `--dry-run` first:**
+   ```zsh
+   .venv/bin/hh monitor inbox --member Alice --dry-run
+   ```
+   - Uses `in:inbox category:primary newer_than:2d` by default, strips HTML boilerplate and quoted reply threads, frames email text as `<untrusted_email_content>` (strictly additive task creation only), and records scanned `message_id`s in `household.db` (`processed_emails`) so already-scanned emails are skipped with **zero LLM calls** on quiet days.
+2. **Customize noise filters (`data/gmail_policy.json`):**
+   ```zsh
+   cp deploy/gmail_policy.example.json data/gmail_policy.json
+   chmod 600 data/gmail_policy.json
+   ```
+   Edit `exclude_queries`, `ignore_senders`, and `ignore_subjects` to filter out high-volume newsletters or automated notifications so they don't crowd out real personal mail.
+3. **Schedule a daily OpenClaw cron (one per member who wants it):**
+   ```zsh
+   openclaw cron add "Daily inbox scan (Alice)" \
+     --cron "30 7 * * *" \
+     --tz "America/Los_Angeles" \
+     --command "$REPO_DIR/.venv/bin/hh monitor inbox --member Alice" \
+     --command-cwd "$REPO_DIR"
+   ```
+   - Pass `--tag <slug>` to customize the tag (default `daily-update`) or `--no-notify` to skip push alerts.
+
 ---
 
 ## 6. Known Glitches & Gotchas
