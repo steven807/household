@@ -145,31 +145,22 @@
       margin: 0 auto;
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 8px;
     }
 
-    .header-search-pill {
-      flex: 1;
-      min-width: 0;
-      height: 34px;
-      display: inline-flex;
+    .header-identity {
+      display: flex;
       align-items: center;
       gap: 7px;
-      padding: 0 12px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--bg);
-      color: var(--muted);
-      font-size: 14px;
-      font-weight: 500;
-      cursor: pointer;
+      min-width: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    .header-search-pill:hover {
-      border-color: var(--accent-border);
     }
 
     h1 {
@@ -1702,15 +1693,15 @@
 <body>
   <header>
     <div class="header-inner">
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+      <div class="header-identity">
         <span id="conn-dot" class="conn-dot" title="Connected"></span>
-        <button id="chat-btn" class="icon-btn" type="button" onclick="openChatSheet()" aria-label="Open Agent" title="Agent" style="display:inline-flex;align-items:center;height:34px;padding:0 11px;"><span id="agent-dot" class="agent-dot" title="Agent ready"></span><span id="chat-btn-label">Agent</span></button>
+        <span id="header-user-label">Household</span>
       </div>
-      <button id="search-btn" class="header-search-pill" type="button" onclick="toggleFilterBar()" aria-label="Search and filter" title="Search &amp; Filter">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
-        <span>Search…</span>
-      </button>
-      <div class="header-controls" style="flex-shrink:0;">
+      <div class="header-controls" style="flex-shrink:0;gap:6px;">
+        <button id="search-btn" class="icon-btn" type="button" onclick="toggleFilterBar()" aria-label="Search and filter" title="Search &amp; Filter" style="width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button id="chat-btn" class="icon-btn" type="button" onclick="openChatSheet()" aria-label="Open Agent" title="Agent" style="display:inline-flex;align-items:center;height:34px;padding:0 11px;"><span id="agent-dot" class="agent-dot" title="Agent ready"></span><span id="chat-btn-label">Agent</span></button>
         <button class="primary-btn" type="button" style="white-space:nowrap;height:34px;padding:0 12px;display:inline-flex;align-items:center;" onclick="openAddModal()">+ Add</button>
         <button id="prefs-btn" class="icon-btn" type="button" onclick="openPrefsModal()" aria-label="Preferences" title="Preferences" style="width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       </div>
@@ -2188,6 +2179,8 @@
       document.querySelectorAll("#prefs-user-toggle button").forEach((btn) => {
         btn.classList.toggle("active", (btn.dataset.member || "").toLowerCase() === activeUser.toLowerCase());
       });
+      const hdrUser = document.getElementById("header-user-label");
+      if (hdrUser) hdrUser.textContent = activeUser || "Household";
     }
 
     async function loadHouseholdConfig() {
@@ -4102,6 +4095,8 @@
     function setActiveUser(user) {
       activeUser = user;
       localStorage.setItem("hh_active_user", user);
+      const hdrUser = document.getElementById("header-user-label");
+      if (hdrUser) hdrUser.textContent = user || "Household";
       document.querySelectorAll("#prefs-user-toggle button").forEach((btn) => {
         btn.classList.toggle("active", (btn.dataset.member || "").toLowerCase() === user.toLowerCase());
       });
