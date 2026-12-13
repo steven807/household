@@ -70,7 +70,7 @@ flowchart TB
   - `schema_migrations`: tracks incremental schema versions (currently `v5`).
 - **Next Actions Evaluation:** A task appears in **Next** iff:
   1. `deleted_at` is `NULL` and `status` is `todo` or `in_progress`,
-  2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *Media to See* out of **Next**, **Blocked**, and **Morning Briefings**),
+  2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *To Watch* out of **Next**, **Blocked**, and **Morning Briefings**),
   3. `defer_until` is unset or in the past (evaluated in the member's IANA timezone), and
   4. every dependency is satisfied (`task` target is `done` or trashed, `date` `unlock_at <= now`, or `email`/`external` dependency is marked `satisfied`/`waived`).
 - **Cycle Protection & Downstream Safety:** Adding a `task` dependency walks upstream dependencies and rejects cycles; deleting a blocking task warns about open downstream dependents (with optional cascade-to-Trash), and blockers visibly flag `project on hold`, `cancelled`, or `deleted` targets with 1-tap Waive.
