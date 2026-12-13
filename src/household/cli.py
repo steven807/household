@@ -956,7 +956,7 @@ def main(argv: list[str] | None = None) -> int:
                     {
                         "member": m,
                         "connected": m in connected_map,
-                        "token_path": str(connected_map[m] if m in connected_map else get_gmail_token_path(m, for_write=True)),
+                        "token_path": str(connected_map[m] if m in connected_map else get_gmail_token_path(m)),
                     }
                     for m in get_members()
                 ]

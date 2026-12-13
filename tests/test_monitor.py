@@ -419,21 +419,19 @@ def test_per_member_gmail_token_paths_and_privacy_isolation(
     data_dir = tmp_path / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    # Legacy single-mailbox token exists -> admin (Alice) falls back to it, Bob NEVER does
-    legacy = data_dir / "gmail_token.json"
-    legacy.write_text("{}", encoding="utf-8")
-
-    assert get_gmail_token_path("Alice") == legacy
-    assert get_gmail_token_path("Bob") == data_dir / "gmail_token_bob.json"
-    assert list_connected_gmail_members() == [("Alice", legacy)]
-
-    # Writing for Alice always targets per-member file
-    assert get_gmail_token_path("Alice", for_write=True) == data_dir / "gmail_token_alice.json"
-
-    # Once Bob authorizes his own token, both members appear connected with distinct files
+    # Strictly per-member paths (default/None resolves to configured admin Alice)
+    alice_tok = data_dir / "gmail_token_alice.json"
     bob_tok = data_dir / "gmail_token_bob.json"
+    assert get_gmail_token_path() == alice_tok
+    assert get_gmail_token_path("Alice") == alice_tok
+    assert get_gmail_token_path("Bob") == bob_tok
+    assert list_connected_gmail_members() == []
+
+    alice_tok.write_text("{}", encoding="utf-8")
+    assert list_connected_gmail_members() == [("Alice", alice_tok)]
+
     bob_tok.write_text("{}", encoding="utf-8")
-    assert list_connected_gmail_members() == [("Alice", legacy), ("Bob", bob_tok)]
+    assert list_connected_gmail_members() == [("Alice", alice_tok), ("Bob", bob_tok)]
 
     # Unknown member raises ValueError
     with pytest.raises(ValueError, match="Unknown household member"):

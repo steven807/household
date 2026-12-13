@@ -112,49 +112,33 @@ def _member_token_slug(member: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", member.strip().lower()).strip("_") or "member"
 
 
-def _legacy_gmail_token_path() -> Path:
-    env = os.environ.get("HOUSEHOLD_GMAIL_TOKEN")
-    if env:
-        return Path(env).expanduser().resolve()
-    return get_project_root() / "data" / "gmail_token.json"
+def get_gmail_token_path(member: str | None = None) -> Path:
+    """Resolve the per-member OAuth token path (`data/gmail_token_<member>.json`).
 
-
-def get_gmail_token_path(member: str | None = None, *, for_write: bool = False) -> Path:
-    """Resolve the OAuth token path for a household member (or default/admin).
-
-    Per-member tokens live at `data/gmail_token_<member>.json`. For backwards
-    compatibility with existing single-mailbox installs, reading the admin
-    member's token falls back to legacy `data/gmail_token.json` if the
-    per-member file does not exist yet. Non-admin members NEVER fall back to
-    the legacy token file.
+    Defaults to the configured `admin` member when `member` is omitted
+    (unless `HOUSEHOLD_GMAIL_TOKEN` is explicitly set as an override).
     """
-    legacy = _legacy_gmail_token_path()
     if member is None:
-        if for_write or os.environ.get("HOUSEHOLD_GMAIL_TOKEN"):
-            return legacy
-        admin = get_admin()
-        admin_path = get_project_root() / "data" / f"gmail_token_{_member_token_slug(admin)}.json"
-        return admin_path if admin_path.exists() else legacy
-
-    canonical = resolve_member(member)
-    if canonical is None:
-        configured = ", ".join(get_members())
-        raise ValueError(
-            f"Unknown household member '{member}'. Configured members: {configured}"
-        )
-    member_path = get_project_root() / "data" / f"gmail_token_{_member_token_slug(canonical)}.json"
-    if for_write or member_path.exists():
-        return member_path
-    if canonical.lower() == get_admin().lower() and legacy.exists():
-        return legacy
-    return member_path
+        env = os.environ.get("HOUSEHOLD_GMAIL_TOKEN")
+        if env:
+            return Path(env).expanduser().resolve()
+        canonical = get_admin()
+    else:
+        resolved = resolve_member(member)
+        if resolved is None:
+            configured = ", ".join(get_members())
+            raise ValueError(
+                f"Unknown household member '{member}'. Configured members: {configured}"
+            )
+        canonical = resolved
+    return get_project_root() / "data" / f"gmail_token_{_member_token_slug(canonical)}.json"
 
 
 def list_connected_gmail_members() -> list[tuple[str, Path]]:
     """Return `(member_name, token_path)` for every configured member with a Gmail token."""
     connected: list[tuple[str, Path]] = []
     for member in get_members():
-        path = get_gmail_token_path(member, for_write=False)
+        path = get_gmail_token_path(member)
         if path.exists():
             connected.append((member, path))
     return connected
@@ -233,7 +217,6 @@ class ReadOnlyGmailClient:
         member: str | None = None,
     ) -> None:
         self.credentials_path = credentials_path or get_gmail_credentials_path()
-        self._explicit_token_path = token_path is not None
         self.member: str | None = None
         if member is not None:
             resolved = resolve_member(member)
@@ -243,7 +226,9 @@ class ReadOnlyGmailClient:
                     f"Unknown household member '{member}'. Configured members: {configured}"
                 )
             self.member = resolved
-        self.token_path = token_path or get_gmail_token_path(self.member, for_write=False)
+        elif token_path is None and not os.environ.get("HOUSEHOLD_GMAIL_TOKEN"):
+            self.member = get_admin()
+        self.token_path = token_path or get_gmail_token_path(self.member)
         self.policy = load_policy(policy_path)
         self._service: Any = None
 
@@ -253,8 +238,6 @@ class ReadOnlyGmailClient:
             raise FileNotFoundError(
                 f"Gmail OAuth credentials not found at {self.credentials_path}"
             )
-        if not self._explicit_token_path and self.member is not None:
-            self.token_path = get_gmail_token_path(self.member, for_write=True)
         flow = InstalledAppFlow.from_client_secrets_file(
             str(self.credentials_path), READONLY_SCOPES
         )

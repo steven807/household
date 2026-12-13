@@ -144,7 +144,6 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
    .venv/bin/hh gmail status
    ```
    - **Privacy & routing:** Agent searches (`gmail_search_readonly`), PWA query previews, and personal-scope email blockers only read that member's own mailbox. `Shared` email blockers check all connected mailboxes.
-   - *(Backwards compatibility: if an older single-mailbox `data/gmail_token.json` exists, it continues to work as a fallback for the configured `admin` member only — never for other members.)*
 
 ---
 
