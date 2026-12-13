@@ -363,6 +363,19 @@ def test_cli_skill_markdown_json_and_uninitialized_config(
     payload_uninit = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
     assert payload_uninit["runtime_config"] is None
 
+    # 4. --api introspects live HouseholdEngine method signatures without creating a DB
+    assert main(["--db", str(unused_db), "skill", "--api"]) == 0
+    assert not unused_db.exists()
+    api_md = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "HouseholdEngine" in api_md
+    assert "create_task(" in api_md
+    assert "move_project_scope(" in api_md
+
+    assert main(["--db", str(unused_db), "--json", "skill", "--api"]) == 0
+    api_json = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    method_names = {m["name"] for m in api_json["methods"]}
+    assert {"create_project", "create_task", "update_task", "complete_task"}.issubset(method_names)
+
 
 
 

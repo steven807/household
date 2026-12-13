@@ -35,7 +35,12 @@ from household.monitor import (
     run_default_reminder_monitor,
 )
 from household.notifications import NotificationService
-from household.skill import build_skill_data, render_skill_markdown
+from household.skill import (
+    build_engine_api_summary,
+    build_skill_data,
+    render_engine_api_markdown,
+    render_skill_markdown,
+)
 
 
 def _parse_kv_metadata(items: list[str] | None) -> dict[str, Any] | None:
@@ -386,7 +391,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_web_logs.add_argument("-n", "--lines", type=int, default=40)
 
     # hh skill
-    sub.add_parser("skill", help="Print agent skill guide for using hh (Markdown, or JSON with --json)")
+    p_skill = sub.add_parser("skill", help="Print agent skill guide for using hh (Markdown, or JSON with --json)")
+    p_skill.add_argument("--api", action="store_true", help="Print live HouseholdEngine Python method signatures for bulk scripting")
 
     return parser
 
@@ -564,6 +570,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "skill":
+        if args.api:
+            api_data = build_engine_api_summary()
+            if args.json:
+                print(json.dumps(api_data, indent=2))
+            else:
+                print(render_engine_api_markdown(api_data), end="")
+            return 0
         skill_data = build_skill_data()
         if args.json:
             print(json.dumps(skill_data, indent=2))
