@@ -315,6 +315,56 @@ def test_systemd_unit_render_and_cross_platform_web_degradation(
     assert "supported on macOS (launchd) and Linux (systemd)" in err
 
 
+def test_cli_skill_markdown_json_and_uninitialized_config(
+    tmp_path: Path, monkeypatch: object, capsys: object
+) -> None:
+    import argparse
+
+    from household.cli import build_parser
+
+    # Collect every top-level subcommand registered in the CLI parser
+    parser = build_parser()
+    sub_actions = [
+        a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
+    ]
+    assert len(sub_actions) == 1
+    expected_commands = set(sub_actions[0].choices.keys())
+
+    # 1. Markdown output with configured household (from autouse conftest fixture)
+    unused_db = tmp_path / "should_not_exist.db"
+    rc = main(["--db", str(unused_db), "skill"])
+    assert rc == 0
+    assert not unused_db.exists()
+    md = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert md.startswith("---\nname: household\n")
+    assert "## Household Scopes & Sender Attribution" in md
+    assert "Alice, Bob" in md
+    for cmd in expected_commands:
+        assert f"### `hh {cmd}`" in md
+
+    # 2. JSON output
+    rc_json = main(["--db", str(unused_db), "--json", "skill"])
+    assert rc_json == 0
+    assert not unused_db.exists()
+    payload = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert payload["name"] == "household"
+    assert set(payload["commands"].keys()) == expected_commands
+    assert payload["runtime_config"]["members"] == ["Alice", "Bob"]
+    assert payload["runtime_config"]["admin"] == "Alice"
+    assert len(payload["zero_llm_cron_jobs"]) == 4
+
+    # 3. Graceful degradation when household_config.json does not exist
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(tmp_path / "missing_config.json"))  # type: ignore[attr-defined]
+    assert main(["skill"]) == 0
+    md_uninit = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "Not initialized yet" in md_uninit
+
+    assert main(["--json", "skill"]) == 0
+    payload_uninit = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert payload_uninit["runtime_config"] is None
+
+
+
 
 
 

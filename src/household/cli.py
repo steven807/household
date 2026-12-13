@@ -32,6 +32,7 @@ from household.monitor import (
     run_default_reminder_monitor,
 )
 from household.notifications import NotificationService
+from household.skill import build_skill_data, render_skill_markdown
 
 
 def _parse_kv_metadata(items: list[str] | None) -> dict[str, Any] | None:
@@ -370,6 +371,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_web_logs = web_sub.add_parser("logs", help="Show recent hh-web logs")
     p_web_logs.add_argument("-n", "--lines", type=int, default=40)
 
+    # hh skill
+    sub.add_parser("skill", help="Print agent skill guide for using hh (Markdown, or JSON with --json)")
+
     return parser
 
 
@@ -544,6 +548,14 @@ def _handle_web_command(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "skill":
+        skill_data = build_skill_data()
+        if args.json:
+            print(json.dumps(skill_data, indent=2))
+        else:
+            print(render_skill_markdown(skill_data), end="")
+        return 0
 
     if args.command == "init":
         try:
