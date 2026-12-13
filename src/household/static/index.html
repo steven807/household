@@ -1810,6 +1810,7 @@
               <select id="d-kind" onchange="syncUnifiedKind()" style="border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-size:13px;font-weight:600;background:var(--bg);color:var(--text);">
                 <option value="task">Task</option>
                 <option value="project">Project</option>
+                <option value="list">List</option>
               </select>
             </div>
           </div>
@@ -5187,9 +5188,16 @@
 
     function onDetailProjectChange() {
       syncPriorityInheritLabel();
-      if (detailTarget && detailTarget.mode === "create" && !detailScopeTouched) {
+      if (detailTarget && detailTarget.mode === "create") {
         const projId = document.getElementById("d-project").value;
-        document.getElementById("d-scope").value = defaultScopeForProject(projId);
+        if (!detailScopeTouched) {
+          document.getElementById("d-scope").value = defaultScopeForProject(projId);
+        }
+        if (detailTarget.kind === "task") {
+          const inList = isListProject(projId);
+          document.getElementById("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+          document.getElementById("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+        }
       }
     }
 
@@ -5258,15 +5266,34 @@
       });
     }
 
+    function isListProject(projectId) {
+      if (!projectId) return false;
+      const proj = (stateCache.projects || []).find((p) => p.id === projectId);
+      return Boolean(proj && proj.status === "list");
+    }
+
     function syncUnifiedKind() {
       if (!detailTarget || detailTarget.mode !== "create") return;
-      const kind = document.getElementById("d-kind").value;
-      detailTarget.kind = kind;
-      document.getElementById("detail-heading").textContent = kind === "project" ? "Add Project" : "Add Task";
-      document.getElementById("d-title").placeholder = kind === "project" ? "Project name" : "What needs to happen?";
-      document.getElementById("d-task-quick-props").style.display = kind === "task" ? "block" : "none";
-      document.getElementById("d-project-meta-fields").style.display = kind === "project" ? "grid" : "none";
-      if (kind === "project") setDetailTab("notes");
+      const uiKind = document.getElementById("d-kind").value;
+      const isProjLike = uiKind === "project" || uiKind === "list";
+      detailTarget.kind = isProjLike ? "project" : "task";
+      if (uiKind === "list") {
+        document.getElementById("dp-status").value = "list";
+        document.getElementById("detail-heading").textContent = "Add List";
+        document.getElementById("d-title").placeholder = "List name";
+      } else if (uiKind === "project") {
+        document.getElementById("dp-status").value = "active";
+        document.getElementById("detail-heading").textContent = "Add Project";
+        document.getElementById("d-title").placeholder = "Project name";
+      } else {
+        const inList = isListProject(document.getElementById("d-project").value);
+        document.getElementById("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+        document.getElementById("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+      }
+      document.getElementById("d-task-quick-props").style.display = isProjLike ? "none" : "block";
+      document.getElementById("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
+      document.getElementById("dp-status-wrap").style.display = "none";
+      if (isProjLike) setDetailTab("notes");
     }
 
     async function undoLastRepeatCompletion() {
@@ -5281,14 +5308,15 @@
         preselectedProjectId || (!forcedKind && filterState.projectId ? filterState.projectId : null);
       const inferredTags =
         !forcedKind && filterState.tags.length ? filterState.tags.slice() : [];
-      const kind = forcedKind || (hasActiveFilter() ? "task" : ((activeTab === "projects" || activeTab === "lists") ? "project" : "task"));
+      const uiKind = forcedKind || (hasActiveFilter() ? "task" : (activeTab === "lists" ? "list" : (activeTab === "projects" ? "project" : "task")));
+      const kind = (uiKind === "project" || uiKind === "list") ? "project" : "task";
       detailTarget = { mode: "create", kind, id: null };
       document.getElementById("d-kind-wrap").style.display = "block";
-      document.getElementById("d-kind").value = kind;
+      document.getElementById("d-kind").value = uiKind;
       document.getElementById("d-delete-btn").style.display = "none";
       const dpTasksBtn = document.getElementById("dp-tasks-btn");
       if (dpTasksBtn) dpTasksBtn.style.display = "none";
-      document.getElementById("detail-heading").textContent = kind === "project" ? "Add Project" : "Add Task";
+      document.getElementById("detail-heading").textContent = uiKind === "list" ? "Add List" : (uiKind === "project" ? "Add Project" : "Add Task");
       document.getElementById("d-title").value = "";
       document.getElementById("d-desc").value = "";
       document.getElementById("d-notes").value = "";
@@ -5300,8 +5328,8 @@
       // Project fields
       document.getElementById("dp-scope").value = activeUser;
       document.getElementById("dp-priority").value = "medium";
-      document.getElementById("dp-status").value = activeTab === "lists" ? "list" : "active";
-      document.getElementById("dp-status-wrap").style.display = "block";
+      document.getElementById("dp-status").value = uiKind === "list" ? "list" : "active";
+      document.getElementById("dp-status-wrap").style.display = "none";
 
       // Task fields
       const projSel = document.getElementById("d-project");
@@ -5369,10 +5397,12 @@
       };
       document.getElementById("d-kind-wrap").style.display = "none";
       document.getElementById("d-delete-btn").style.display = "inline-block";
+      const isEditingList = kind === "project" && item.status === "list";
+      const isListTask = kind === "task" && isListProject(item.project_id);
       document.getElementById("detail-heading").innerHTML =
-        `${kind === "project" ? "Project" : "Task"}${idTag(id)}`;
+        `${isEditingList ? "List" : (kind === "project" ? "Project" : (isListTask ? "Item" : "Task"))}${idTag(id)}`;
       const dTitleEl = document.getElementById("d-title");
-      dTitleEl.placeholder = kind === "project" ? "Project name" : "What needs to happen?";
+      dTitleEl.placeholder = isEditingList ? "List name" : (kind === "project" ? "Project name" : (isListTask ? "Item name" : "What needs to happen?"));
       dTitleEl.value = item.title || "";
       document.getElementById("d-desc").value = item.description || "";
       const notesText = (item.metadata && item.metadata.notes) || "";
@@ -5460,7 +5490,7 @@
             const openCount = (stateCache.allTasks || []).filter(
               (t) => t.project_id === item.id && (t.status === "todo" || t.status === "in_progress")
             ).length;
-            dpTasksBtn.textContent = `Tasks (${openCount})`;
+            dpTasksBtn.textContent = `${item.status === "list" ? "Items" : "Tasks"} (${openCount})`;
             dpTasksBtn.style.display = "inline-block";
           } else {
             dpTasksBtn.style.display = "none";
@@ -5717,7 +5747,7 @@
             }
             try {
               await api("/api/projects", { method: "POST", body: JSON.stringify(payload) });
-              toast("Project added");
+              toast(status === "list" ? "List added" : "Project added");
               closeDetailModal();
               refresh();
             } catch (err) {
