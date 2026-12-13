@@ -20,11 +20,18 @@ from household.notifications import (
     notify_tasks_unblocked_by_completion,
 )
 from household.types import (
+    CascadeMode,
     CompleteTaskResult,
     ConstraintWarningDict,
     DependencyDict,
+    DependencyType,
+    Priority,
     ProjectDict,
+    ProjectStatus,
+    ResolveDependencyStatus,
     TaskDict,
+    TaskPriority,
+    TaskStatus,
 )
 
 def _build_mcp_instructions() -> str:
@@ -116,7 +123,7 @@ def get_next_actions(
 @mcp.tool()
 def list_projects(
     scope: str | None = None,
-    status: str | None = None,
+    status: ProjectStatus | None = None,
 ) -> list[ProjectDict]:
     """List household projects, optionally filtered by scope or status ('active', 'list', 'on_hold', 'completed', 'archived')."""
     return _engine().list_projects(scope=scope, status=status)
@@ -127,8 +134,8 @@ def create_project(
     title: str,
     scope: str | None = None,
     description: str = "",
-    status: str = "active",
-    priority: str = "medium",
+    status: ProjectStatus = "active",
+    priority: Priority = "medium",
     project_id: str | None = None,
     metadata: dict[str, Any] | None = None,
     actor: str = "Shared",
@@ -152,8 +159,8 @@ def update_project(
     title: str | None = None,
     description: str | None = None,
     scope: str | None = None,
-    status: str | None = None,
-    priority: str | None = None,
+    status: ProjectStatus | None = None,
+    priority: Priority | None = None,
     metadata: dict[str, Any] | None = None,
     complete_open_tasks: bool = False,
     actor: str = "Shared",
@@ -176,7 +183,7 @@ def update_project(
 def move_project_scope(
     project_id: str,
     new_scope: str,
-    cascade_tasks: str = "none",
+    cascade_tasks: CascadeMode = "none",
     actor: str = "Shared",
 ) -> dict[str, Any]:
     """Move a project to another scope (member name or 'Shared'). cascade_tasks: 'none' (project only), 'matching' (open tasks with old project scope), or 'all' (all open tasks)."""
@@ -207,7 +214,7 @@ def list_tasks(
     project_id: str | None = None,
     scope: str | None = None,
     include_shared: bool = False,
-    status: str | None = None,
+    status: TaskStatus | None = None,
     tag: str | None = None,
     only_blocked: bool = False,
 ) -> list[TaskDict]:
@@ -234,7 +241,7 @@ def create_task(
     project_id: str | None = None,
     scope: str | None = None,
     description: str = "",
-    priority: str | None = None,
+    priority: TaskPriority | None = None,
     due_at: str | None = None,
     defer_until: str | None = None,
     recurrence: dict[str, Any] | None = None,
@@ -273,8 +280,8 @@ def update_task(
     description: str | None = None,
     project_id: str | None = None,
     scope: str | None = None,
-    status: str | None = None,
-    priority: str | None = None,
+    status: TaskStatus | None = None,
+    priority: TaskPriority | None = None,
     due_at: str | None = None,
     defer_until: str | None = None,
     recurrence: dict[str, Any] | None = None,
@@ -393,7 +400,7 @@ def delete_task(task_id: str, actor: str = "Shared") -> dict[str, Any]:
 @mcp.tool()
 def add_dependency(
     task_id: str,
-    dep_type: str,
+    dep_type: DependencyType,
     target_task_id: str | None = None,
     unlock_at: str | None = None,
     description: str = "",
@@ -435,7 +442,7 @@ def update_dependency(
 @mcp.tool()
 def resolve_dependency(
     dependency_id: str,
-    status: str = "satisfied",
+    status: ResolveDependencyStatus = "satisfied",
     satisfied_by: str = "openclaw",
     note: str | None = None,
 ) -> dict[str, Any]:
@@ -449,7 +456,7 @@ def resolve_dependency(
 
 
 @mcp.tool()
-def list_pending_external_dependencies(dep_type: str | None = None) -> list[DependencyDict]:
+def list_pending_external_dependencies(dep_type: DependencyType | None = None) -> list[DependencyDict]:
     """List pending external/email blockers (used by background monitors and triage)."""
     return _engine().list_pending_external_dependencies(dep_type=dep_type)
 

@@ -19,13 +19,20 @@ from household.config import SHARED_SCOPE, get_members, resolve_member
 from household.db import connect, init_db
 from household.types import (
     ActivityEntry,
+    CascadeMode,
     ChecklistItem,
     CompleteTaskResult,
     ConstraintWarningDict,
     DependencyDict,
+    DependencyType,
+    Priority,
     ProjectDict,
+    ProjectStatus,
     RecurrenceDict,
+    ResolveDependencyStatus,
     TaskDict,
+    TaskPriority,
+    TaskStatus,
 )
 
 
@@ -584,8 +591,8 @@ class HouseholdEngine:
         *,
         scope: str | None = None,
         description: str = "",
-        status: str = "active",
-        priority: str | int = "medium",
+        status: ProjectStatus = "active",
+        priority: Priority | int = "medium",
         project_id: str | None = None,
         metadata: dict[str, Any] | None = None,
         actor: str = "Shared",
@@ -639,7 +646,7 @@ class HouseholdEngine:
         self,
         *,
         scope: str | None = None,
-        status: str | None = None,
+        status: ProjectStatus | None = None,
         include_deleted: bool = False,
     ) -> list[ProjectDict]:
         clauses: list[str] = []
@@ -667,8 +674,8 @@ class HouseholdEngine:
         title: str | None = None,
         description: str | None = None,
         scope: str | None = None,
-        status: str | None = None,
-        priority: str | int | None = None,
+        status: ProjectStatus | None = None,
+        priority: Priority | int | None = None,
         metadata: dict[str, Any] | None = None,
         merge_metadata: bool = True,
         complete_open_tasks: bool = False,
@@ -746,7 +753,7 @@ class HouseholdEngine:
         project_id: str,
         new_scope: str,
         *,
-        cascade_tasks: str = "none",
+        cascade_tasks: CascadeMode = "none",
         actor: str = "Shared",
     ) -> dict[str, Any]:
         """Move a project to a different scope (e.g., member <-> Shared).
@@ -974,8 +981,8 @@ class HouseholdEngine:
         project_id: str | None = None,
         scope: str | None = None,
         description: str = "",
-        status: str = "todo",
-        priority: str | int | None = None,
+        status: TaskStatus = "todo",
+        priority: TaskPriority | int | None = None,
         due_at: str | None = None,
         defer_until: str | None = None,
         recurrence: dict[str, Any] | RecurrenceDict | None = None,
@@ -1099,7 +1106,7 @@ class HouseholdEngine:
         project_id: str | None = None,
         scope: str | None = None,
         include_shared: bool = False,
-        status: str | None = None,
+        status: TaskStatus | None = None,
         tag: str | None = None,
         only_blocked: bool = False,
         include_deleted: bool = False,
@@ -1169,8 +1176,8 @@ class HouseholdEngine:
         project_id: str | None = None,
         clear_project: bool = False,
         scope: str | None = None,
-        status: str | None = None,
-        priority: str | int | None = None,
+        status: TaskStatus | None = None,
+        priority: TaskPriority | int | None = None,
         due_at: str | None = None,
         clear_due_at: bool = False,
         defer_until: str | None = None,
@@ -1912,7 +1919,7 @@ class HouseholdEngine:
     def add_dependency(
         self,
         task_id: str,
-        dep_type: str,
+        dep_type: DependencyType,
         *,
         target_task_id: str | None = None,
         unlock_at: str | None = None,
@@ -1987,7 +1994,7 @@ class HouseholdEngine:
         self,
         dependency_id: str,
         *,
-        status: str = "satisfied",
+        status: ResolveDependencyStatus = "satisfied",
         satisfied_by: str = "system",
         note: str | None = None,
         metadata: dict[str, Any] | None = None,
@@ -2083,7 +2090,7 @@ class HouseholdEngine:
     def list_pending_external_dependencies(
         self,
         *,
-        dep_type: str | None = None,
+        dep_type: DependencyType | None = None,
     ) -> list[DependencyDict]:
         """List pending non-task/non-date dependencies (e.g., email/external) for monitors."""
         clauses = [

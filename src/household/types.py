@@ -6,6 +6,12 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 Priority = Literal["low", "medium", "high"]
 TaskPriority = Literal["low", "medium", "high", "inherit"]
+ProjectStatus = Literal["active", "list", "on_hold", "completed", "archived"]
+TaskStatus = Literal["todo", "in_progress", "done", "cancelled"]
+DependencyType = Literal["task", "date", "email", "external"]
+DependencyStatus = Literal["pending", "satisfied", "waived"]
+ResolveDependencyStatus = Literal["satisfied", "waived"]
+CascadeMode = Literal["none", "matching", "all"]
 RecurrenceFrequency = Literal["daily", "weekly", "monthly", "yearly"]
 RecurrenceMode = Literal["schedule", "after_completion"]
 

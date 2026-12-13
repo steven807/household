@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any
+from typing import Any, get_args
 
+from household import types as hh_types
 from household.config import SHARED_SCOPE, get_household_config
 from household.engine import HouseholdEngine
 
@@ -231,8 +232,28 @@ def render_skill_markdown(data: dict[str, Any] | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+_API_ALIAS_NAMES: tuple[str, ...] = (
+    "ProjectStatus",
+    "TaskStatus",
+    "Priority",
+    "TaskPriority",
+    "DependencyType",
+    "ResolveDependencyStatus",
+    "CascadeMode",
+    "RecurrenceFrequency",
+    "RecurrenceMode",
+)
+
+
 def build_engine_api_summary() -> dict[str, Any]:
     """Dynamically introspect public `HouseholdEngine` method signatures and docstrings."""
+    aliases: dict[str, list[str]] = {}
+    for alias_name in _API_ALIAS_NAMES:
+        alias = getattr(hh_types, alias_name, None)
+        args = get_args(alias) if alias is not None else ()
+        if args:
+            aliases[alias_name] = [str(a) for a in args]
+
     methods: list[tuple[int, dict[str, str]]] = []
     for name, fn in inspect.getmembers(HouseholdEngine, predicate=inspect.isfunction):
         if name.startswith("_") and name != "__init__":
@@ -248,6 +269,7 @@ def build_engine_api_summary() -> dict[str, Any]:
     return {
         "class": "household.engine.HouseholdEngine",
         "note": "Live introspection of public HouseholdEngine methods (subject to change without deprecation; do not treat as a frozen external API).",
+        "types": aliases,
         "methods": [m for _, m in methods],
     }
 
@@ -265,8 +287,12 @@ def render_engine_api_markdown(data: dict[str, Any] | None = None) -> str:
         "engine = HouseholdEngine()",
         "```",
         "",
-        "## Public Methods",
+        "## Allowed Literal Values",
     ]
+    for alias_name, vals in (info.get("types") or {}).items():
+        vals_str = " | ".join(f"`{v}`" for v in vals)
+        lines.append(f"- **{alias_name}:** {vals_str}")
+    lines.extend(["", "## Public Methods"])
     for m in info["methods"]:
         doc_part = f" — {m['doc']}" if m["doc"] else ""
         lines.append(f"- `{m['signature']}`{doc_part}")

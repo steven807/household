@@ -28,10 +28,17 @@ from household.notifications import (
 )
 from household.types import (
     ActivityEntry,
+    CascadeMode,
     CompleteTaskResult,
     DependencyDict,
+    DependencyType,
+    Priority,
     ProjectDict,
+    ProjectStatus,
+    ResolveDependencyStatus,
     TaskDict,
+    TaskPriority,
+    TaskStatus,
 )
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -49,15 +56,15 @@ class ProjectCreate(BaseModel):
     title: str
     scope: str | None = None
     description: str = ""
-    status: str = "active"
-    priority: str | int = "medium"
+    status: ProjectStatus = "active"
+    priority: Priority | int = "medium"
     metadata: dict[str, Any] | None = None
     actor: str = "Shared"
 
 
 class ProjectMove(BaseModel):
     new_scope: str
-    cascade_tasks: str = "none"
+    cascade_tasks: CascadeMode = "none"
     actor: str = "Shared"
 
 
@@ -65,8 +72,8 @@ class ProjectUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     scope: str | None = None
-    status: str | None = None
-    priority: str | int | None = None
+    status: ProjectStatus | None = None
+    priority: Priority | int | None = None
     metadata: dict[str, Any] | None = None
     complete_open_tasks: bool = False
     expected_updated_at: str | None = None
@@ -78,7 +85,7 @@ class TaskCreate(BaseModel):
     project_id: str | None = None
     scope: str | None = None
     description: str = ""
-    priority: str | int | None = None
+    priority: TaskPriority | int | None = None
     due_at: str | None = None
     defer_until: str | None = None
     recurrence: dict[str, Any] | None = None
@@ -94,8 +101,8 @@ class TaskUpdate(BaseModel):
     project_id: str | None = None
     clear_project: bool = False
     scope: str | None = None
-    status: str | None = None
-    priority: str | int | None = None
+    status: TaskStatus | None = None
+    priority: TaskPriority | int | None = None
     due_at: str | None = None
     clear_due_at: bool = False
     defer_until: str | None = None
@@ -121,7 +128,7 @@ class ChecklistOpsRequest(BaseModel):
 
 
 class DependencyCreate(BaseModel):
-    dep_type: str
+    dep_type: DependencyType
     target_task_id: str | None = None
     unlock_at: str | None = None
     description: str = ""
@@ -131,7 +138,7 @@ class DependencyCreate(BaseModel):
 
 
 class DependencyResolve(BaseModel):
-    status: str = "satisfied"
+    status: ResolveDependencyStatus = "satisfied"
     satisfied_by: str = "Shared"
     note: str | None = None
 
@@ -439,7 +446,7 @@ def create_app(
         project_id: str | None = Query(default=None),
         scope: str | None = Query(default=None),
         include_shared: bool = Query(default=False),
-        status: str | None = Query(default=None),
+        status: TaskStatus | None = Query(default=None),
         tag: str | None = Query(default=None),
         only_blocked: bool = Query(default=False),
     ) -> list[TaskDict]:
@@ -577,7 +584,7 @@ def create_app(
     @app.get("/api/projects")
     async def api_list_projects(
         scope: str | None = Query(default=None),
-        status: str | None = Query(default=None),
+        status: ProjectStatus | None = Query(default=None),
     ) -> list[ProjectDict]:
         return get_engine().list_projects(scope=scope, status=status)
 
