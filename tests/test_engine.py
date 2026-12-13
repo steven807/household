@@ -476,6 +476,24 @@ def test_checklist_concurrent_per_item_ops_merge(engine: HouseholdEngine) -> Non
     assert "Eggs" not in remaining
     assert remaining["Bread"]["done"] is True
 
+    # Rename an item in-place by id (preserves id, done state, and position)
+    renamed = engine.apply_checklist_ops(
+        task["id"],
+        [{"op": "rename", "id": by_text["Bread"], "new_text": "Sourdough Bread"}],
+        actor="Alice",
+    )
+    sourdough = next(it for it in renamed["metadata"]["checklist"] if it["id"] == by_text["Bread"])
+    assert sourdough["text"] == "Sourdough Bread"
+    assert sourdough["done"] is True
+
+    # Rename by old text works too
+    renamed2 = engine.apply_checklist_ops(
+        task["id"],
+        [{"op": "rename", "text": "Coffee", "new_text": "Decaf Coffee"}],
+        actor="Bob",
+    )
+    assert any(it["text"] == "Decaf Coffee" for it in renamed2["metadata"]["checklist"])
+
 
 def test_soft_delete_trash_restore_and_empty(engine: HouseholdEngine) -> None:
     proj = engine.create_project("Garage Cleanup", scope="Shared")

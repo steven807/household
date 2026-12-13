@@ -664,6 +664,17 @@
     }
     .checklist-row span { flex: 1; min-width: 0; word-break: break-word; }
     .checklist-row.done span { text-decoration: line-through; color: var(--muted); }
+    .checklist-edit-input {
+      flex: 1;
+      min-width: 0;
+      font-size: 14px;
+      padding: 4px 8px;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
     .checklist-step-num {
       font-size: 12px;
       font-weight: 600;
@@ -4358,6 +4369,7 @@
     let detailTarget = null;
     let detailActiveTab = "notes";
     let detailChecklist = [];
+    let editingChecklistIdx = null;
     let detailChecklistOrdered = false;
     let detailTags = [];
     let detailBlockersCount = 0;
@@ -4583,6 +4595,16 @@
         return;
       }
       const indexed = detailChecklist.map((item, idx) => ({ item, idx }));
+      const renderRowText = (item, idx) => {
+        if (editingChecklistIdx === idx) {
+          return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" onkeydown="handleChecklistEditKey(event, ${idx})" onblur="commitChecklistEdit(${idx})" />`;
+        }
+        return `<span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
+      };
+      const renderEditBtn = (idx) =>
+        editingChecklistIdx === idx
+          ? ""
+          : `<button type="button" class="mini-btn" style="padding:2px 6px;" onclick="startEditChecklistItem(${idx})" aria-label="Edit item" title="Edit">✎</button>`;
       if (detailChecklistOrdered) {
         // Ordered steps: preserve exact 1, 2, 3 order even when checked, with compact reorder controls
         const lastIdx = detailChecklist.length - 1;
@@ -4590,7 +4612,8 @@
           <div class="checklist-row ${item.done ? "done" : ""}">
             <div class="checklist-step-num">${idx + 1}.</div>
             <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
-            <span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>
+            ${renderRowText(item, idx)}
+            ${renderEditBtn(idx)}
             <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} onclick="moveChecklistItem(${idx}, -1)" aria-label="Move up" title="Move up">↑</button>
             <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} onclick="moveChecklistItem(${idx}, 1)" aria-label="Move down" title="Move down">↓</button>
             <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">×</button>
@@ -4606,10 +4629,54 @@
       box.innerHTML = ordered.map(({ item, idx }) => `
         <div class="checklist-row ${item.done ? "done" : ""}">
           <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
-          <span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>
+          ${renderRowText(item, idx)}
+          ${renderEditBtn(idx)}
           <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">×</button>
         </div>
       `).join("");
+    }
+
+    function startEditChecklistItem(idx) {
+      if (!detailChecklist[idx]) return;
+      editingChecklistIdx = idx;
+      renderDetailChecklist();
+      const inp = document.getElementById("checklist-edit-input");
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
+
+    function handleChecklistEditKey(event, idx) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitChecklistEdit(idx);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        cancelChecklistEdit();
+      }
+    }
+
+    function cancelChecklistEdit() {
+      if (editingChecklistIdx === null) return;
+      editingChecklistIdx = null;
+      renderDetailChecklist();
+    }
+
+    function commitChecklistEdit(idx) {
+      if (editingChecklistIdx !== idx) return;
+      const item = detailChecklist[idx];
+      const inp = document.getElementById("checklist-edit-input");
+      const nextText = inp ? inp.value.trim() : "";
+      editingChecklistIdx = null;
+      if (item && nextText && nextText !== item.text) {
+        const oldText = item.text;
+        item.text = nextText;
+        renderDetailChecklist();
+        persistChecklistOps([{ op: "rename", id: item.id || undefined, text: oldText, new_text: nextText }]);
+      } else {
+        renderDetailChecklist();
+      }
     }
 
     function toggleChecklistOrdered(ordered) {
@@ -4623,6 +4690,7 @@
     function moveChecklistItem(idx, delta) {
       const newIdx = idx + delta;
       if (newIdx < 0 || newIdx >= detailChecklist.length) return;
+      editingChecklistIdx = null;
       const item = detailChecklist[idx];
       detailChecklist.splice(idx, 1);
       detailChecklist.splice(newIdx, 0, item);
@@ -4660,6 +4728,7 @@
     function toggleChecklistItem(idx) {
       const item = detailChecklist[idx];
       if (!item) return;
+      editingChecklistIdx = null;
       item.done = !item.done;
       renderDetailChecklist();
       persistChecklistOps([{ op: "set_done", id: item.id || undefined, text: item.text, done: item.done }]);
@@ -4668,6 +4737,7 @@
     function removeChecklistItem(idx) {
       const item = detailChecklist[idx];
       if (!item) return;
+      editingChecklistIdx = null;
       detailChecklist.splice(idx, 1);
       renderDetailChecklist();
       persistChecklistOps([{ op: "remove", id: item.id || undefined, text: item.text }]);
@@ -5189,6 +5259,7 @@
       setBlockerType("task");
       renderDetailBlockersList(null);
       detailChecklist = [];
+      editingChecklistIdx = null;
       detailChecklistOrdered = false;
       detailTags = inferredTags;
       renderDetailTags();

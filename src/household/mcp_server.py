@@ -326,6 +326,7 @@ def update_checklist(
 
     Each op in `ops` is a dict:
       - {"op": "add", "text": "Milk"}
+      - {"op": "rename", "id": "...", "text": "Old", "new_text": "New"}
       - {"op": "set_done", "id": "...", "text": "Milk", "done": true}
       - {"op": "toggle", "id": "...", "text": "Milk"}
       - {"op": "remove", "id": "...", "text": "Milk"}

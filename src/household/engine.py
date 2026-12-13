@@ -1316,10 +1316,13 @@ class HouseholdEngine:
 
         Supported ops:
           - {"op": "add", "text": "...", "id": optional_id}
+          - {"op": "rename", "id": optional_id, "text": optional_old_text, "new_text": "..."}
           - {"op": "set_done", "id": optional_id, "text": optional_text, "done": bool}
           - {"op": "toggle", "id": optional_id, "text": optional_text}
           - {"op": "remove", "id": optional_id, "text": optional_text}
           - {"op": "clear_checked", "ids": optional_list_of_ids}
+          - {"op": "set_ordered", "ordered": bool}
+          - {"op": "move", "id": optional_id, "text": optional_text, "delta": int}
         """
         if not isinstance(ops, list):
             raise ValueError("ops must be a list of checklist operation objects")
@@ -1365,6 +1368,17 @@ class HouseholdEngine:
                     else:
                         new_id = item_id if item_id and all(it["id"] != item_id for it in items) else uuid.uuid4().hex[:8]
                         items.append({"id": new_id, "text": text, "done": False})
+                elif kind == "rename":
+                    new_text = str(raw_op.get("new_text") or "").strip()
+                    if new_text:
+                        idx = _find_idx(items, item_id, text)
+                    elif item_id and text:
+                        idx = _find_idx(items, item_id, None)
+                        new_text = text
+                    else:
+                        idx = None
+                    if idx is not None and new_text:
+                        items[idx]["text"] = new_text
                 elif kind == "set_done":
                     idx = _find_idx(items, item_id, text)
                     if idx is not None:
