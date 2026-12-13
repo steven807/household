@@ -5203,6 +5203,7 @@
       const kind = document.getElementById("d-kind").value;
       detailTarget.kind = kind;
       document.getElementById("detail-heading").textContent = kind === "project" ? "Add Project" : "Add Task";
+      document.getElementById("d-title").placeholder = kind === "project" ? "Project name" : "What needs to happen?";
       document.getElementById("d-task-quick-props").style.display = kind === "task" ? "block" : "none";
       document.getElementById("d-project-meta-fields").style.display = kind === "project" ? "grid" : "none";
       if (kind === "project") setDetailTab("notes");
@@ -5309,7 +5310,9 @@
       document.getElementById("d-delete-btn").style.display = "inline-block";
       document.getElementById("detail-heading").innerHTML =
         `${kind === "project" ? "Project" : "Task"}${idTag(id)}`;
-      document.getElementById("d-title").value = item.title || "";
+      const dTitleEl = document.getElementById("d-title");
+      dTitleEl.placeholder = kind === "project" ? "Project name" : "What needs to happen?";
+      dTitleEl.value = item.title || "";
       document.getElementById("d-desc").value = item.description || "";
       const notesText = (item.metadata && item.metadata.notes) || "";
       document.getElementById("d-notes").value = notesText;
