@@ -56,6 +56,17 @@ Everything runs locally on a single Mac with **no cloud hosting, no task-app sub
 
 ---
 
+## Ways to Use Household
+
+- **Shared Media, Books & Restaurant Lists (`Lists` + `#tags`):** Create a `Shared` **List** (project with status `List`) such as *Media to See*, *Books to Read*, *Restaurants to Try*, or *Gift Ideas*. Tag items by category or platform (`#tv`, `#movie`, `#netflix`, `#apple-tv`, `#continuing`) and jot down who recommended them in Notes. List items stay completely out of **Next** and **Morning Briefings**, live under the **Lists** tab, and remain searchable and checkable when finished.
+- **Live-Synced Shared Grocery & Errand Lists (Unordered Checklists):** Keep one `Shared` task (*Groceries* or *Hardware Store*) with an unordered checklist. Either partner can add items throughout the week; at the store, checked items sink to the bottom, concurrent edits merge cleanly across phones, and re-adding an item next week unchecks it back to the top.
+- **Multi-Step Projects with Dependencies & Email Blockers:** For multi-step household projects (*Insurance Claim*, *Kitchen Remodel*, *Tax Prep*), chain tasks with `task` dependencies and attach `email` blockers when waiting on a contractor, adjuster, or office. **Next** stays calm—showing only the unblocked step you can take right now—and the background monitor clears email blockers and alerts the right phone when replies land.
+- **Recurring Home Maintenance & Reusable Procedures (Repeating Tasks + Ordered Checklists):** Schedule recurring chores (*Replace HVAC filter* every 3 months after completion, *Property tax* yearly with a 14-day lead time) or reusable step-by-step procedures (*Pre-Trip House Checklist* using an ordered `1. 2. 3.` checklist). Completing a repeating task rolls it forward in-place and resets its checklist without cluttering **Done**.
+- **Personal vs. Shared Separation + Cross-User Handoffs:** Keep personal tasks in your own scope while using `Shared` projects to coordinate joint work—assigning a task to your partner or completing a prerequisite automatically notifies them when their step becomes ready.
+- **Conversational Capture & Daily Inbox Triage:** Paste a messy email, forwarded note, or brain-dump into the **Agent** sheet to turn it into structured tasks and blockers, or enable the optional daily Gmail scan (`hh monitor inbox`) to surface uncaptured actionable emails tagged `#daily-update`.
+
+---
+
 ## Built to Grow
 
 - **Extensible by design:** Flexible JSON metadata columns make it easy to prototype new features without rigid schema lock-in, and on-demand **Markdown exports** generate plain-text snapshots of Next Actions and every project for browsing or Obsidian.
