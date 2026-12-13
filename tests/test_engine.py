@@ -770,6 +770,44 @@ def test_blocker_target_status_and_delete_downstream(engine: HouseholdEngine) ->
     assert {t_parent["id"], t_child["id"]}.issubset(trash_ids)
 
 
+def test_list_project_keeps_items_out_of_next_actions_and_briefing(
+    engine: HouseholdEngine,
+) -> None:
+    from household.monitor import build_morning_briefing
+
+    media = engine.create_project("Media to See", scope="Shared", status="list")
+    m1 = engine.create_task(
+        "Slow Horses",
+        project_id=media["id"],
+        scope="Shared",
+        tags=["tv", "apple-tv"],
+    )
+    m2 = engine.create_task(
+        "Past Lives",
+        project_id=media["id"],
+        scope="Shared",
+        tags=["movie"],
+    )
+    real_todo = engine.create_task("Pay electric bill", scope="Alice")
+
+    # List items never clutter Next Actions, Blocked, or Morning Briefing
+    next_ids = [t["id"] for t in engine.next_actions(scope="Alice", include_shared=True)]
+    assert next_ids == [real_todo["id"]]
+    assert engine.list_tasks(only_blocked=True) == []
+    briefing = build_morning_briefing(engine, "Alice")
+    assert all(m1["title"] not in s and m2["title"] not in s for s in [briefing["body"]])
+
+    # Inside the List project, items are cleanly browseable, tag-filterable, unblocked, and completable
+    tv_items = engine.list_tasks(project_id=media["id"], tag="tv")
+    assert [t["id"] for t in tv_items] == [m1["id"]]
+    assert tv_items[0]["project_status"] == "list"
+    assert tv_items[0]["blockers"] == []
+
+    engine.complete_task(m1["id"], actor="Alice")
+    done_m1 = engine.get_task(m1["id"])
+    assert done_m1 is not None and done_m1["status"] == "done"
+
+
 
 
 

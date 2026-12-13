@@ -1848,6 +1848,7 @@
               <label for="dp-status">Status</label>
               <select id="dp-status">
                 <option value="active">Active</option>
+                <option value="list">List (not in Next)</option>
                 <option value="on_hold">On Hold</option>
                 <option value="completed">Completed</option>
                 <option value="archived">Archived</option>
@@ -3428,7 +3429,7 @@
                       <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
                       ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
                       <div class="meta-row">
-                        <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">Project</span>
+                        <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
                         ${priorityBadge(p.priority)}
                         ${otherScopeBadge(p.scope)}
                       </div>
@@ -3478,14 +3479,15 @@
           content.innerHTML = `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
           return;
         }
-        content.innerHTML = items.map((p) => {
+        const renderProjectCard = (p) => {
           const allProjTasks = (stateCache.allTasks || []).filter((t) => t.project_id === p.id);
           const nNext = allProjTasks.filter((t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length).length;
           const nBlocked = allProjTasks.filter((t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0).length;
           const nDone = allProjTasks.filter((t) => t.status === "done").length;
           const openTotal = nNext + nBlocked;
+          const isList = p.status === "list";
           const countParts = [];
-          if (nNext) countParts.push(`${nNext} ${p.status === "active" ? "next" : "open"}`);
+          if (nNext) countParts.push(`${nNext} ${isList ? (nNext === 1 ? "item" : "items") : (p.status === "active" ? "next" : "open")}`);
           if (nBlocked) countParts.push(`${nBlocked} blocked`);
           if (!countParts.length && nDone) countParts.push(`${nDone} done`);
           return `
@@ -3495,14 +3497,15 @@
                 <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
                 ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
                 <div class="meta-row">
-                  ${priorityBadge(p.priority)}
+                  ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
+                  ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
                   ${otherScopeBadge(p.scope)}
                   ${countParts.length ? `<span class="badge badge-neutral">${escapeHtml(countParts.join(" · "))}</span>` : ""}
                   ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
                   ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
                 </div>
               </div>
-              ${p._queued ? "" : `<button class="proj-tasks-btn" type="button" onclick="openProjectTasks('${escapeHtml(p.id)}')">Tasks (${openTotal})</button>`}
+              ${p._queued ? "" : `<button class="proj-tasks-btn" type="button" onclick="openProjectTasks('${escapeHtml(p.id)}')">${isList ? "Items" : "Tasks"} (${openTotal})</button>`}
             </div>
             ${p._queued ? "" : `
               <div class="proj-controls-row proj-extra-controls">
@@ -3516,6 +3519,7 @@
                 </select>
                 <select class="mini-btn" onchange="handleProjectStatusChange('${escapeHtml(p.id)}', this.value, this)" aria-label="Project status">
                   <option value="active" ${p.status === "active" ? "selected" : ""}>Active</option>
+                  <option value="list" ${p.status === "list" ? "selected" : ""}>List (not in Next)</option>
                   <option value="on_hold" ${p.status === "on_hold" ? "selected" : ""}>On Hold</option>
                   <option value="completed" ${p.status === "completed" ? "selected" : ""}>Completed</option>
                   <option value="archived" ${p.status === "archived" ? "selected" : ""}>Archived</option>
@@ -3524,7 +3528,31 @@
             `}
           </div>
         `;
-        }).join("");
+        };
+
+        const activeProjs = items.filter((p) => p.status === "active");
+        const listProjs = items.filter((p) => p.status === "list");
+        const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
+        const sections = [];
+        if (activeProjs.length) {
+          sections.push(
+            (listProjs.length || otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") +
+            activeProjs.map(renderProjectCard).join("")
+          );
+        }
+        if (listProjs.length) {
+          sections.push(
+            `<div class="proj-section-title">Lists (${listProjs.length})</div>` +
+            listProjs.map(renderProjectCard).join("")
+          );
+        }
+        if (otherProjs.length) {
+          sections.push(
+            `<div class="proj-section-title">On Hold / Completed (${otherProjs.length})</div>` +
+            otherProjs.map(renderProjectCard).join("")
+          );
+        }
+        content.innerHTML = sections.join("");
       }
     }
 
@@ -5261,7 +5289,7 @@
       document.getElementById("dp-scope").value = activeUser;
       document.getElementById("dp-priority").value = "medium";
       document.getElementById("dp-status").value = "active";
-      document.getElementById("dp-status-wrap").style.display = "none";
+      document.getElementById("dp-status-wrap").style.display = "block";
 
       // Task fields
       const projSel = document.getElementById("d-project");
@@ -5666,7 +5694,8 @@
           const scope = document.getElementById("dp-scope").value;
           const priority = document.getElementById("dp-priority").value;
           if (mode === "create") {
-            const payload = { title, description, scope, priority, metadata: { notes }, actor: activeUser };
+            const status = document.getElementById("dp-status").value || "active";
+            const payload = { title, description, scope, priority, status, metadata: { notes }, actor: activeUser };
             if (isOffline) {
               enqueueAction({ kind: "create_project", payload });
               toast("Project queued offline — will sync when reconnected");
