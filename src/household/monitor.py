@@ -740,7 +740,7 @@ def check_morning_briefings(
 # Daily Gmail Inbox Scanner (deterministic pre-filter + idempotent store)
 # ------------------------------------------------------------------
 
-DEFAULT_INBOX_SCAN_QUERY = "in:inbox -category:promotions -category:social -category:forums newer_than:2d"
+DEFAULT_INBOX_SCAN_QUERY = "in:inbox category:primary newer_than:2d"
 DEFAULT_INBOX_SCAN_TAG = "daily-update"
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
