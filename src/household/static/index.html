@@ -1867,7 +1867,7 @@
             <div class="quick-props">
               <div class="qp-item">
                 <label for="d-scope">Scope</label>
-                <select id="d-scope"></select>
+                <select id="d-scope" onchange="detailScopeTouched = true;"></select>
               </div>
               <div class="qp-item">
                 <label for="d-due">Due by</label>
@@ -1875,7 +1875,7 @@
               </div>
               <div class="qp-item" style="grid-column:1 / -1;">
                 <label for="d-project">Project</label>
-                <select id="d-project" onchange="syncPriorityInheritLabel()"><option value="">No project</option></select>
+                <select id="d-project" onchange="onDetailProjectChange()"><option value="">No project</option></select>
               </div>
               <div class="qp-item" style="grid-column:1 / -1;">
                 <label for="d-tag-input">Tags</label>
@@ -5133,6 +5133,26 @@
       }
     }
 
+    let detailScopeTouched = false;
+
+    function defaultScopeForProject(projectId) {
+      if (projectId) {
+        const proj = (stateCache.projects || []).find((p) => p.id === projectId);
+        if (proj && (proj.scope || "").toLowerCase() === getSharedScopeName().toLowerCase()) {
+          return getSharedScopeName();
+        }
+      }
+      return activeUser;
+    }
+
+    function onDetailProjectChange() {
+      syncPriorityInheritLabel();
+      if (detailTarget && detailTarget.mode === "create" && !detailScopeTouched) {
+        const projId = document.getElementById("d-project").value;
+        document.getElementById("d-scope").value = defaultScopeForProject(projId);
+      }
+    }
+
     function setDetailPriority(val) {
       document.getElementById("d-priority").value = val || "inherit";
       syncPriorityInheritLabel();
@@ -5249,7 +5269,8 @@
         (p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`
       ).join("");
       projSel.value = inferredProjectId || "";
-      document.getElementById("d-scope").value = activeUser;
+      detailScopeTouched = false;
+      document.getElementById("d-scope").value = defaultScopeForProject(inferredProjectId);
       setDetailPriority("inherit");
       document.getElementById("d-defer").value = "";
       document.getElementById("d-due").value = "";
