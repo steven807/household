@@ -1,6 +1,6 @@
 # Household — Overview
 
-A private, local-first task manager and personal AI assistant built for a 1..N-member household. It runs on your own Mac or Linux host, connects securely to your phones and computers over a private Tailscale network, and combines an uncluttered PWA with a conversational AI agent and read-only email monitoring.
+A private, local-first task manager and personal AI assistant built for a 1..N-member household. It runs on your own Mac or Linux host, connects securely to your phones and computers over a private Tailscale network, and combines an uncluttered mobile and web app with a conversational AI agent and read-only email monitoring.
 
 ---
 
@@ -32,8 +32,8 @@ Most to-do apps (Apple Reminders, Todoist, Things 3) are cloud checklists design
 - **Lightweight `#tags` & Unified Filter:** Tag tasks across projects (`#errand`, `#tv`, etc.) and combine Project chips, `#tag` chips, full-text search, and **Upcoming / Blocked / Done** views in one **Filter** bar.
 - **Smart Read-Only Markdown Notes:** Notes and Agent replies render Markdown and automatically turn **dates** into clickable **Google Calendar** day links, **phone numbers** into tap-to-call (`tel:`) links, **emails** into `mailto:` links, and bare URLs into links.
 
-### 3. Private iPhone PWA & Offline Resilience
-- **Tailscale-Only HTTPS & Native iOS Web Push:** Installed directly to each iPhone's Home Screen with zero App Store middleman, zero third-party CDNs, and end-to-end encrypted lock-screen push notifications that open straight into the app.
+### 3. Private iPhone App & Offline Resilience
+- **Tailscale-Only HTTPS & Native iOS Web Push:** Built as a Progressive Web App (PWA)—a web app installed directly to each iPhone's Home Screen with zero App Store middleman, zero third-party CDNs, and end-to-end encrypted lock-screen push notifications that open straight into the app.
 - **Instant Launch & Offline Queueing:** The PWA launches immediately from local cache and detects an unreachable server within ~2 seconds. You can keep browsing, searching, adding tasks, checking off groceries, or queueing questions for the Agent—everything deduplicates and syncs automatically when reconnected.
 
 ### 4. Conversational AI Agent
