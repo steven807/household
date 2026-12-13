@@ -79,6 +79,7 @@ flowchart TB
 ### OpenClaw Integration (`mcp_server.py` + `~/.openclaw/`)
 - **LLM Backend:** Google Gemini API (`google/gemini-4-hydrogen` primary, `google/gemini-4-neon` fallback), authenticated via `~/.openclaw/.env` (`GEMINI_API_KEY`).
 - **MCP Server (`household`):** Registered via `openclaw mcp set household` over stdio (`hh-mcp`), exposing tools covering projects, tasks, `#tags`, atomic checklists, dependencies, Trash/restore, scope moves, Markdown export, read-only Gmail search/read (with prompt-injection framing), blocker monitor runs, and Web Push notifications.
+- **Interactive MCP vs. Local Bulk Python API:** OpenClaw stays sandboxed to MCP tools only (`tools.profile = "minimal"`, no shell/filesystem access) to minimize prompt-injection blast radius during chat and email triage. For bulk imports or large reorganizations (e.g. importing dozens of list items or consolidating projects), a local coding agent or operator can call `HouseholdEngine` directly in Python (`.venv/bin/python3`) to execute the same validated, `activity_log`-audited operations in one fast pass (see `hh skill`).
 - **Sender-Aware Scoping:**
   - `data/household_config.json`, `~/.openclaw/workspace/USER.md`, and MCP instructions encode the household rules: requests from a member default to that member's personal scope, unspecified CLI runs default to `Shared`, and `Shared` is used whenever explicitly stated.
   - Web UI `/api/agent` isolates conversations into separate OpenClaw session keys (`agent:main:web-<member>`) and prefixes `[Sender: <name>]`.
