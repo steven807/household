@@ -4,7 +4,7 @@ A private, local-first task manager, dependency engine, and personal AI assistan
 
 ## Highlights
 
-- **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on other tasks (with cycle protection and transitive due-date warnings), future dates, or incoming emails. The **Next** view shows only what you can act on right now; **Blocked** shows what's waiting (including `project on hold` / `cancelled` / `deleted` indicators).
+- **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on other tasks (with cycle protection and transitive due-date/priority warnings), future dates, or incoming emails. The **Next** view shows only what you can act on right now; **Blocked** shows what's waiting (including `project on hold` / `cancelled` / `deleted` indicators).
 - **Multi-Member Scopes (`1..N` + `Shared`):** Configure household members in `data/household_config.json`. Projects and tasks have independent scopes, with per-member IANA timezones, cross-user push alerts (assignments & unblocks), and configurable per-member **Morning Briefings**.
 - **Ordered & Unordered Shared Checklists:** Switch any task checklist between unordered mode (groceries: checked items sink to the bottom, 1-tap *Clear checked*) and ordered steps (`1., 2., 3.` procedures: items stay in order when checked, with `↑`/`↓` reorder controls). Atomic per-item operations merge concurrent offline/online edits cleanly.
 - **Unified Filter, Views & `#tags`:** Combine Project chips, `#tag` chips, full-text search, and **Upcoming / Blocked / Done** views in one filter bar—plus dedicated **Lists** for non-todo collections (movies, books, restaurants) that stay out of **Next**.
