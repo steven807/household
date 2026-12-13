@@ -349,6 +349,18 @@ def create_app(
     async def icon_512() -> FileResponse:
         return FileResponse(STATIC_DIR / "icon-512.png", media_type="image/png")
 
+    @app.get("/favicon-32.png", include_in_schema=False)
+    async def favicon_32() -> FileResponse:
+        return FileResponse(STATIC_DIR / "favicon-32.png", media_type="image/png")
+
+    @app.get("/favicon-64.png", include_in_schema=False)
+    async def favicon_64() -> FileResponse:
+        return FileResponse(STATIC_DIR / "favicon-64.png", media_type="image/png")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon_ico() -> FileResponse:
+        return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/x-icon")
+
     # --- Health ---
 
     @app.get("/api/health")
