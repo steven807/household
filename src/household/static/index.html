@@ -1872,11 +1872,11 @@
               <button id="d-prio-project-btn" type="button" class="prio-btn prio-medium" data-prio="inherit" style="display:none;" onclick="setDetailPriority('inherit')">Project (Med)</button>
             </div>
             <div class="quick-props">
-              <div class="qp-item">
+              <div id="d-scope-wrap" class="qp-item">
                 <label for="d-scope">Scope</label>
                 <select id="d-scope" onchange="detailScopeTouched = true;"></select>
               </div>
-              <div class="qp-item">
+              <div id="d-due-wrap" class="qp-item">
                 <label for="d-due">Due by</label>
                 <input id="d-due" type="date" />
               </div>
@@ -1897,6 +1897,7 @@
                 <div id="d-tag-suggestions" class="tag-suggestions"></div>
               </div>
             </div>
+            <button id="d-list-more-btn" type="button" class="mini-btn" style="display:none;width:100%;margin-top:8px;text-align:left;color:var(--muted);border-style:dashed;" onclick="toggleListMoreOptions()">▸ More options (priority, due date, blockers, schedule)</button>
 
             <div id="d-tabs" class="detail-tabs" role="tablist">
               <button type="button" class="detail-tab active" data-dtab="notes" onclick="setDetailTab('notes')">Notes</button>
@@ -3577,25 +3578,6 @@
               </div>
               <button class="icon-btn" type="button" style="flex-shrink:0;padding:6px 9px;font-size:14px;" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}">✎</button>
             </div>
-            ${p._queued ? "" : `
-              <div class="proj-controls-row proj-extra-controls">
-                <select class="mini-btn" onchange="moveProject('${escapeHtml(p.id)}', this.value)" aria-label="Move project scope">
-                  ${scopeOptionsHtml(p.scope)}
-                </select>
-                <select class="mini-btn" onchange="updateProjectField('${escapeHtml(p.id)}', { priority: this.value })" aria-label="Project priority">
-                  <option value="high" ${p.priority === "high" ? "selected" : ""}>High</option>
-                  <option value="medium" ${p.priority === "medium" ? "selected" : ""}>Medium</option>
-                  <option value="low" ${p.priority === "low" ? "selected" : ""}>Low</option>
-                </select>
-                <select class="mini-btn" onchange="handleProjectStatusChange('${escapeHtml(p.id)}', this.value, this)" aria-label="Project status">
-                  <option value="active" ${p.status === "active" ? "selected" : ""}>Active</option>
-                  <option value="list" ${p.status === "list" ? "selected" : ""}>List</option>
-                  <option value="on_hold" ${p.status === "on_hold" ? "selected" : ""}>On Hold</option>
-                  <option value="completed" ${p.status === "completed" ? "selected" : ""}>Completed</option>
-                  <option value="archived" ${p.status === "archived" ? "selected" : ""}>Archived</option>
-                </select>
-              </div>
-            `}
           </div>
         `;
         };
@@ -5297,6 +5279,41 @@
     }
 
     let detailScopeTouched = false;
+    let detailListMoreExpanded = false;
+
+    function toggleListMoreOptions() {
+      detailListMoreExpanded = !detailListMoreExpanded;
+      syncListItemFields();
+    }
+
+    function syncListItemFields() {
+      const projId = document.getElementById("d-project").value;
+      const inList = detailTarget && detailTarget.kind === "task" && isListProject(projId);
+      const compactList = inList && !detailListMoreExpanded;
+      const prioSeg = document.getElementById("d-prio-seg");
+      const dueWrap = document.getElementById("d-due-wrap");
+      const scopeWrap = document.getElementById("d-scope-wrap");
+      const tabsEl = document.getElementById("d-tabs");
+      const moreBtn = document.getElementById("d-list-more-btn");
+      const blockersTab = tabsEl ? tabsEl.querySelector('[data-dtab="blockers"]') : null;
+      const scheduleTab = tabsEl ? tabsEl.querySelector('[data-dtab="schedule"]') : null;
+
+      if (prioSeg) prioSeg.style.display = compactList ? "none" : "";
+      if (dueWrap) dueWrap.style.display = compactList ? "none" : "";
+      if (scopeWrap) scopeWrap.style.gridColumn = compactList ? "1 / -1" : "";
+      if (blockersTab) blockersTab.style.display = compactList ? "none" : "";
+      if (scheduleTab) scheduleTab.style.display = compactList ? "none" : "";
+      if (tabsEl) tabsEl.style.gridTemplateColumns = compactList ? "repeat(2, 1fr)" : "";
+      if (moreBtn) {
+        moreBtn.style.display = inList ? "block" : "none";
+        moreBtn.textContent = detailListMoreExpanded
+          ? "▾ Fewer options"
+          : "▸ More options (priority, due date, blockers, schedule)";
+      }
+      if (compactList && (activeDetailTab === "blockers" || activeDetailTab === "schedule")) {
+        setDetailTab("notes");
+      }
+    }
 
     function defaultScopeForProject(projectId) {
       if (projectId) {
@@ -5319,6 +5336,7 @@
           const inList = isListProject(projId);
           document.getElementById("detail-heading").textContent = inList ? "Add Item" : "Add Task";
           document.getElementById("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+          syncListItemFields();
         }
       }
     }
@@ -5416,6 +5434,7 @@
       document.getElementById("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
       document.getElementById("dp-status-wrap").style.display = "none";
       if (isProjLike) setDetailTab("notes");
+      else syncListItemFields();
     }
 
     async function undoLastRepeatCompletion() {
@@ -5460,6 +5479,7 @@
       ).join("");
       projSel.value = inferredProjectId || "";
       detailScopeTouched = false;
+      detailListMoreExpanded = false;
       document.getElementById("d-scope").value = defaultScopeForProject(inferredProjectId);
       setDetailPriority("inherit");
       document.getElementById("d-defer").value = "";
@@ -5591,6 +5611,15 @@
         renderDetailChecklist();
         updateDetailTabBadges();
 
+        const hasAdvanced = Boolean(
+          item.due_at ||
+          item.defer_until ||
+          item.remind_at ||
+          item.recurrence ||
+          (item.blockers || []).length > 0 ||
+          (item.priority && item.priority !== "inherit" && item.priority !== "medium")
+        );
+        detailListMoreExpanded = hasAdvanced;
         // Smart default tab: Checklist for checklist/grocery tasks, Blockers if blocked with no detailed notes, else Notes
         const hasDetailedNotes = Boolean(notesText.trim());
         if (detailChecklist.length > 0) {
@@ -5600,6 +5629,7 @@
         } else {
           setDetailTab("notes");
         }
+        syncListItemFields();
       } else {
         taskQuickProps.style.display = "none";
         projMetaFields.style.display = "grid";
