@@ -10,10 +10,12 @@ Security guarantees:
 from __future__ import annotations
 
 import base64
+import html
 import json
 import os
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -94,11 +96,33 @@ class GmailAuthError(RuntimeError):
     """Raised when Gmail OAuth credentials are missing, expired, or fail to refresh."""
 
 
+DEFAULT_IGNORE_SENDERS: tuple[str, ...] = (
+    r"newsletter@",
+    r"marketing@",
+    r"promotions?@",
+    r"mailer-daemon@",
+    r"postmaster@",
+    r"notifications@github\.com",
+    r"shipment-tracking@",
+    r"auto-confirm@amazon\.",
+)
+
+DEFAULT_IGNORE_SUBJECTS: tuple[str, ...] = (
+    r"\bunsubscribe\b",
+    r"\bweekly digest\b",
+    r"\bsecurity alert\b.*\bsign-?in\b",
+    r"\bverification code\b",
+    r"\bone-?time (?:passcode|code|password)\b",
+)
+
+
 @dataclass
 class GmailPolicy:
     base_query: str = "in:inbox"
     max_results: int = 20
     exclude_queries: list[str] = field(default_factory=list)
+    ignore_senders: list[str] = field(default_factory=list)
+    ignore_subjects: list[str] = field(default_factory=list)
 
 
 def get_gmail_credentials_path() -> Path:
@@ -160,7 +184,105 @@ def load_policy(policy_path: Path | None = None) -> GmailPolicy:
         base_query=str(raw.get("base_query", "in:inbox")),
         max_results=int(raw.get("max_results", 20)),
         exclude_queries=list(raw.get("exclude_queries", [])),
+        ignore_senders=list(raw.get("ignore_senders", [])),
+        ignore_subjects=list(raw.get("ignore_subjects", [])),
     )
+
+
+def should_ignore_email(
+    msg: dict[str, Any],
+    *,
+    ignore_senders: list[str] | tuple[str, ...] | None = None,
+    ignore_subjects: list[str] | tuple[str, ...] | None = None,
+) -> str | None:
+    """Return a short reason if an email matches deterministic noise filters, else None."""
+    sender = str(msg.get("from", ""))
+    subject = str(msg.get("subject", ""))
+    sender_patterns = (
+        DEFAULT_IGNORE_SENDERS if ignore_senders is None else tuple(ignore_senders)
+    )
+    subject_patterns = (
+        DEFAULT_IGNORE_SUBJECTS if ignore_subjects is None else tuple(ignore_subjects)
+    )
+    for pat in sender_patterns:
+        if pat and re.search(pat, sender, re.IGNORECASE):
+            return f"sender:{pat}"
+    for pat in subject_patterns:
+        if pat and re.search(pat, subject, re.IGNORECASE):
+            return f"subject:{pat}"
+    return None
+
+
+class _HTMLTextExtractor(HTMLParser):
+    """Minimal stdlib HTML-to-plain-text stripper that drops style/script/head boilerplate."""
+
+    _SKIP_TAGS = frozenset({"script", "style", "head", "noscript", "title", "svg"})
+    _BLOCK_TAGS = frozenset({"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "hr"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._chunks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif self._skip_depth == 0 and t in self._BLOCK_TAGS:
+            self._chunks.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in self._SKIP_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
+        elif self._skip_depth == 0 and t in self._BLOCK_TAGS:
+            self._chunks.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            self._chunks.append(data)
+
+    def get_text(self) -> str:
+        return "".join(self._chunks)
+
+
+_QUOTED_REPLY_MARKERS = (
+    re.compile(r"^On\s+.{5,120}\s+wrote:\s*$", re.IGNORECASE),
+    re.compile(r"^-{2,}\s*Original Message\s*-{2,}\s*$", re.IGNORECASE),
+    re.compile(r"^-{2,}\s*Forwarded message\s*-{2,}\s*$", re.IGNORECASE),
+    re.compile(r"^From:\s+.+@.+", re.IGNORECASE),
+    re.compile(r"^_{5,}\s*$"),
+)
+_LONG_TRACKING_URL_RE = re.compile(r"https?://\S{100,}")
+_MULTI_BLANK_RE = re.compile(r"\n{3,}")
+
+
+def strip_html_boilerplate(raw_html: str) -> str:
+    """Convert HTML email content to compact plain text, dropping scripts/styles/pixels."""
+    parser = _HTMLTextExtractor()
+    parser.feed(raw_html)
+    parser.close()
+    return html.unescape(parser.get_text())
+
+
+def clean_email_body(text: str, *, max_chars: int = 2000) -> str:
+    """Strip HTML boilerplate, long tracking URLs, and quoted reply chains from an email body."""
+    cleaned = text or ""
+    if "<html" in cleaned.lower() or "<body" in cleaned.lower() or "<div" in cleaned.lower() or "<table" in cleaned.lower():
+        cleaned = strip_html_boilerplate(cleaned)
+    cleaned = _LONG_TRACKING_URL_RE.sub("[link]", cleaned)
+
+    kept_lines: list[str] = []
+    for raw_line in cleaned.splitlines():
+        line = raw_line.strip()
+        if any(pat.match(line) for pat in _QUOTED_REPLY_MARKERS):
+            break
+        if line.startswith(">"):
+            continue
+        kept_lines.append(line)
+
+    out = _MULTI_BLANK_RE.sub("\n\n", "\n".join(kept_lines)).strip()
+    return out[:max_chars]
 
 
 def build_effective_query(user_query: str, policy: GmailPolicy) -> str:
@@ -179,19 +301,28 @@ def build_effective_query(user_query: str, policy: GmailPolicy) -> str:
     return " ".join(parts).strip()
 
 
-def _extract_plain_text(payload: dict[str, Any], *, max_chars: int = 2000) -> str:
-    """Recursively extract plain-text body from a Gmail message payload."""
+def _extract_part_text(payload: dict[str, Any], wanted_mime: str) -> str:
     mime = payload.get("mimeType", "")
     body_data = (payload.get("body") or {}).get("data")
-    if mime == "text/plain" and body_data:
-        decoded = base64.urlsafe_b64decode(body_data.encode("ascii")).decode(
+    if mime == wanted_mime and body_data:
+        return base64.urlsafe_b64decode(body_data.encode("ascii")).decode(
             "utf-8", errors="replace"
         )
-        return decoded[:max_chars]
     for part in payload.get("parts") or []:
-        text = _extract_plain_text(part, max_chars=max_chars)
+        text = _extract_part_text(part, wanted_mime)
         if text:
             return text
+    return ""
+
+
+def _extract_plain_text(payload: dict[str, Any], *, max_chars: int = 2000) -> str:
+    """Recursively extract plain-text body (falling back to stripped HTML) from a Gmail payload."""
+    plain = _extract_part_text(payload, "text/plain")
+    if plain:
+        return plain[:max_chars]
+    raw_html = _extract_part_text(payload, "text/html")
+    if raw_html:
+        return strip_html_boilerplate(raw_html).strip()[:max_chars]
     return ""
 
 

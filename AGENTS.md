@@ -23,7 +23,7 @@ This file gives AI coding sessions repository-specific context, code invariants,
 
 ## 3. Codebase Layout
 - `src/household/config.py` — paths (`HOUSEHOLD_HOME`, `HOUSEHOLD_DB_PATH`, `HOUSEHOLD_EXPORT_DIR`) and file-based member/admin config (`data/household_config.json`, built-in `SHARED_SCOPE`).
-- `src/household/db.py` — SQLite WAL connection, schema, and `schema_migrations` (currently v4).
+- `src/household/db.py` — SQLite WAL connection, schema, and `schema_migrations` (currently v5).
 - `src/household/engine.py` — `HouseholdEngine`: CRUD, `#tags`, ordered/unordered atomic checklists, soft-delete Trash, stale-edit conflict checks, per-member timezones, cycle detection, `next_actions()`, `complete_task()`, `move_project_scope()`, dependency evaluation.
 - `src/household/exporter.py` — customizable Markdown exporter (`exports/index.md`, `exports/next-actions.md`, `exports/projects/<title>.md`).
 - `src/household/backup.py` — online SQLite hot backups, `PRAGMA integrity_check`, rotation (`data/backups/`), and restore.

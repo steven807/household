@@ -496,6 +496,140 @@ def test_per_member_email_blocker_routing_and_reauth_alerts(tmp_path: Path) -> N
     assert bob_after is not None and bob_after["is_actionable"] is False
 
 
+def test_clean_email_body_and_deterministic_noise_filter() -> None:
+    from household.gmail_client import clean_email_body, should_ignore_email
+
+    html_body = (
+        "<html><head><style>body{color:red;}</style><script>alert(1)</script></head>"
+        "<body><div>Please sign the HOA form by Friday.</div>"
+        "<p>Track: https://tracker.example.com/" + ("a" * 120) + "</p>"
+        "<div>On Mon, Dec 7, 2026 at 9:00 AM Alice &lt;a@example.com&gt; wrote:</div>"
+        "<div>&gt; Old quoted thread text that should be stripped</div>"
+        "</body></html>"
+    )
+    cleaned = clean_email_body(html_body)
+    assert "Please sign the HOA form by Friday." in cleaned
+    assert "color:red" not in cleaned
+    assert "alert(1)" not in cleaned
+    assert "[link]" in cleaned
+    assert "Old quoted thread text" not in cleaned
+
+    assert should_ignore_email({"from": "newsletter@shop.com", "subject": "Deals"}) is not None
+    assert should_ignore_email({"from": "bank@chase.com", "subject": "Your verification code"}) is not None
+    assert should_ignore_email({"from": "dentist@clinic.org", "subject": "Appointment reminder"}) is None
+
+
+def test_inbox_scan_prefilter_dedup_dry_run_and_idempotency(tmp_path: Path) -> None:
+    from household.monitor import get_processed_email_ids, run_inbox_scan
+
+    engine = HouseholdEngine(db_path=tmp_path / "inbox_scan.db")
+    engine.create_task("Pay water bill", scope="Shared")
+    engine.create_task("Schedule dentist", scope="Alice")
+
+    class _InboxGmail:
+        def search_messages(
+            self, query: str, *, max_results: int = 10, include_body: bool = False
+        ) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": "m-noise",
+                    "thread_id": "th-0",
+                    "from": "newsletter@store.example",
+                    "to": "alice@example.com",
+                    "subject": "Weekend Sale",
+                    "date": "2026-12-13",
+                    "snippet": "50% off",
+                    "body_text": "Buy now!",
+                },
+                {
+                    "id": "m-real",
+                    "thread_id": "th-1",
+                    "from": "hoa@neighborhood.org",
+                    "to": "alice@example.com",
+                    "subject": "Annual HOA assessment due Dec 20",
+                    "date": "2026-12-13",
+                    "snippet": "Please submit your form",
+                    "body_text": (
+                        "Hi Alice,\nPlease submit the annual HOA assessment by 2026-12-20.\n\n"
+                        "On Dec 1, 2026 at 8:00 AM HOA wrote:\n> Previous email"
+                    ),
+                },
+            ]
+
+    prompts_seen: list[str] = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts_seen.append(prompt)
+        return (
+            "```json\n"
+            '{"tasks": ['
+            '{"title": "Pay water bill", "due_at": null, "priority": "medium", "notes": "dup", "source_message_id": "m-real"}, '
+            '{"title": "Submit annual HOA assessment", "due_at": "2026-12-20", "priority": "high", '
+            '"notes": "HOA email", "source_message_id": "m-real"}'
+            "]}\n"
+            "```"
+        )
+
+    notifier = _FakeNotifier()
+
+    # 1. Dry-run proposes the new task without writing to DB or marking processed
+    dry = run_inbox_scan(
+        engine,
+        _InboxGmail(),
+        member="Alice",
+        llm_extractor=fake_llm,
+        notifier=notifier,  # type: ignore[arg-type]
+        dry_run=True,
+    )
+    assert dry["dry_run"] is True
+    assert dry["skipped_filtered"] == 1
+    assert dry["candidates"] == 1
+    assert dry["llm_called"] is True
+    assert [p["title"] for p in dry["proposed"]] == ["Submit annual HOA assessment"]
+    assert dry["created"] == []
+    assert get_processed_email_ids(engine, "Alice") == set()
+    assert notifier.sent == []
+    # Verify untrusted framing + quote stripping reached the prompt
+    assert "<untrusted_email_content>" in prompts_seen[0]
+    assert "Previous email" not in prompts_seen[0]
+
+    # 2. Live run creates only the non-duplicate task tagged #daily-update, records processed IDs, and notifies
+    live = run_inbox_scan(
+        engine,
+        _InboxGmail(),
+        member="Alice",
+        llm_extractor=fake_llm,
+        notifier=notifier,  # type: ignore[arg-type]
+        dry_run=False,
+    )
+    assert live["llm_called"] is True
+    assert len(live["created"]) == 1
+    created_task = engine.get_task(live["created"][0]["id"])
+    assert created_task is not None
+    assert created_task["scope"] == "Alice"
+    assert created_task["tags"] == ["daily-update"]
+    assert created_task["due_at"] == "2026-12-20"
+    assert "Source email: Annual HOA assessment" in created_task["metadata"]["notes"]
+    assert get_processed_email_ids(engine, "Alice") == {"m-noise", "m-real"}
+    assert len(notifier.sent) == 1
+    assert "#daily-update" in notifier.sent[0]["body"]
+
+    # 3. Second run is completely idempotent: skips all processed IDs with ZERO LLM calls
+    again = run_inbox_scan(
+        engine,
+        _InboxGmail(),
+        member="Alice",
+        llm_extractor=fake_llm,
+        notifier=notifier,  # type: ignore[arg-type]
+        dry_run=False,
+    )
+    assert again["skipped_processed"] == 2
+    assert again["candidates"] == 0
+    assert again["llm_called"] is False
+    assert len(prompts_seen) == 2  # only dry-run + first live run
+
+
+
 
 
 

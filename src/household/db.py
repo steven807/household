@@ -7,7 +7,7 @@ from pathlib import Path
 
 from household.config import get_db_path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -91,6 +91,15 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS processed_emails (
+    member TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    created_task_ids TEXT NOT NULL DEFAULT '[]',
+    processed_at TEXT NOT NULL,
+    PRIMARY KEY (member, message_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_projects_deleted_at ON projects(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id);
@@ -100,6 +109,7 @@ CREATE INDEX IF NOT EXISTS idx_deps_target_task_id ON dependencies(target_task_i
 CREATE INDEX IF NOT EXISTS idx_deps_type_status ON dependencies(dep_type, status);
 CREATE INDEX IF NOT EXISTS idx_activity_entity ON activity_log(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_push_scope ON push_subscriptions(scope);
+CREATE INDEX IF NOT EXISTS idx_processed_emails_at ON processed_emails(processed_at);
 """
 
 

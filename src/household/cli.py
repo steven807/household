@@ -27,8 +27,11 @@ from household.init_wizard import (
     run_init_wizard,
 )
 from household.monitor import (
+    DEFAULT_INBOX_SCAN_QUERY,
+    DEFAULT_INBOX_SCAN_TAG,
     check_morning_briefings,
     run_default_email_monitor,
+    run_default_inbox_scan,
     run_default_reminder_monitor,
 )
 from household.notifications import NotificationService
@@ -346,6 +349,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon_dig_cfg.add_argument("--enable", action="store_true", help="Enable morning briefing for --scope")
     p_mon_dig_cfg.add_argument("--disable", action="store_true", help="Disable morning briefing for --scope")
     p_mon_dig_cfg.add_argument("--time", help="Local send time in 24-hour HH:MM format (e.g. 08:00)")
+
+    p_mon_inbox = mon_sub.add_parser(
+        "inbox",
+        help="Scan a member's Gmail inbox for new tasks (pre-filtered & idempotent)",
+    )
+    p_mon_inbox.add_argument("--member", help="Configured member whose Gmail to scan (defaults to admin)")
+    p_mon_inbox.add_argument("--query", default=DEFAULT_INBOX_SCAN_QUERY, help="Gmail search query")
+    p_mon_inbox.add_argument("--max", dest="max_results", type=int, default=20, help="Max emails to fetch (default 20)")
+    p_mon_inbox.add_argument("--tag", default=DEFAULT_INBOX_SCAN_TAG, help=f"Tag applied to new tasks (default {DEFAULT_INBOX_SCAN_TAG})")
+    p_mon_inbox.add_argument("--dry-run", action="store_true", help="Preview candidate tasks without creating or marking processed")
+    p_mon_inbox.add_argument("--no-notify", action="store_true", help="Skip push notification on newly added tasks")
 
     # hh backup ...
     p_bak = sub.add_parser("backup", help="Manage hot SQLite database backups and rotation")
@@ -1043,6 +1057,33 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     res = engine.get_all_digest_settings()
                 _print_output(res, as_json=args.json)
+            elif args.subcommand == "inbox":
+                res = run_default_inbox_scan(
+                    member=args.member,
+                    query=args.query,
+                    max_results=args.max_results,
+                    tag=args.tag,
+                    dry_run=args.dry_run,
+                    notify=not args.no_notify,
+                )
+                if args.json:
+                    _print_output(res, as_json=True)
+                else:
+                    mode = " (dry-run)" if res["dry_run"] else ""
+                    print(
+                        f"Inbox scan for {res['member']}{mode}: "
+                        f"fetched={res['fetched']}, already_processed={res['skipped_processed']}, "
+                        f"filtered={res['skipped_filtered']}, candidates={res['candidates']}, "
+                        f"llm_called={res['llm_called']}"
+                    )
+                    items = res["proposed"] if res["dry_run"] else res["created"]
+                    if not items:
+                        print("  (no new tasks)")
+                    for it in items:
+                        tid = f"{it['id']} | " if it.get("id") else ""
+                        due = f" due:{it['due_at']}" if it.get("due_at") else ""
+                        print(f"  + {tid}{it['title']} #{res['tag']}{due}")
+                return 0
 
         elif args.command == "backup":
             if args.subcommand == "run":
