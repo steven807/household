@@ -1611,6 +1611,10 @@
       left: 50%;
       transform: translateX(-50%);
       z-index: 60;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 32px);
       background: var(--toast-bg);
       color: var(--toast-text);
       padding: 9px 15px;
@@ -1623,6 +1627,42 @@
     }
 
     .toast.show { opacity: 1; }
+    .toast.show.has-action { pointer-events: auto; }
+    .toast-action-btn {
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.14);
+      color: inherit;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .quick-add-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 7px 10px;
+      margin-bottom: 10px;
+    }
+    .quick-add-row:focus-within {
+      border-style: solid;
+      border-color: var(--accent);
+    }
+    .quick-add-row input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      padding: 3px 2px;
+    }
   </style>
 </head>
 <body>
@@ -2259,11 +2299,37 @@
       updateConnectionUI();
     }
 
-    function toast(msg) {
+    let toastTimer = null;
+    let toastActionHandler = null;
+
+    function runToastAction() {
+      const fn = toastActionHandler;
+      toastActionHandler = null;
       const el = document.getElementById("toast");
-      el.textContent = msg;
+      if (el) el.classList.remove("show", "has-action");
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+      if (typeof fn === "function") fn();
+    }
+
+    function toast(msg, opts = null) {
+      const el = document.getElementById("toast");
+      if (!el) return;
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+      toastActionHandler = opts && typeof opts.onAction === "function" ? opts.onAction : null;
+      if (opts && opts.actionLabel && toastActionHandler) {
+        el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" onclick="runToastAction()">${escapeHtml(opts.actionLabel)}</button>`;
+        el.classList.add("has-action");
+      } else {
+        el.textContent = msg;
+        el.classList.remove("has-action");
+      }
       el.classList.add("show");
-      setTimeout(() => el.classList.remove("show"), 2800);
+      const dur = (opts && opts.duration) || (toastActionHandler ? 4500 : 2800);
+      toastTimer = setTimeout(() => {
+        el.classList.remove("show", "has-action");
+        toastActionHandler = null;
+        toastTimer = null;
+      }, dur);
     }
 
     function escapeHtml(str) {
@@ -3515,6 +3581,13 @@
                 ? "Nothing is currently blocked."
                 : "No matching open tasks.");
 
+          const quickAddHtml = (proj && !filterState.includeDone && !filterState.blockedOnly && !proj._queued)
+            ? `<form class="quick-add-row" onsubmit="event.preventDefault(); submitInlineQuickAdd('${escapeHtml(proj.id)}')">
+                 <input id="inline-quick-add" type="text" placeholder="+ Add ${proj.status === "list" ? "item" : "task"} to ${escapeHtml(proj.title)}..." autocomplete="off" />
+                 <button type="submit" class="mini-btn" style="font-weight:700;color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-soft);">Add</button>
+               </form>`
+            : "";
+
           const taskHtml = filterState.upcoming
             ? renderUpcomingTaskList({
                 next: fNext,
@@ -3529,7 +3602,7 @@
                 hideProject: Boolean(proj),
                 emptyText: matchingProjHtml ? "" : emptyMsg,
               });
-          content.innerHTML = matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
+          content.innerHTML = quickAddHtml + matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
           return;
         }
       }
@@ -4364,16 +4437,19 @@
         });
         const unblocked = (res.newly_unblocked || []).length;
         const nxt = res.next_occurrence;
+        const undoOpts = res.already_rolled
+          ? null
+          : { actionLabel: "Undo", duration: 4500, onAction: () => reopenTask(taskId) };
         if (res.already_rolled) {
           toast(nxt && nxt.due_at ? `Already completed (next: ${nxt.due_at})` : "Already completed");
         } else if (nxt && unblocked) {
-          toast(`Done! Next: ${nxt.due_at} · Unblocked ${unblocked}`);
+          toast(`Done! Next: ${nxt.due_at} · Unblocked ${unblocked}`, undoOpts);
         } else if (nxt) {
-          toast(`Done! Next occurrence: ${nxt.due_at}`);
+          toast(`Done! Next occurrence: ${nxt.due_at}`, undoOpts);
         } else if (unblocked) {
-          toast(`Done! Unblocked ${unblocked} task(s)`);
+          toast(`Done! Unblocked ${unblocked} task(s)`, undoOpts);
         } else {
-          toast("Marked done!");
+          toast("Marked done", undoOpts);
         }
         refresh();
       } catch (err) {
@@ -4387,6 +4463,46 @@
         }
       } finally {
         inFlightCompletions.delete(taskId);
+      }
+    }
+
+    async function submitInlineQuickAdd(projectId) {
+      const inp = document.getElementById("inline-quick-add");
+      if (!inp) return;
+      const title = inp.value.trim();
+      if (!title) return;
+      const scope = defaultScopeForProject(projectId);
+      const tags = filterState.tags.slice();
+      const payload = {
+        title,
+        project_id: projectId,
+        scope,
+        priority: "inherit",
+        tags: tags.length ? tags : undefined,
+        actor: activeUser,
+      };
+      inp.value = "";
+      if (isOffline) {
+        enqueueAction({ kind: "create_task", payload });
+        toast("Queued offline — will sync when reconnected");
+        render();
+        return;
+      }
+      try {
+        await api("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
+        toast(`Added "${title}"`);
+        await refresh();
+        const nextInp = document.getElementById("inline-quick-add");
+        if (nextInp) nextInp.focus();
+      } catch (err) {
+        if (isConnectivityError(err)) {
+          setOffline(true);
+          enqueueAction({ kind: "create_task", payload });
+          toast("Queued offline — will sync when reconnected");
+          render();
+        } else {
+          toast(`Error: ${err.message}`);
+        }
       }
     }
 
