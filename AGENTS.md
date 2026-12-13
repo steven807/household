@@ -63,7 +63,7 @@ After tests pass and changes are committed with `jj`:
    jj --no-pager bookmark set main -r @-
    jj --no-pager git push --bookmark main
    ```
-2. **Deploy to the backend host:** Read `ops/AGENTS.local.md` (gitignored) for the host-specific deploy script and flags (`--sync-deps` when `pyproject.toml`/`uv.lock` changes, `--no-restart` for HTML/JS/docs-only edits). The deploy script `rsync`s code (excluding `.venv`, `data`, `ops`, `exports`, `.pytest_cache`), runs `pytest` on the backend host, restarts `hh-web` and OpenClaw gateway, and checks `/api/health`.
+2. **Deploy to the backend host:** See `ops/AGENTS.local.md` (if present).
 
 ## 5. Managing OpenClaw for Household
 - **API key & billing:** OpenClaw reads `GEMINI_API_KEY` from `~/.openclaw/.env` (`0600`). Use a **Tier 1 paid** Google AI Studio API key with a monthly spend cap at `https://ai.studio/spend`. After rotating the key in `~/.openclaw/.env`, run `openclaw gateway restart`.
