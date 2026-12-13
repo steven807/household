@@ -1,6 +1,6 @@
 /* Service worker for Household PWA: offline app-shell cache + native iOS Web Push */
 
-const SHELL_CACHE = "household-shell-v7";
+const SHELL_CACHE = "household-shell-v8";
 const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/apple-touch-icon.png", "/icon-192.png", "/favicon-32.png"];
 
 self.addEventListener("install", (event) => {
