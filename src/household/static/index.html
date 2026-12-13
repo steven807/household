@@ -1648,6 +1648,7 @@
         <button id="tab-next" class="tab-btn active" type="button" onclick="setTab('next')">Next</button>
         <button id="tab-blocked" class="tab-btn" type="button" onclick="setTab('blocked')">Blocked</button>
         <button id="tab-projects" class="tab-btn" type="button" onclick="setTab('projects')">Projects</button>
+        <button id="tab-lists" class="tab-btn" type="button" style="display:none;" onclick="setTab('lists')">Lists</button>
         <button id="tab-done" class="tab-btn" type="button" onclick="setTab('done')">Done</button>
       </div>
     </div>
@@ -3458,6 +3459,12 @@
         }
       }
 
+      const visibleLists = projList.filter((p) => p.status === "list" && matchScope(p));
+      const tabListsBtn = document.getElementById("tab-lists");
+      if (tabListsBtn) {
+        tabListsBtn.style.display = (visibleLists.length > 0 || activeTab === "lists") ? "" : "none";
+      }
+
       if (activeTab === "next") {
         content.innerHTML = renderGroupedTaskList({
           next: nextList.filter(matchScope),
@@ -3533,17 +3540,19 @@
         const activeProjs = items.filter((p) => p.status === "active");
         const listProjs = items.filter((p) => p.status === "list");
         const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
+        if (activeTab === "lists") {
+          if (!listProjs.length) {
+            content.innerHTML = `<div class="empty">No lists yet. Tap "+ Add" to create one.</div>`;
+            return;
+          }
+          content.innerHTML = listProjs.map(renderProjectCard).join("");
+          return;
+        }
         const sections = [];
         if (activeProjs.length) {
           sections.push(
-            (listProjs.length || otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") +
+            (otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") +
             activeProjs.map(renderProjectCard).join("")
-          );
-        }
-        if (listProjs.length) {
-          sections.push(
-            `<div class="proj-section-title">Lists (${listProjs.length})</div>` +
-            listProjs.map(renderProjectCard).join("")
           );
         }
         if (otherProjs.length) {
@@ -3552,7 +3561,9 @@
             otherProjs.map(renderProjectCard).join("")
           );
         }
-        content.innerHTML = sections.join("");
+        content.innerHTML = sections.length
+          ? sections.join("")
+          : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
       }
     }
 
@@ -3755,8 +3766,9 @@
       const filtering = hasActiveFilter() && !(
         !filterState.projectId && !filterState.tags.length && !filterState.upcoming && filterState.query.trim() === "#"
       );
-      ["next", "blocked", "projects", "done"].forEach((t) => {
-        document.getElementById(`tab-${t}`).classList.toggle("active", !filtering && t === activeTab);
+      ["next", "blocked", "projects", "lists", "done"].forEach((t) => {
+        const el = document.getElementById(`tab-${t}`);
+        if (el) el.classList.toggle("active", !filtering && t === activeTab);
       });
     }
 
@@ -5269,7 +5281,7 @@
         preselectedProjectId || (!forcedKind && filterState.projectId ? filterState.projectId : null);
       const inferredTags =
         !forcedKind && filterState.tags.length ? filterState.tags.slice() : [];
-      const kind = forcedKind || (hasActiveFilter() ? "task" : (activeTab === "projects" ? "project" : "task"));
+      const kind = forcedKind || (hasActiveFilter() ? "task" : ((activeTab === "projects" || activeTab === "lists") ? "project" : "task"));
       detailTarget = { mode: "create", kind, id: null };
       document.getElementById("d-kind-wrap").style.display = "block";
       document.getElementById("d-kind").value = kind;
@@ -5288,7 +5300,7 @@
       // Project fields
       document.getElementById("dp-scope").value = activeUser;
       document.getElementById("dp-priority").value = "medium";
-      document.getElementById("dp-status").value = "active";
+      document.getElementById("dp-status").value = activeTab === "lists" ? "list" : "active";
       document.getElementById("dp-status-wrap").style.display = "block";
 
       // Task fields
