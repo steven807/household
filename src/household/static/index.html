@@ -3556,22 +3556,26 @@
           if (nNext) countParts.push(`${nNext} ${isList ? (nNext === 1 ? "item" : "items") : (p.status === "active" ? "next" : "open")}`);
           if (nBlocked) countParts.push(`${nBlocked} blocked`);
           if (!countParts.length && nDone) countParts.push(`${nDone} done`);
+          if (!countParts.length) countParts.push(isList ? "0 items" : "0 tasks");
+          const cardClick = p._queued
+            ? `openDetailModal('project', '${escapeHtml(p.id)}')`
+            : `openProjectTasks('${escapeHtml(p.id)}')`;
           return `
           <div class="card card-project ${cardPriorityClass(p.priority)}">
             <div class="proj-header-row">
-              <div class="card-body" onclick="openDetailModal('project', '${escapeHtml(p.id)}')">
+              <div class="card-body" onclick="${cardClick}">
                 <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
                 ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
                 <div class="meta-row">
                   ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
                   ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
                   ${otherScopeBadge(p.scope)}
-                  ${countParts.length ? `<span class="badge badge-neutral">${escapeHtml(countParts.join(" · "))}</span>` : ""}
+                  <span class="badge badge-neutral">${escapeHtml(countParts.join(" · "))}</span>
                   ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
                   ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
                 </div>
               </div>
-              ${p._queued ? "" : `<button class="proj-tasks-btn" type="button" onclick="openProjectTasks('${escapeHtml(p.id)}')">${isList ? "Items" : "Tasks"} (${openTotal})</button>`}
+              <button class="icon-btn" type="button" style="flex-shrink:0;padding:6px 9px;font-size:14px;" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}">✎</button>
             </div>
             ${p._queued ? "" : `
               <div class="proj-controls-row proj-extra-controls">
