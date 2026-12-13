@@ -1010,9 +1010,11 @@
       font-weight: 700;
       color: var(--accent-text);
       background: var(--accent-soft);
-      padding: 3px 8px;
+      border: none;
+      padding: 3px 9px;
       border-radius: 999px;
       white-space: nowrap;
+      cursor: pointer;
     }
     .filter-chip-close {
       border: none;
@@ -3365,7 +3367,8 @@
         return html;
       }
 
-      syncFilterBarUI(projList, blockedList);
+      const visibleBlockedCount = blockedList.filter(matchScope).length;
+      syncFilterBarUI(projList, visibleBlockedCount);
       const visibleLists = projList.filter((p) => p.status === "list" && matchScope(p));
       const tabListsBtn = document.getElementById("tab-lists");
       if (tabListsBtn) {
@@ -3391,7 +3394,7 @@
           const proj = filterState.projectId ? projList.find((p) => p.id === filterState.projectId) : null;
           if (filterState.projectId && !proj) {
             filterState.projectId = null;
-            syncFilterBarUI(projList, blockedList);
+            syncFilterBarUI(projList, visibleBlockedCount);
           }
 
           const taskMatches = (t) => {
@@ -3587,10 +3590,11 @@
       }
     }
 
-    function syncFilterBarUI(projList = stateCache.projects || [], blockedList = stateCache.blockedTasks || []) {
+    function syncFilterBarUI(projList = stateCache.projects || [], blockedCount = 0) {
       const bar = document.getElementById("filter-bar");
       const chips = document.getElementById("filter-chips");
       const inp = document.getElementById("filter-input");
+      const actionsRow = bar ? bar.querySelector(".filter-bar-actions") : null;
       const upcomingBtn = document.getElementById("filter-upcoming-btn");
       const blockedBtn = document.getElementById("filter-blocked-btn");
       const doneBtn = document.getElementById("filter-done-btn");
@@ -3606,42 +3610,52 @@
       const chipHtml = [];
       if (filterState.upcoming) {
         chipHtml.push(
-          `<span class="filter-chip"><span>Next 7 days</span><button type="button" class="filter-chip-close" onclick="event.stopPropagation(); removeUpcomingFilter()" aria-label="Remove Next 7 days filter">×</button></span>`
+          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeUpcomingFilter()" aria-label="Remove Next 7 days filter" title="Tap to remove"><span>Next 7 days</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
         );
       }
       if (filterState.blockedOnly) {
         chipHtml.push(
-          `<span class="filter-chip"><span>Blocked</span><button type="button" class="filter-chip-close" onclick="event.stopPropagation(); toggleFilterBlocked()" aria-label="Remove Blocked filter">×</button></span>`
+          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); toggleFilterBlocked()" aria-label="Remove Blocked filter" title="Tap to remove"><span>Blocked</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
         );
       }
       if (filterState.includeDone) {
         chipHtml.push(
-          `<span class="filter-chip"><span>Done</span><button type="button" class="filter-chip-close" onclick="event.stopPropagation(); toggleFilterDone()" aria-label="Remove Done filter">×</button></span>`
+          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); toggleFilterDone()" aria-label="Remove Done filter" title="Tap to remove"><span>Done</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
         );
       }
       if (filterState.projectId) {
         const proj = projList.find((p) => p.id === filterState.projectId);
         const label = proj ? proj.title : filterState.projectId;
         chipHtml.push(
-          `<span class="filter-chip"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><button type="button" class="filter-chip-close" onclick="event.stopPropagation(); removeProjectFilter()" aria-label="Remove project filter">×</button></span>`
+          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeProjectFilter()" aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
         );
       }
       for (const slug of filterState.tags) {
         chipHtml.push(
-          `<span class="filter-chip"><span>#${escapeHtml(slug)}</span><button type="button" class="filter-chip-close" onclick="event.stopPropagation(); removeTagFilter('${escapeHtml(slug)}')" aria-label="Remove #${escapeHtml(slug)}">×</button></span>`
+          `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeTagFilter('${escapeHtml(slug)}')" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
         );
       }
       if (chips) chips.innerHTML = chipHtml.join("");
       if (inp && document.activeElement !== inp && inp.value !== filterState.query) {
         inp.value = filterState.query;
       }
-      if (upcomingBtn) upcomingBtn.classList.toggle("active", Boolean(filterState.upcoming));
-      if (blockedBtn) {
-        const blockedCount = blockedList.filter(matchScope).length;
-        blockedBtn.textContent = blockedCount ? `Blocked (${blockedCount})` : "Blocked";
-        blockedBtn.classList.toggle("active", Boolean(filterState.blockedOnly));
+      if (upcomingBtn) {
+        upcomingBtn.style.display = filterState.upcoming ? "none" : "";
+        upcomingBtn.classList.remove("active");
       }
-      if (doneBtn) doneBtn.classList.toggle("active", Boolean(filterState.includeDone));
+      if (blockedBtn) {
+        blockedBtn.textContent = blockedCount ? `Blocked (${blockedCount})` : "Blocked";
+        blockedBtn.style.display = filterState.blockedOnly ? "none" : "";
+        blockedBtn.classList.remove("active");
+      }
+      if (doneBtn) {
+        doneBtn.style.display = filterState.includeDone ? "none" : "";
+        doneBtn.classList.remove("active");
+      }
+      if (actionsRow) {
+        const anyBelow = !filterState.upcoming || !filterState.blockedOnly || !filterState.includeDone;
+        actionsRow.style.display = anyBelow ? "" : "none";
+      }
 
       // Show #tag picker when typing "#" / "#prefix" OR when bar is open with empty query & no chips
       if (picker) {
