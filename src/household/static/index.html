@@ -644,6 +644,11 @@
       background: var(--accent-soft);
       border-color: var(--accent-border);
     }
+    .tag-sug-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
 
     .checklist-row {
       display: flex;
@@ -2578,6 +2583,30 @@
         .join("");
     }
 
+    function collectTagsFromTasks(tasks) {
+      const counts = new Map();
+      for (const t of (tasks || [])) {
+        for (const slug of getTaskTags(t)) {
+          counts.set(slug, (counts.get(slug) || 0) + 1);
+        }
+      }
+      return Array.from(counts.entries())
+        .map(([tag, count]) => ({ tag, count }))
+        .sort((a, b) => (b.count - a.count) || a.tag.localeCompare(b.tag));
+    }
+
+    function toggleTagFilter(slug) {
+      const clean = normalizeTagSlug(slug);
+      if (!clean) return;
+      if (filterState.tags.includes(clean)) {
+        filterState.tags = filterState.tags.filter((t) => t !== clean);
+        syncTabHighlights();
+        render();
+      } else {
+        openTagView(clean);
+      }
+    }
+
     function collectKnownTags() {
       const me = activeUser.toLowerCase();
       const counts = new Map();
@@ -3369,7 +3398,21 @@
       }
 
       const visibleBlockedCount = blockedList.filter(matchScope).length;
-      syncFilterBarUI(projList, visibleBlockedCount);
+      const activeProjForTags = filterState.projectId ? projList.find((p) => p.id === filterState.projectId) : null;
+      const inViewScope = (t) => (activeProjForTags ? t.project_id === activeProjForTags.id : matchScope(t));
+      const tagPool = filterState.includeDone
+        ? doneList.filter(inViewScope)
+        : (filterState.blockedOnly
+            ? (activeProjForTags
+                ? (stateCache.allTasks || []).filter((t) => t.project_id === activeProjForTags.id && (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0)
+                : blockedList.filter(matchScope))
+            : (activeProjForTags
+                ? (stateCache.allTasks || []).filter((t) => t.project_id === activeProjForTags.id && (t.status === "todo" || t.status === "in_progress"))
+                : (filterState.upcoming
+                    ? [...nextList.filter(matchScope), ...blockedList.filter(matchScope)]
+                    : nextList.filter(matchScope))));
+      const viewTags = collectTagsFromTasks(tagPool);
+      syncFilterBarUI(projList, visibleBlockedCount, viewTags);
       const visibleLists = projList.filter((p) => p.status === "list" && matchScope(p));
       const tabListsBtn = document.getElementById("tab-lists");
       if (tabListsBtn) {
@@ -3395,7 +3438,7 @@
           const proj = filterState.projectId ? projList.find((p) => p.id === filterState.projectId) : null;
           if (filterState.projectId && !proj) {
             filterState.projectId = null;
-            syncFilterBarUI(projList, visibleBlockedCount);
+            syncFilterBarUI(projList, visibleBlockedCount, viewTags);
           }
 
           const taskMatches = (t) => {
@@ -3583,7 +3626,7 @@
       }
     }
 
-    function syncFilterBarUI(projList = stateCache.projects || [], blockedCount = 0) {
+    function syncFilterBarUI(projList = stateCache.projects || [], blockedCount = 0, viewTags = []) {
       const bar = document.getElementById("filter-bar");
       const chips = document.getElementById("filter-chips");
       const inp = document.getElementById("filter-input");
@@ -3632,22 +3675,31 @@
       }
       if (actionsRow) actionsRow.style.display = "";
 
-      // Show #tag picker when typing "#" / "#prefix" OR when bar is open with empty query & no chips
+      // Show #tag pills matching the current view (count > 0), keeping selected tags highlighted in-place
       if (picker) {
         const tokens = filterState.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const hashTok = tokens.find((tok) => tok.startsWith("#"));
-        const known = collectKnownTags().filter((x) => !filterState.tags.includes(x.tag));
+        const countByTag = new Map(viewTags.map((x) => [x.tag, x.count]));
+        const combined = viewTags.slice();
+        for (const selected of filterState.tags) {
+          if (!countByTag.has(selected)) {
+            combined.push({ tag: selected, count: 0 });
+          }
+        }
         let showTags = [];
         if (hashTok !== undefined) {
           const prefix = normalizeTagSlug(hashTok);
-          showTags = known.filter((x) => !prefix || x.tag.includes(prefix));
-        } else if (!hasActiveFilter() && known.length) {
-          showTags = known.slice(0, 10);
+          showTags = combined.filter((x) => !prefix || x.tag.includes(prefix));
+        } else {
+          showTags = combined.slice(0, 12);
         }
         if (showTags.length) {
           picker.innerHTML =
             `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` +
-            showTags.map((x) => `<button type="button" class="tag-sug-btn" onclick="openTagView('${escapeHtml(x.tag)}')">#${escapeHtml(x.tag)} (${x.count})</button>`).join("");
+            showTags.map((x) => {
+              const active = filterState.tags.includes(x.tag);
+              return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" onclick="toggleTagFilter('${escapeHtml(x.tag)}')">#${escapeHtml(x.tag)} (${x.count})</button>`;
+            }).join("");
           picker.classList.add("open");
         } else {
           picker.classList.remove("open");
