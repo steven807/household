@@ -60,16 +60,17 @@ flowchart TB
 ### Local State & Dependency Engine (`db.py`, `engine.py`)
 - **Storage:** SQLite in WAL mode (`data/household.db`) with foreign keys and a 5s busy timeout so `hh-web`, `hh-mcp`, `hh` CLI, and the 15-minute cron monitor can safely read and write concurrently.
 - **Anti-Lock-In Schema:**
-  - `projects`: `id` (sequential `p-1`, `p-2`, ... with ID-or-title lookup), `title`, `description`, `scope`, `status`, `priority`, `metadata` (JSON), timestamps, `deleted_at` (soft-delete Trash).
+  - `projects`: `id` (sequential `p-1`, `p-2`, ... with ID-or-title lookup), `title`, `description`, `scope`, `status` (`active`, `list`, `on_hold`, `completed`, `archived`), `priority`, `metadata` (JSON), timestamps, `deleted_at` (soft-delete Trash).
   - `tasks`: `id` (sequential `t-1`, `t-2`, ...), optional `project_id`, `title`, `description`, `scope`, `status`, `priority`, `due_at`, `defer_until`, `metadata` (JSON: notes, ordered/unordered checklists, `#tags`, recurrence, reminders), timestamps, `deleted_at`.
   - `dependencies`: `id` (`d-1`, ...), `task_id`, `dep_type`, `target_task_id`, `unlock_at`, `description`, `source_query`, `status`, `satisfied_at`, `satisfied_by`, `metadata` (JSON).
   - `activity_log`: full audit trail of who (`<member>`, `openclaw`, `gmail-monitor`, `reminder-monitor`, `push`) changed what and when.
   - `push_subscriptions`: per-user Web Push endpoints and ECDH keys for PWA alerts.
   - `settings`: per-member IANA timezones and Morning Briefing preferences (`enabled`, `time`, `last_sent_date`).
-  - `schema_migrations`: tracks incremental schema versions (currently `v4`).
+  - `processed_emails`: per-member idempotent store of Gmail `message_id`s scanned by `hh monitor inbox`.
+  - `schema_migrations`: tracks incremental schema versions (currently `v5`).
 - **Next Actions Evaluation:** A task appears in **Next** iff:
   1. `deleted_at` is `NULL` and `status` is `todo` or `in_progress`,
-  2. its parent project (if any) is `active`,
+  2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *Media to See* out of **Next**, **Blocked**, and **Morning Briefings**),
   3. `defer_until` is unset or in the past (evaluated in the member's IANA timezone), and
   4. every dependency is satisfied (`task` target is `done` or trashed, `date` `unlock_at <= now`, or `email`/`external` dependency is marked `satisfied`/`waived`).
 - **Cycle Protection & Downstream Safety:** Adding a `task` dependency walks upstream dependencies and rejects cycles; deleting a blocking task warns about open downstream dependents (with optional cascade-to-Trash), and blockers visibly flag `project on hold`, `cancelled`, or `deleted` targets with 1-tap Waive.

@@ -28,6 +28,7 @@ Most to-do apps (Apple Reminders, Todoist, Things 3) are cloud checklists design
 
 ### 2. Shared Checklists, `#tags`, Smart Notes & Unified Filter/Search
 - **Live-Synced Ordered & Unordered Checklists:** Any task can hold an **unordered** checklist (groceries: checked items sink to the bottom, re-adding unchecks back to the top, 1-tap *Clear checked*) or **ordered steps** (`1., 2., 3.` procedures: items stay in exact order when checked, with `↑`/`↓` reorder controls). Per-item atomic operations merge concurrent edits across devices cleanly.
+- **Lists (Shared & Personal Collections):** Mark any project with status **`List`** (`status="list"`) for collections like *Media to See*, *Books to Read*, *Restaurants to Try*, or *Gift Ideas*. List items stay completely out of **Next**, **Blocked**, and **Morning Briefings**, appear under a dedicated **Lists** tab (auto-shown once you have at least one List), and retain full per-item `#tags`, Markdown notes, search, and 1-tap completion.
 - **Lightweight `#tags` & Unified Inline Filter/Search:** Tag tasks across projects (`#distribute`, `#errand`, etc.) and combine Project chips, `#tag` chips, and real-time full-text search right in a single inline bar above the unified grouped task list.
 - **Smart Read-Only Markdown Notes:** Notes and Agent replies render Markdown and automatically turn **dates** into clickable **Google Calendar** day links, **phone numbers** into tap-to-call (`tel:`) links, **emails** into `mailto:` links, and bare URLs into links.
 

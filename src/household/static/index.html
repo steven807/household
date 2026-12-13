@@ -1849,7 +1849,7 @@
               <label for="dp-status">Status</label>
               <select id="dp-status">
                 <option value="active">Active</option>
-                <option value="list">List (not in Next)</option>
+                <option value="list">List</option>
                 <option value="on_hold">On Hold</option>
                 <option value="completed">Completed</option>
                 <option value="archived">Archived</option>
@@ -3526,7 +3526,7 @@
                 </select>
                 <select class="mini-btn" onchange="handleProjectStatusChange('${escapeHtml(p.id)}', this.value, this)" aria-label="Project status">
                   <option value="active" ${p.status === "active" ? "selected" : ""}>Active</option>
-                  <option value="list" ${p.status === "list" ? "selected" : ""}>List (not in Next)</option>
+                  <option value="list" ${p.status === "list" ? "selected" : ""}>List</option>
                   <option value="on_hold" ${p.status === "on_hold" ? "selected" : ""}>On Hold</option>
                   <option value="completed" ${p.status === "completed" ? "selected" : ""}>Completed</option>
                   <option value="archived" ${p.status === "archived" ? "selected" : ""}>Archived</option>
