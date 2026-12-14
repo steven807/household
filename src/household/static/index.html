@@ -1690,6 +1690,7 @@
     }
     .quick-add-row {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
       background: var(--surface);
@@ -1756,8 +1757,14 @@
         <div id="filter-tag-picker" class="filter-tag-picker"></div>
       </div>
       <form id="inline-quick-add-form" class="quick-add-row" style="display:none;" onsubmit="event.preventDefault(); submitInlineQuickAdd()">
-        <input id="inline-quick-add" type="text" placeholder="" autocomplete="off" />
+        <input id="inline-quick-add" type="text" placeholder="" autocomplete="off"
+          oninput="renderQuickAddTagPicker()"
+          onkeydown="handleQuickAddKeydown(event)"
+          onkeyup="if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') renderQuickAddTagPicker()"
+          onclick="renderQuickAddTagPicker()"
+          onblur="hideQuickAddTagPicker()" />
         <button type="submit" class="mini-btn" onmousedown="event.preventDefault()" style="font-weight:700;color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-soft);">Add</button>
+        <div id="quick-add-tag-picker" class="filter-tag-picker" role="listbox" aria-label="Matching tags"></div>
       </form>
       <div id="content" class="card-list"></div>
     </div>
@@ -4531,6 +4538,159 @@
       }
     }
 
+    let quickAddTagCandidates = [];
+    let quickAddTagActiveIdx = -1;
+
+    function parseQuickAddInput(raw) {
+      const titleParts = [];
+      const tags = [];
+      for (const tok of String(raw || "").trim().split(/\s+/)) {
+        if (!tok) continue;
+        if (tok.startsWith("#")) {
+          const slug = normalizeTagSlug(tok);
+          if (slug) {
+            if (!tags.includes(slug)) tags.push(slug);
+            continue;
+          }
+        }
+        titleParts.push(tok);
+      }
+      return { title: titleParts.join(" "), tags };
+    }
+
+    function getActiveQuickAddHashToken(inp) {
+      const val = inp.value || "";
+      const pos = typeof inp.selectionStart === "number" ? inp.selectionStart : val.length;
+      const before = val.slice(0, pos);
+      const m = /(?:^|\s)(#[^\s]*)$/.exec(before);
+      if (!m) return null;
+      const token = m[1];
+      return {
+        start: pos - token.length,
+        end: pos,
+        token,
+        query: normalizeTagSlug(token),
+      };
+    }
+
+    function collectQuickAddTagCandidates(projectId, query, alreadyTags) {
+      const seen = new Set(alreadyTags || []);
+      const ordered = [];
+      const projTasks = projectId
+        ? (stateCache.allTasks || []).filter((t) => t.project_id === projectId)
+        : [];
+      for (const entry of collectTagsFromTasks(projTasks)) {
+        if (!seen.has(entry.tag)) {
+          seen.add(entry.tag);
+          ordered.push(entry.tag);
+        }
+      }
+      for (const entry of collectKnownTags()) {
+        if (!seen.has(entry.tag)) {
+          seen.add(entry.tag);
+          ordered.push(entry.tag);
+        }
+      }
+      if (!query) return ordered.slice(0, 10);
+      const prefixMatches = ordered.filter((tag) => tag.startsWith(query));
+      const substrMatches = ordered.filter((tag) => !tag.startsWith(query) && tag.includes(query));
+      return [...prefixMatches, ...substrMatches].slice(0, 10);
+    }
+
+    function hideQuickAddTagPicker() {
+      const picker = document.getElementById("quick-add-tag-picker");
+      quickAddTagCandidates = [];
+      quickAddTagActiveIdx = -1;
+      if (picker) {
+        picker.classList.remove("open");
+        picker.innerHTML = "";
+      }
+    }
+
+    function updateQuickAddTagPickerHighlight() {
+      const picker = document.getElementById("quick-add-tag-picker");
+      if (!picker) return;
+      const btns = picker.querySelectorAll(".tag-sug-btn");
+      btns.forEach((btn, idx) => {
+        btn.classList.toggle("active", idx === quickAddTagActiveIdx);
+      });
+    }
+
+    function renderQuickAddTagPicker() {
+      const form = document.getElementById("inline-quick-add-form");
+      const inp = document.getElementById("inline-quick-add");
+      const picker = document.getElementById("quick-add-tag-picker");
+      if (!form || !inp || !picker) return;
+      const active = getActiveQuickAddHashToken(inp);
+      if (!active) {
+        hideQuickAddTagPicker();
+        return;
+      }
+      const otherText = inp.value.slice(0, active.start) + " " + inp.value.slice(active.end);
+      const alreadyTags = parseQuickAddInput(otherText).tags;
+      const candidates = collectQuickAddTagCandidates(form.dataset.projectId || "", active.query, alreadyTags);
+      if (!candidates.length) {
+        hideQuickAddTagPicker();
+        return;
+      }
+      quickAddTagCandidates = candidates;
+      if (quickAddTagActiveIdx >= candidates.length) quickAddTagActiveIdx = -1;
+      picker.innerHTML =
+        `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` +
+        candidates
+          .map((tag, idx) => `<button type="button" class="tag-sug-btn${idx === quickAddTagActiveIdx ? " active" : ""}" role="option" onmousedown="event.preventDefault()" onclick="applyQuickAddTagSuggestion('${escapeHtml(tag)}')">#${escapeHtml(tag)}</button>`)
+          .join("");
+      picker.classList.add("open");
+    }
+
+    function applyQuickAddTagSuggestion(slug) {
+      const inp = document.getElementById("inline-quick-add");
+      if (!inp) return;
+      const active = getActiveQuickAddHashToken(inp);
+      if (!active) {
+        hideQuickAddTagPicker();
+        return;
+      }
+      const val = inp.value || "";
+      const before = val.slice(0, active.start);
+      const after = val.slice(active.end);
+      const needsSpace = !after || !/^\s/.test(after);
+      const inserted = `#${slug}${needsSpace ? " " : ""}`;
+      inp.value = before + inserted + after;
+      const nextPos = before.length + inserted.length;
+      inp.focus();
+      if (typeof inp.setSelectionRange === "function") {
+        inp.setSelectionRange(nextPos, nextPos);
+      }
+      hideQuickAddTagPicker();
+    }
+
+    function handleQuickAddKeydown(e) {
+      const picker = document.getElementById("quick-add-tag-picker");
+      const open = Boolean(picker && picker.classList.contains("open") && quickAddTagCandidates.length);
+      if (!open) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        quickAddTagActiveIdx = (quickAddTagActiveIdx + 1) % quickAddTagCandidates.length;
+        updateQuickAddTagPickerHighlight();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        quickAddTagActiveIdx = quickAddTagActiveIdx <= 0 ? quickAddTagCandidates.length - 1 : quickAddTagActiveIdx - 1;
+        updateQuickAddTagPickerHighlight();
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        const pick = quickAddTagCandidates[quickAddTagActiveIdx >= 0 ? quickAddTagActiveIdx : 0];
+        if (pick) applyQuickAddTagSuggestion(pick);
+      } else if (e.key === "Enter" && quickAddTagActiveIdx >= 0) {
+        e.preventDefault();
+        const pick = quickAddTagCandidates[quickAddTagActiveIdx];
+        if (pick) applyQuickAddTagSuggestion(pick);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        hideQuickAddTagPicker();
+      }
+    }
+
     function syncInlineQuickAdd(proj) {
       const form = document.getElementById("inline-quick-add-form");
       const inp = document.getElementById("inline-quick-add");
@@ -4538,14 +4698,16 @@
       if (proj && !filterState.includeDone && !filterState.blockedOnly && !proj._queued) {
         const prevProjId = form.dataset.projectId || "";
         form.dataset.projectId = proj.id;
-        inp.placeholder = `+ Add ${proj.status === "list" ? "item" : "task"} to ${proj.title}...`;
+        inp.placeholder = `+ Add ${proj.status === "list" ? "item" : "task"} to ${proj.title} (#tag)...`;
         if (prevProjId !== proj.id) {
           inp.value = "";
+          hideQuickAddTagPicker();
         }
         form.style.display = "";
       } else {
         form.style.display = "none";
         form.dataset.projectId = "";
+        hideQuickAddTagPicker();
       }
     }
 
@@ -4555,13 +4717,15 @@
       if (!form || !inp) return;
       const projectId = form.dataset.projectId || "";
       if (!projectId) return;
-      const title = inp.value.trim();
+      const parsed = parseQuickAddInput(inp.value);
+      const title = parsed.title;
       if (!title) {
+        if (parsed.tags.length) toast("Enter a title in addition to #tags");
         inp.focus();
         return;
       }
       const scope = defaultScopeForProject(projectId);
-      const tags = filterState.tags.slice();
+      const tags = Array.from(new Set([...filterState.tags, ...parsed.tags]));
       const payload = {
         title,
         project_id: projectId,
@@ -4571,6 +4735,7 @@
         actor: activeUser,
       };
       inp.value = "";
+      hideQuickAddTagPicker();
       inp.focus();
       if (isOffline) {
         enqueueAction({ kind: "create_task", payload });
@@ -4580,7 +4745,8 @@
       }
       try {
         await api("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
-        toast(`Added "${title}"`);
+        const tagNote = parsed.tags.length ? ` (${parsed.tags.map((t) => `#${t}`).join(" ")})` : "";
+        toast(`Added "${title}"${tagNote}`);
         await refresh();
       } catch (err) {
         if (isConnectivityError(err)) {
