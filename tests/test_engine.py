@@ -797,7 +797,9 @@ def test_list_project_keeps_items_out_of_next_actions_and_briefing(
     briefing = build_morning_briefing(engine, "Alice")
     assert all(m1["title"] not in s and m2["title"] not in s for s in [briefing["body"]])
 
-    # Inside the List project, items are cleanly browseable, tag-filterable, unblocked, and completable
+    # Inside the List project, items are cleanly browseable (newest first), tag-filterable, unblocked, and completable
+    all_list_items = engine.list_tasks(project_id=media["id"])
+    assert [t["id"] for t in all_list_items] == [m2["id"], m1["id"]]
     tv_items = engine.list_tasks(project_id=media["id"], tag="tv")
     assert [t["id"] for t in tv_items] == [m1["id"]]
     assert tv_items[0]["project_status"] == "list"

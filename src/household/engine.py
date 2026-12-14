@@ -1136,7 +1136,8 @@ class HouseholdEngine:
             sql = (
                 "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
                 "p.status AS project_status, p.priority AS project_priority "
-                f"FROM tasks t LEFT JOIN projects p ON p.id = t.project_id {where}"
+                f"FROM tasks t LEFT JOIN projects p ON p.id = t.project_id {where} "
+                "ORDER BY t.rowid DESC"
             )
             rows = conn.execute(sql, params).fetchall()
             tasks = [self._enrich_task(conn, r, now) for r in rows]
@@ -1157,12 +1158,12 @@ class HouseholdEngine:
                 reverse=True,
             )
         else:
+            tasks.sort(key=lambda t: t["created_at"], reverse=True)
             tasks.sort(
                 key=lambda t: (
                     -PRIORITY_RANK.get(t["effective_priority"], 2),
                     0 if t.get("priority_warning") else 1,
                     t["due_at"] or "9999-12-31",
-                    t["created_at"],
                 )
             )
         return tasks
