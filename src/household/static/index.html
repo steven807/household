@@ -546,6 +546,7 @@
     body.compact .card-list { gap: 6px; }
     body.compact .card { padding: 9px 12px; align-items: center; }
     body.compact .card-title { margin-bottom: 0; font-size: 15px; }
+    body.compact .card-project .card-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     body.compact .card-desc,
     body.compact .meta-row,
     body.compact .proj-extra-controls { display: none; }
@@ -3706,7 +3707,7 @@
           <div class="card card-project ${cardPriorityClass(p.priority)}">
             <div class="proj-header-row">
               <div class="card-body" onclick="${cardClick}">
-                <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
+                <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge badge-neutral compact-only">${escapeHtml(countParts.join(" · "))}</span></div>
                 ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
                 <div class="meta-row">
                   ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
