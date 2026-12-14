@@ -1,6 +1,8 @@
 # AGENTS.md — Coding Agent Guide for `Household`
 
-This file gives AI coding sessions repository-specific context, code invariants, and dev commands. *(If `ops/AGENTS.local.md` exists locally, read it too for local VCS workflow and host-specific deployment notes.)*
+This file gives AI coding sessions repository-specific context, code invariants, and dev commands.
+
+> **Local ops:** If `ops/AGENTS.local.md` exists, you **must** read it before finishing any code or UI change — it defines the local VCS and deployment workflow.
 
 > **Agent Skill (`hh skill`):** Run `.venv/bin/hh skill` (or `.venv/bin/hh --json skill`) for CLI commands, household scopes & sender-attribution rules, live member config, privacy/Tailscale/VAPID guardrails, `hh web` service management, and zero-LLM monitor/backup jobs. Do not duplicate that information here.
 
