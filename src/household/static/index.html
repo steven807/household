@@ -1755,6 +1755,10 @@
         </div>
         <div id="filter-tag-picker" class="filter-tag-picker"></div>
       </div>
+      <form id="inline-quick-add-form" class="quick-add-row" style="display:none;" onsubmit="event.preventDefault(); submitInlineQuickAdd()">
+        <input id="inline-quick-add" type="text" placeholder="" autocomplete="off" />
+        <button type="submit" class="mini-btn" onmousedown="event.preventDefault()" style="font-weight:700;color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-soft);">Add</button>
+      </form>
       <div id="content" class="card-list"></div>
     </div>
   </div>
@@ -3642,12 +3646,7 @@
                 ? "Nothing is currently blocked."
                 : "No matching open tasks.");
 
-          const quickAddHtml = (proj && !filterState.includeDone && !filterState.blockedOnly && !proj._queued)
-            ? `<form class="quick-add-row" onsubmit="event.preventDefault(); submitInlineQuickAdd('${escapeHtml(proj.id)}')">
-                 <input id="inline-quick-add" type="text" placeholder="+ Add ${proj.status === "list" ? "item" : "task"} to ${escapeHtml(proj.title)}..." autocomplete="off" />
-                 <button type="submit" class="mini-btn" style="font-weight:700;color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-soft);">Add</button>
-               </form>`
-            : "";
+          syncInlineQuickAdd(proj);
 
           const taskHtml = filterState.upcoming
             ? renderUpcomingTaskList({
@@ -3663,10 +3662,12 @@
                 hideProject: Boolean(proj),
                 emptyText: matchingProjHtml ? "" : emptyMsg,
               });
-          content.innerHTML = quickAddHtml + matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
+          content.innerHTML = matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
           return;
         }
       }
+
+      syncInlineQuickAdd(null);
 
       if (activeTab === "next") {
         content.innerHTML = renderGroupedTaskList({
@@ -4530,11 +4531,35 @@
       }
     }
 
-    async function submitInlineQuickAdd(projectId) {
+    function syncInlineQuickAdd(proj) {
+      const form = document.getElementById("inline-quick-add-form");
       const inp = document.getElementById("inline-quick-add");
-      if (!inp) return;
+      if (!form || !inp) return;
+      if (proj && !filterState.includeDone && !filterState.blockedOnly && !proj._queued) {
+        const prevProjId = form.dataset.projectId || "";
+        form.dataset.projectId = proj.id;
+        inp.placeholder = `+ Add ${proj.status === "list" ? "item" : "task"} to ${proj.title}...`;
+        if (prevProjId !== proj.id) {
+          inp.value = "";
+        }
+        form.style.display = "";
+      } else {
+        form.style.display = "none";
+        form.dataset.projectId = "";
+      }
+    }
+
+    async function submitInlineQuickAdd() {
+      const form = document.getElementById("inline-quick-add-form");
+      const inp = document.getElementById("inline-quick-add");
+      if (!form || !inp) return;
+      const projectId = form.dataset.projectId || "";
+      if (!projectId) return;
       const title = inp.value.trim();
-      if (!title) return;
+      if (!title) {
+        inp.focus();
+        return;
+      }
       const scope = defaultScopeForProject(projectId);
       const tags = filterState.tags.slice();
       const payload = {
@@ -4546,6 +4571,7 @@
         actor: activeUser,
       };
       inp.value = "";
+      inp.focus();
       if (isOffline) {
         enqueueAction({ kind: "create_task", payload });
         toast("Queued offline — will sync when reconnected");
@@ -4556,8 +4582,6 @@
         await api("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
         toast(`Added "${title}"`);
         await refresh();
-        const nextInp = document.getElementById("inline-quick-add");
-        if (nextInp) nextInp.focus();
       } catch (err) {
         if (isConnectivityError(err)) {
           setOffline(true);
