@@ -1,7 +1,7 @@
 /* Service worker for Household PWA: offline app-shell cache + native iOS Web Push */
 
-const SHELL_CACHE = "household-shell-v8";
-const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/apple-touch-icon.png", "/icon-192.png", "/favicon-32.png"];
+const SHELL_CACHE = "household-shell-v9";
+const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/apple-touch-icon.png", "/icon-192.png", "/badge-96.png", "/favicon-32.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -65,7 +65,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title, {
       body: data.body,
       icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      badge: "/badge-96.png",
       data: { url: data.url || "/" },
     })
   );

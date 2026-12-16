@@ -363,6 +363,10 @@ def create_app(
     async def icon_512() -> FileResponse:
         return FileResponse(STATIC_DIR / "icon-512.png", media_type="image/png")
 
+    @app.get("/badge-96.png", include_in_schema=False)
+    async def badge_96() -> FileResponse:
+        return FileResponse(STATIC_DIR / "badge-96.png", media_type="image/png")
+
     @app.get("/favicon-32.png", include_in_schema=False)
     async def favicon_32() -> FileResponse:
         return FileResponse(STATIC_DIR / "favicon-32.png", media_type="image/png")

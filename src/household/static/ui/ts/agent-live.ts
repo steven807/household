@@ -1,6 +1,17 @@
 /** Agent chat submission, pull-to-refresh, SSE live updates, Web Push alerts, viewport, and boot. */
 
-import { applyCompactMode, applyShowIds, refresh, setActiveUser, syncAndRefresh } from "./actions";
+import {
+  applyCompactMode,
+  applyShowIds,
+  closeActivitySheet,
+  closeNotificationsSheet,
+  closePrefsModal,
+  closeTrashSheet,
+  refresh,
+  setActiveUser,
+  syncAndRefresh,
+} from "./actions";
+import { closeDeleteConfirm, closeDetailModal } from "./detail-modal";
 import { autoGrow } from "./detail-tabs";
 import { buttonEl, byId, maybeById } from "./dom";
 import { render } from "./render";
@@ -8,6 +19,7 @@ import {
   app,
   appendChatMessage,
   applyHouseholdConfig,
+  closeChatSheet,
   loadHouseholdConfig,
   openChatSheet,
   renderChatMessages,
@@ -236,7 +248,7 @@ export async function handleAlertsClick(): Promise<void> {
     return;
   }
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    toast("On iPhone: tap Share → Add to Home Screen first");
+    toast("Install to your Home Screen first (Safari: Share → Add to Home Screen; Chrome: ⋮ → Install app)");
     return;
   }
   try {
@@ -275,7 +287,7 @@ export async function handleAlertsClick(): Promise<void> {
       body: JSON.stringify({ scope: app.activeUser, subscription: sub.toJSON() }),
     });
     await updateAlertButtonState();
-    toast(`iPhone alerts enabled for ${app.activeUser}!`);
+    toast(`Push alerts enabled for ${app.activeUser}!`);
   } catch (rawErr) {
     const err = rawErr as Error;
     toast(`Alerts error: ${err.message}`);
@@ -333,8 +345,61 @@ function syncVisualViewport(scrollActive = false): void {
   }
 }
 
+function initAndroidBackNavigation(): void {
+  if (typeof window.history?.pushState !== "function" || typeof MutationObserver === "undefined") {
+    return;
+  }
+  const overlays: Array<{ id: string; close: () => void }> = [
+    { id: "confirm-modal", close: () => closeDeleteConfirm(true) },
+    { id: "detail-modal", close: () => closeDetailModal() },
+    { id: "prefs-modal", close: () => closePrefsModal() },
+    { id: "chat-sheet", close: () => closeChatSheet() },
+    { id: "notifications-sheet", close: () => closeNotificationsSheet() },
+    { id: "activity-sheet", close: () => closeActivitySheet() },
+    { id: "trash-sheet", close: () => closeTrashSheet() },
+  ];
+
+  let hasSentinel = false;
+  const getTopOpen = (): { id: string; close: () => void } | null => {
+    for (const entry of overlays) {
+      if (maybeById(entry.id)?.classList.contains("open")) {
+        return entry;
+      }
+    }
+    return null;
+  };
+  const ensureSentinel = (): void => {
+    if (!hasSentinel && getTopOpen()) {
+      window.history.pushState({ hhOverlay: true }, "");
+      hasSentinel = true;
+    }
+  };
+
+  const observer = new MutationObserver(() => {
+    ensureSentinel();
+  });
+  for (const entry of overlays) {
+    const el = maybeById(entry.id);
+    if (el) {
+      observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+    }
+  }
+
+  window.addEventListener("popstate", () => {
+    hasSentinel = false;
+    const top = getTopOpen();
+    if (top) {
+      top.close();
+      // If another overlay remains open underneath (e.g. detail modal under confirm modal),
+      // push a fresh sentinel so the next Back gesture dismisses it too.
+      ensureSentinel();
+    }
+  });
+}
+
 export function boot(): void {
   initPullToRefresh();
+  initAndroidBackNavigation();
 
   // Background reconnect heartbeat while offline or with queued items
   setInterval(async () => {

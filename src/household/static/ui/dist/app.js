@@ -1810,6 +1810,750 @@
     toggleRepeatBox(prefix);
   }
 
+  // src/household/static/ui/ts/detail-tabs.ts
+  var detailState = {
+    target: null,
+    activeTab: "notes",
+    checklist: [],
+    editingChecklistIdx: null,
+    checklistOrdered: false,
+    tags: [],
+    blockersCount: 0,
+    selectedBlockerTaskId: null,
+    selectedBlockerTaskTitle: "",
+    blockers: [],
+    pendingBlockers: [],
+    pendingConfirmAction: null
+  };
+  function renderDetailTags() {
+    const box = maybeById("d-tag-chips");
+    if (!box) return;
+    box.innerHTML = detailState.tags.map(
+      (slug) => `
+    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" onclick="event.stopPropagation(); removeDetailTag('${escapeHtml(slug)}')" aria-label="Remove tag ${escapeHtml(slug)}">\xD7</button></span>
+  `
+    ).join("");
+  }
+  function addDetailTag(raw) {
+    const parts = String(raw || "").split(/[,\s]+/).map(normalizeTagSlug).filter(Boolean);
+    let changed = false;
+    for (const slug of parts) {
+      if (!detailState.tags.includes(slug)) {
+        detailState.tags.push(slug);
+        changed = true;
+      }
+    }
+    if (changed) renderDetailTags();
+    renderTagSuggestions(true);
+  }
+  function removeDetailTag(slug) {
+    detailState.tags = detailState.tags.filter((t) => t !== slug);
+    renderDetailTags();
+    renderTagSuggestions(false);
+  }
+  function commitPendingTagInput() {
+    const inp = maybeInputEl("d-tag-input");
+    if (!inp) return;
+    const raw = inp.value.trim();
+    if (raw) {
+      addDetailTag(raw);
+      inp.value = "";
+    }
+  }
+  function handleTagInputKeydown(e) {
+    const inp = e.target;
+    if (!inp) return;
+    if (e.key === "Enter" || e.key === "," || e.key === " ") {
+      if (inp.value.trim()) {
+        e.preventDefault();
+        commitPendingTagInput();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+      }
+    } else if (e.key === "Backspace" && !inp.value && detailState.tags.length) {
+      detailState.tags.pop();
+      renderDetailTags();
+      renderTagSuggestions(true);
+    }
+  }
+  function renderTagSuggestions(show = false) {
+    const box = maybeById("d-tag-suggestions");
+    const inp = maybeInputEl("d-tag-input");
+    if (!box || !inp) return;
+    const q = normalizeTagSlug(inp.value);
+    const candidates = collectKnownTags().filter((x) => !detailState.tags.includes(x.tag) && (!q || x.tag.includes(q))).slice(0, 8);
+    if (!candidates.length || !show && !box.classList.contains("open")) {
+      box.classList.remove("open");
+      box.innerHTML = "";
+      return;
+    }
+    box.innerHTML = candidates.map(
+      (x) => `
+    <button type="button" class="tag-sug-btn" onmousedown="event.preventDefault(); addDetailTag('${escapeHtml(x.tag)}'); document.getElementById('d-tag-input').value = ''; document.getElementById('d-tag-input').focus();">#${escapeHtml(x.tag)}</button>
+  `
+    ).join("");
+    box.classList.add("open");
+  }
+  function hideTagSuggestions() {
+    const box = maybeById("d-tag-suggestions");
+    if (box) box.classList.remove("open");
+  }
+  function setDetailTab(tabName) {
+    detailState.activeTab = tabName;
+    document.querySelectorAll("#d-tabs .detail-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.dtab === tabName);
+    });
+    ["notes", "checklist", "blockers", "schedule"].forEach((name) => {
+      const pane = maybeById(`d-pane-${name}`);
+      if (pane) pane.classList.toggle("active", name === tabName);
+    });
+    const body = maybeById("detail-body");
+    if (body) body.scrollTop = 0;
+  }
+  function updateDetailTabBadges() {
+    const notesBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="notes"]');
+    const checkBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="checklist"]');
+    const blockBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="blockers"]');
+    const schedBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="schedule"]');
+    if (notesBtn) {
+      const hasNotes = Boolean((textareaEl("d-notes").value || "").trim());
+      notesBtn.innerHTML = hasNotes ? `Notes<span class="tab-dot"></span>` : "Notes";
+    }
+    if (checkBtn) {
+      if (detailState.checklist.length) {
+        const doneCount = detailState.checklist.filter((i) => i.done).length;
+        checkBtn.textContent = `List ${doneCount}/${detailState.checklist.length}`;
+      } else {
+        checkBtn.textContent = "Checklist";
+      }
+    }
+    if (blockBtn) {
+      blockBtn.textContent = detailState.blockersCount > 0 ? `Blockers (${detailState.blockersCount})` : "Blockers";
+    }
+    if (schedBtn) {
+      const freqVal = maybeById("d-repeat-freq")?.value || "";
+      const hasSched = Boolean(
+        maybeInputEl("d-defer")?.value || maybeInputEl("d-remind")?.value || freqVal && freqVal !== "none"
+      );
+      schedBtn.innerHTML = hasSched ? `Schedule<span class="tab-dot"></span>` : "Schedule";
+    }
+  }
+  function makeChecklistId() {
+    return `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
+  }
+  function syncLocalChecklistCache(taskId, list, ordered = detailState.checklistOrdered) {
+    for (const arr of [
+      app.stateCache.allTasks,
+      app.stateCache.nextActions,
+      app.stateCache.blockedTasks,
+      app.stateCache.completedTasks
+    ]) {
+      if (!Array.isArray(arr)) continue;
+      const found = arr.find((t) => t.id === taskId);
+      if (found) {
+        found.metadata = { ...found.metadata || {}, checklist: list, checklist_ordered: Boolean(ordered) };
+      }
+    }
+    saveCache();
+    render();
+  }
+  async function persistChecklistOps(ops) {
+    if (!ops || !ops.length) return;
+    const target = detailState.target;
+    if (!target || target.mode !== "edit" || target.kind !== "task" || !target.id) {
+      return;
+    }
+    const taskId = target.id;
+    const cleanList = detailState.checklist.map((i) => ({
+      id: i.id || "",
+      text: i.text,
+      done: i.done
+    }));
+    if (target.isQueuedCreate) {
+      const entry = app.outbox.find((o) => o.id === taskId && o.kind === "create_task");
+      if (entry && entry.payload) {
+        entry.payload.metadata = {
+          ...entry.payload.metadata || {},
+          checklist: cleanList,
+          checklist_ordered: detailState.checklistOrdered
+        };
+        saveOutbox();
+        render();
+      }
+      return;
+    }
+    const payload = {
+      ops,
+      actor: app.activeUser
+    };
+    syncLocalChecklistCache(taskId, cleanList, detailState.checklistOrdered);
+    if (app.isOffline) {
+      enqueueAction({ kind: "checklist_ops", taskId, payload });
+      return;
+    }
+    try {
+      const updated = await api(`/api/tasks/${encodeURIComponent(taskId)}/checklist`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      if (updated && updated.metadata) {
+        const serverList = Array.isArray(updated.metadata.checklist) ? updated.metadata.checklist.map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) })).filter((i) => i.text) : cleanList;
+        const serverOrdered = Boolean(updated.metadata.checklist_ordered);
+        if (detailState.target && detailState.target.id === taskId) {
+          detailState.checklist = serverList;
+          detailState.checklistOrdered = serverOrdered;
+          if (updated.updated_at) detailState.target.loadedUpdatedAt = updated.updated_at;
+          renderDetailChecklist();
+        }
+        syncLocalChecklistCache(taskId, serverList, serverOrdered);
+      }
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "checklist_ops", taskId, payload });
+      } else {
+        toast(`Error saving checklist: ${err.message}`);
+      }
+    }
+  }
+  function renderDetailChecklist() {
+    const box = byId("d-checklist-items");
+    const footer = maybeById("d-checklist-footer");
+    const clearBtn = maybeById("d-clear-checked-btn");
+    document.querySelectorAll("#d-checklist-mode-seg .detail-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.cmode === (detailState.checklistOrdered ? "ordered" : "unordered"));
+    });
+    const newInp = maybeInputEl("d-checklist-new");
+    if (newInp) {
+      newInp.placeholder = detailState.checklistOrdered ? "Add step(s), comma-separated..." : "Add item(s), comma-separated...";
+    }
+    const doneCount = detailState.checklist.filter((i) => i.done).length;
+    updateDetailTabBadges();
+    if (footer && clearBtn) {
+      footer.style.display = !detailState.checklistOrdered && doneCount > 0 ? "block" : "none";
+      clearBtn.textContent = `Clear checked (${doneCount})`;
+    }
+    if (!detailState.checklist.length) {
+      box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
+      return;
+    }
+    const indexed = detailState.checklist.map((item, idx) => ({ item, idx }));
+    const renderRowText = (item, idx) => {
+      if (detailState.editingChecklistIdx === idx) {
+        return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" onkeydown="handleChecklistEditKey(event, ${idx})" onblur="commitChecklistEdit(${idx})" />`;
+      }
+      return `<span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
+    };
+    const renderEditBtn = (idx) => detailState.editingChecklistIdx === idx ? "" : `<button type="button" class="mini-btn" style="padding:2px 6px;" onclick="startEditChecklistItem(${idx})" aria-label="Edit item" title="Edit">\u270E</button>`;
+    if (detailState.checklistOrdered) {
+      const lastIdx = detailState.checklist.length - 1;
+      box.innerHTML = indexed.map(
+        ({ item, idx }) => `
+      <div class="checklist-row ${item.done ? "done" : ""}">
+        <div class="checklist-step-num">${idx + 1}.</div>
+        <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+        ${renderRowText(item, idx)}
+        ${renderEditBtn(idx)}
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} onclick="moveChecklistItem(${idx}, -1)" aria-label="Move up" title="Move up">\u2191</button>
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} onclick="moveChecklistItem(${idx}, 1)" aria-label="Move down" title="Move down">\u2193</button>
+        <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
+      </div>
+    `
+      ).join("");
+      return;
+    }
+    const ordered = [...indexed.filter((x) => !x.item.done), ...indexed.filter((x) => x.item.done)];
+    box.innerHTML = ordered.map(
+      ({ item, idx }) => `
+    <div class="checklist-row ${item.done ? "done" : ""}">
+      <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+      ${renderRowText(item, idx)}
+      ${renderEditBtn(idx)}
+      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
+    </div>
+  `
+    ).join("");
+  }
+  function startEditChecklistItem(idx) {
+    if (!detailState.checklist[idx]) return;
+    detailState.editingChecklistIdx = idx;
+    renderDetailChecklist();
+    const inp = maybeInputEl("checklist-edit-input");
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  }
+  function handleChecklistEditKey(event, idx) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitChecklistEdit(idx);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelChecklistEdit();
+    }
+  }
+  function cancelChecklistEdit() {
+    if (detailState.editingChecklistIdx === null) return;
+    detailState.editingChecklistIdx = null;
+    renderDetailChecklist();
+  }
+  function commitChecklistEdit(idx) {
+    if (detailState.editingChecklistIdx !== idx) return;
+    const item = detailState.checklist[idx];
+    const inp = maybeInputEl("checklist-edit-input");
+    const nextText = inp ? inp.value.trim() : "";
+    detailState.editingChecklistIdx = null;
+    if (item && nextText && nextText !== item.text) {
+      const oldText = item.text;
+      item.text = nextText;
+      renderDetailChecklist();
+      persistChecklistOps([{ op: "rename", id: item.id || void 0, text: oldText, new_text: nextText }]);
+    } else {
+      renderDetailChecklist();
+    }
+  }
+  function toggleChecklistOrdered(ordered) {
+    const next = Boolean(ordered);
+    if (next === detailState.checklistOrdered) return;
+    detailState.checklistOrdered = next;
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "set_ordered", ordered: detailState.checklistOrdered }]);
+  }
+  function moveChecklistItem(idx, delta) {
+    const newIdx = idx + delta;
+    if (newIdx < 0 || newIdx >= detailState.checklist.length) return;
+    detailState.editingChecklistIdx = null;
+    const item = detailState.checklist[idx];
+    detailState.checklist.splice(idx, 1);
+    detailState.checklist.splice(newIdx, 0, item);
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "move", id: item.id || void 0, text: item.text, delta }]);
+  }
+  function addChecklistItem() {
+    const inp = inputEl("d-checklist-new");
+    const raw = inp.value.trim();
+    if (!raw) return;
+    const parts = raw.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
+    const ops = [];
+    for (const text of parts) {
+      const existing = detailState.checklist.find((i) => i.text.toLowerCase() === text.toLowerCase());
+      if (existing) {
+        if (existing.done) {
+          existing.done = false;
+          ops.push({ op: "add", id: existing.id || void 0, text });
+        }
+      } else {
+        const cid = makeChecklistId();
+        detailState.checklist.push({ id: cid, text, done: false });
+        ops.push({ op: "add", id: cid, text });
+      }
+    }
+    inp.value = "";
+    if (ops.length) {
+      renderDetailChecklist();
+      persistChecklistOps(ops);
+    }
+    inp.focus();
+  }
+  function toggleChecklistItem(idx) {
+    const item = detailState.checklist[idx];
+    if (!item) return;
+    detailState.editingChecklistIdx = null;
+    item.done = !item.done;
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "set_done", id: item.id || void 0, text: item.text, done: item.done }]);
+  }
+  function removeChecklistItem(idx) {
+    const item = detailState.checklist[idx];
+    if (!item) return;
+    detailState.editingChecklistIdx = null;
+    detailState.checklist.splice(idx, 1);
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "remove", id: item.id || void 0, text: item.text }]);
+  }
+  function clearCheckedItems() {
+    const checkedIds = detailState.checklist.filter((i) => i.done && i.id).map((i) => i.id);
+    const before = detailState.checklist.length;
+    detailState.checklist = detailState.checklist.filter((i) => !i.done);
+    if (detailState.checklist.length !== before) {
+      renderDetailChecklist();
+      persistChecklistOps([{ op: "clear_checked", ids: checkedIds.length ? checkedIds : void 0 }]);
+      toast("Cleared checked items");
+    }
+  }
+  function setBlockerType(type) {
+    const t = type || "task";
+    inputEl("b-type").value = t;
+    document.querySelectorAll("#b-type-seg .detail-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.btype === t);
+    });
+    byId("b-task-wrap").style.display = t === "task" ? "block" : "none";
+    byId("b-date-wrap").style.display = t === "date" ? "block" : "none";
+    byId("b-email-wrap").style.display = t === "email" ? "block" : "none";
+  }
+  function resetBlockerInputs() {
+    detailState.selectedBlockerTaskId = null;
+    detailState.selectedBlockerTaskTitle = "";
+    inputEl("b-task-search").value = "";
+    byId("b-task-selected").style.display = "none";
+    byId("b-task-picker").style.display = "none";
+    inputEl("b-date").value = "";
+    inputEl("b-email-desc").value = "";
+    inputEl("b-email-query").value = "";
+    const testBox = maybeById("b-email-test-result");
+    if (testBox) {
+      testBox.style.display = "none";
+      testBox.innerHTML = "";
+    }
+  }
+  async function testEmailBlockerQuery(explicitQuery = null) {
+    const q = (explicitQuery !== null ? explicitQuery : inputEl("b-email-query").value).trim();
+    const box = maybeById("b-email-test-result");
+    if (!q) {
+      toast("Enter a Gmail query to test");
+      return;
+    }
+    if (box) {
+      box.style.display = "block";
+      box.textContent = `Testing Gmail query: ${q} \u2026`;
+    }
+    try {
+      const memberParam = app.activeUser ? `&member=${encodeURIComponent(app.activeUser)}` : "";
+      const res = await api(
+        `/api/gmail/test-query?q=${encodeURIComponent(q)}&max_results=3${memberParam}`,
+        {},
+        15e3
+      );
+      const matches = res.matches || [];
+      if (box) {
+        if (!matches.length) {
+          box.innerHTML = `<strong>0 recent matches</strong> for <code>${escapeHtml(res.effective_query || q)}</code>`;
+        } else {
+          const lines = matches.map(
+            (m) => `<div style="margin-top:3px;">\u2022 <strong>${escapeHtml(m.subject)}</strong> <span style="opacity:0.8;">(${escapeHtml(m.from)})</span></div>`
+          ).join("");
+          box.innerHTML = `<strong>${matches.length} recent match${matches.length === 1 ? "" : "es"}</strong> for <code>${escapeHtml(res.effective_query || q)}</code>${lines}`;
+        }
+      }
+    } catch (rawErr) {
+      const err = rawErr;
+      if (box) {
+        box.innerHTML = `<span style="color:var(--danger);">Test failed: ${escapeHtml(err.message)}</span>`;
+      } else {
+        toast(`Test failed: ${err.message}`);
+      }
+    }
+  }
+  async function editEmailBlockerQuery(depId) {
+    const b = detailState.blockers.find((x) => x.id === depId);
+    if (!b) return;
+    const next = prompt("Edit Gmail query for this email blocker:", b.source_query || "");
+    if (next === null) return;
+    try {
+      const updated = await api(`/api/dependencies/${encodeURIComponent(depId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ source_query: next.trim(), actor: app.activeUser })
+      });
+      b.source_query = updated.source_query || "";
+      renderDetailBlockersRows();
+      refresh();
+      toast("Updated Gmail query");
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Error updating query: ${err.message}`);
+    }
+  }
+  function toggleDownstreamPanel(forceOpen = null) {
+    const panel = maybeById("d-downstream-panel");
+    if (!panel) return;
+    const open = forceOpen !== null ? forceOpen : !panel.classList.contains("open");
+    panel.classList.toggle("open", open);
+  }
+  function renderDetailBlockersRows() {
+    const listEl = byId("d-blockers-list");
+    const total = detailState.blockers.length + detailState.pendingBlockers.length;
+    detailState.blockersCount = total;
+    updateDetailTabBadges();
+    if (!total) {
+      listEl.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No active blockers.</div>`;
+      return;
+    }
+    const savedHtml = detailState.blockers.map((b) => {
+      const isEmail = b.dep_type === "email";
+      const queryLine = isEmail ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">Query: ${b.source_query ? escapeHtml(b.source_query) : "(none)"}</div>` : "";
+      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeHtml(b.source_query).replace(/'/g, "\\'")}')">Test</button>` : "") : "";
+      return `
+      <div class="checklist-row" style="align-items:flex-start;">
+        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
+        <div style="display:flex;gap:4px;flex-shrink:0;">
+          ${emailBtns}
+          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">\xD7</button>` : ""}
+        </div>
+      </div>`;
+    }).join("");
+    const pendingHtml = detailState.pendingBlockers.map(
+      (p, idx) => `
+    <div class="checklist-row">
+      <span>${blockerTypeIcon(p.payload.dep_type)} ${escapeHtml(p.label)}</span>
+      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">\xD7</button>
+    </div>
+  `
+    ).join("");
+    listEl.innerHTML = savedHtml + pendingHtml;
+  }
+  function removePendingBlocker(idx) {
+    detailState.pendingBlockers.splice(idx, 1);
+    if (detailState.target && detailState.target.isQueuedCreate) {
+      const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+      if (entry) {
+        entry.pendingBlockers = detailState.pendingBlockers.slice();
+        saveOutbox();
+      }
+    }
+    renderDetailBlockersRows();
+  }
+  function renderDetailBlockersList(item) {
+    const downstreamBtn = maybeById("d-downstream-btn");
+    const downstreamPanel = maybeById("d-downstream-panel");
+    const unblocksListEl = byId("d-unblocks-list");
+    detailState.blockers = (item && item.blockers || []).slice();
+    const downstream = item && item.id ? (app.stateCache.allTasks || []).filter(
+      (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).some((b) => b.dep_type === "task" && b.target_task_id === item.id)
+    ) : [];
+    renderDetailBlockersRows();
+    if (downstreamPanel) downstreamPanel.classList.remove("open");
+    if (downstream.length) {
+      if (downstreamBtn) {
+        downstreamBtn.textContent = `\u{1F513} ${downstream.length}`;
+        downstreamBtn.title = `Needed by ${downstream.length} task(s) \u2014 tap to view`;
+        downstreamBtn.style.display = "inline-block";
+      }
+      unblocksListEl.innerHTML = downstream.map(
+        (t) => `
+      <div class="blocker-item" style="margin-bottom:6px;">
+        <span onclick="openDetailModal('task', '${escapeHtml(t.id)}')" style="cursor:pointer;color:var(--accent-text);font-weight:600;">\u2192 ${escapeHtml(t.title)}${idTag(t.id)}</span>
+        ${scopeBadge(t.scope)}
+      </div>
+    `
+      ).join("");
+    } else {
+      if (downstreamBtn) downstreamBtn.style.display = "none";
+      unblocksListEl.innerHTML = "";
+    }
+  }
+  function renderBlockerTaskPicker() {
+    const picker = byId("b-task-picker");
+    const raw = (inputEl("b-task-search").value || "").trim();
+    const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+    const { nextList, blockedList } = applyOutboxToView(
+      app.stateCache.projects || [],
+      app.stateCache.nextActions || [],
+      app.stateCache.blockedTasks || [],
+      app.stateCache.completedTasks || []
+    );
+    const me = app.activeUser.toLowerCase();
+    const seen = /* @__PURE__ */ new Set();
+    const candidates = [];
+    for (const t of [...nextList, ...blockedList]) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      if (detailState.target && t.id === detailState.target.id) continue;
+      if (t._queued) continue;
+      const s = (t.scope || "").toLowerCase();
+      if (s !== me && s !== "shared") continue;
+      if (!tokens.length) {
+        candidates.push({ t, score: 1 });
+      } else {
+        const res = scoreItemSearch(tokens, [
+          { text: t.title, weight: 100, isTitle: true },
+          { text: t.project_title || "", weight: 40, isTitle: false }
+        ]);
+        if (res) candidates.push({ t, score: res.score });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    if (!raw && !candidates.length) {
+      picker.style.display = "none";
+      return;
+    }
+    if (!candidates.length) {
+      picker.style.display = "block";
+      picker.innerHTML = `<div class="picker-item" style="color:var(--muted);">No matching open tasks</div>`;
+      return;
+    }
+    picker.style.display = "block";
+    picker.innerHTML = candidates.slice(0, 12).map(
+      ({ t }) => `
+    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeHtml(t.id)}', '${escapeHtml(t.title).replace(/'/g, "\\'")}')">
+      ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
+    </div>
+  `
+    ).join("");
+  }
+  function selectBlockerTask(taskId, title) {
+    detailState.selectedBlockerTaskId = taskId;
+    detailState.selectedBlockerTaskTitle = title;
+    const sel = byId("b-task-selected");
+    sel.textContent = `Selected: ${title}`;
+    sel.style.display = "block";
+    byId("b-task-picker").style.display = "none";
+  }
+  function autoGrow(el, maxPx = 140) {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, maxPx)}px`;
+  }
+  function resizeDetailHeaderFields() {
+    requestAnimationFrame(() => {
+      autoGrow(maybeById("d-title"), 220);
+      autoGrow(maybeById("d-desc"), 180);
+    });
+  }
+  function handleChatKeydown(e, inputId) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendAgentMessage(e, inputId);
+    }
+  }
+  function askOpenClawForEmailBlocker() {
+    if (!detailState.target || detailState.target.kind !== "task") return;
+    const title = textareaEl("d-title").value.trim() || detailState.target.id || "";
+    const taskId = detailState.target.id || "";
+    closeDetailModal();
+    openChatSheet();
+    const chatInput = textareaEl("chat-input");
+    chatInput.value = `Block task "${title}" (${taskId}) until `;
+    autoGrow(chatInput);
+    setTimeout(() => {
+      autoGrow(chatInput);
+      chatInput.focus();
+      chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+    }, 60);
+  }
+  function buildPendingBlockerPayload() {
+    const depType = inputEl("b-type").value;
+    if (!depType) return null;
+    const payload = { dep_type: depType, actor: app.activeUser };
+    if (depType === "task") {
+      if (!detailState.selectedBlockerTaskId) return null;
+      payload.target_task_id = detailState.selectedBlockerTaskId;
+      return payload;
+    }
+    if (depType === "date") {
+      const d = inputEl("b-date").value;
+      if (!d) return null;
+      payload.unlock_at = d;
+      return payload;
+    }
+    if (depType === "email") {
+      const desc = inputEl("b-email-desc").value.trim();
+      const q = inputEl("b-email-query").value.trim();
+      if (!desc && !q) return null;
+      payload.description = desc || `Waiting on email (${q})`;
+      payload.source_query = q;
+      return payload;
+    }
+    return null;
+  }
+  var isSubmittingBlocker = false;
+  function blockerPreviewLabel(payload) {
+    if (payload.dep_type === "task") {
+      return detailState.selectedBlockerTaskTitle || payload.target_task_id || "Task";
+    }
+    if (payload.dep_type === "date") {
+      return `Until ${payload.unlock_at}`;
+    }
+    return payload.description || payload.source_query || "Email";
+  }
+  async function submitAddBlocker() {
+    if (isSubmittingBlocker) return;
+    if (!detailState.target || detailState.target.kind !== "task") return;
+    const depType = inputEl("b-type").value;
+    const payload = buildPendingBlockerPayload();
+    if (!payload) {
+      if (depType === "task") toast("Select a prerequisite task first");
+      else if (depType === "date") toast("Pick a date first");
+      else toast("Enter a description or Gmail query, or tap Ask Agent");
+      return;
+    }
+    const label = blockerPreviewLabel(payload);
+    if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
+      detailState.pendingBlockers.push({ payload, label });
+      if (detailState.target.isQueuedCreate) {
+        const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+        if (entry) {
+          entry.pendingBlockers = detailState.pendingBlockers.slice();
+          saveOutbox();
+        }
+      }
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      return;
+    }
+    const taskId = detailState.target.id;
+    if (app.isOffline) {
+      enqueueAction({
+        kind: "add_dependency",
+        taskId,
+        payload
+      });
+      detailState.pendingBlockers.push({ payload, label: `${label} (queued)` });
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      toast("Blocker queued offline");
+      render();
+      return;
+    }
+    const btn = maybeButtonEl(`b-add-${depType}-btn`);
+    isSubmittingBlocker = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "\u2026";
+    }
+    try {
+      const created = await api(`/api/tasks/${encodeURIComponent(taskId)}/dependencies`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      detailState.blockers.push({
+        id: created && created.id ? created.id : "",
+        task_id: taskId,
+        dep_type: payload.dep_type,
+        description: created && created.description || label,
+        status: "pending"
+      });
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      toast("Blocker added");
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({
+          kind: "add_dependency",
+          taskId,
+          payload
+        });
+        detailState.pendingBlockers.push({ payload, label: `${label} (queued)` });
+        resetBlockerInputs();
+        renderDetailBlockersRows();
+        toast("Blocker queued offline");
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    } finally {
+      isSubmittingBlocker = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "+ Add";
+      }
+    }
+  }
+
   // src/household/static/ui/ts/detail-modal.ts
   var detailScopeTouched = false;
   function setDetailScopeTouched(val) {
@@ -2625,750 +3369,6 @@
     }
   }
 
-  // src/household/static/ui/ts/detail-tabs.ts
-  var detailState = {
-    target: null,
-    activeTab: "notes",
-    checklist: [],
-    editingChecklistIdx: null,
-    checklistOrdered: false,
-    tags: [],
-    blockersCount: 0,
-    selectedBlockerTaskId: null,
-    selectedBlockerTaskTitle: "",
-    blockers: [],
-    pendingBlockers: [],
-    pendingConfirmAction: null
-  };
-  function renderDetailTags() {
-    const box = maybeById("d-tag-chips");
-    if (!box) return;
-    box.innerHTML = detailState.tags.map(
-      (slug) => `
-    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" onclick="event.stopPropagation(); removeDetailTag('${escapeHtml(slug)}')" aria-label="Remove tag ${escapeHtml(slug)}">\xD7</button></span>
-  `
-    ).join("");
-  }
-  function addDetailTag(raw) {
-    const parts = String(raw || "").split(/[,\s]+/).map(normalizeTagSlug).filter(Boolean);
-    let changed = false;
-    for (const slug of parts) {
-      if (!detailState.tags.includes(slug)) {
-        detailState.tags.push(slug);
-        changed = true;
-      }
-    }
-    if (changed) renderDetailTags();
-    renderTagSuggestions(true);
-  }
-  function removeDetailTag(slug) {
-    detailState.tags = detailState.tags.filter((t) => t !== slug);
-    renderDetailTags();
-    renderTagSuggestions(false);
-  }
-  function commitPendingTagInput() {
-    const inp = maybeInputEl("d-tag-input");
-    if (!inp) return;
-    const raw = inp.value.trim();
-    if (raw) {
-      addDetailTag(raw);
-      inp.value = "";
-    }
-  }
-  function handleTagInputKeydown(e) {
-    const inp = e.target;
-    if (!inp) return;
-    if (e.key === "Enter" || e.key === "," || e.key === " ") {
-      if (inp.value.trim()) {
-        e.preventDefault();
-        commitPendingTagInput();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-      }
-    } else if (e.key === "Backspace" && !inp.value && detailState.tags.length) {
-      detailState.tags.pop();
-      renderDetailTags();
-      renderTagSuggestions(true);
-    }
-  }
-  function renderTagSuggestions(show = false) {
-    const box = maybeById("d-tag-suggestions");
-    const inp = maybeInputEl("d-tag-input");
-    if (!box || !inp) return;
-    const q = normalizeTagSlug(inp.value);
-    const candidates = collectKnownTags().filter((x) => !detailState.tags.includes(x.tag) && (!q || x.tag.includes(q))).slice(0, 8);
-    if (!candidates.length || !show && !box.classList.contains("open")) {
-      box.classList.remove("open");
-      box.innerHTML = "";
-      return;
-    }
-    box.innerHTML = candidates.map(
-      (x) => `
-    <button type="button" class="tag-sug-btn" onmousedown="event.preventDefault(); addDetailTag('${escapeHtml(x.tag)}'); document.getElementById('d-tag-input').value = ''; document.getElementById('d-tag-input').focus();">#${escapeHtml(x.tag)}</button>
-  `
-    ).join("");
-    box.classList.add("open");
-  }
-  function hideTagSuggestions() {
-    const box = maybeById("d-tag-suggestions");
-    if (box) box.classList.remove("open");
-  }
-  function setDetailTab(tabName) {
-    detailState.activeTab = tabName;
-    document.querySelectorAll("#d-tabs .detail-tab").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.dtab === tabName);
-    });
-    ["notes", "checklist", "blockers", "schedule"].forEach((name) => {
-      const pane = maybeById(`d-pane-${name}`);
-      if (pane) pane.classList.toggle("active", name === tabName);
-    });
-    const body = maybeById("detail-body");
-    if (body) body.scrollTop = 0;
-  }
-  function updateDetailTabBadges() {
-    const notesBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="notes"]');
-    const checkBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="checklist"]');
-    const blockBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="blockers"]');
-    const schedBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="schedule"]');
-    if (notesBtn) {
-      const hasNotes = Boolean((textareaEl("d-notes").value || "").trim());
-      notesBtn.innerHTML = hasNotes ? `Notes<span class="tab-dot"></span>` : "Notes";
-    }
-    if (checkBtn) {
-      if (detailState.checklist.length) {
-        const doneCount = detailState.checklist.filter((i) => i.done).length;
-        checkBtn.textContent = `List ${doneCount}/${detailState.checklist.length}`;
-      } else {
-        checkBtn.textContent = "Checklist";
-      }
-    }
-    if (blockBtn) {
-      blockBtn.textContent = detailState.blockersCount > 0 ? `Blockers (${detailState.blockersCount})` : "Blockers";
-    }
-    if (schedBtn) {
-      const freqVal = maybeById("d-repeat-freq")?.value || "";
-      const hasSched = Boolean(
-        maybeInputEl("d-defer")?.value || maybeInputEl("d-remind")?.value || freqVal && freqVal !== "none"
-      );
-      schedBtn.innerHTML = hasSched ? `Schedule<span class="tab-dot"></span>` : "Schedule";
-    }
-  }
-  function makeChecklistId() {
-    return `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
-  }
-  function syncLocalChecklistCache(taskId, list, ordered = detailState.checklistOrdered) {
-    for (const arr of [
-      app.stateCache.allTasks,
-      app.stateCache.nextActions,
-      app.stateCache.blockedTasks,
-      app.stateCache.completedTasks
-    ]) {
-      if (!Array.isArray(arr)) continue;
-      const found = arr.find((t) => t.id === taskId);
-      if (found) {
-        found.metadata = { ...found.metadata || {}, checklist: list, checklist_ordered: Boolean(ordered) };
-      }
-    }
-    saveCache();
-    render();
-  }
-  async function persistChecklistOps(ops) {
-    if (!ops || !ops.length) return;
-    const target = detailState.target;
-    if (!target || target.mode !== "edit" || target.kind !== "task" || !target.id) {
-      return;
-    }
-    const taskId = target.id;
-    const cleanList = detailState.checklist.map((i) => ({
-      id: i.id || "",
-      text: i.text,
-      done: i.done
-    }));
-    if (target.isQueuedCreate) {
-      const entry = app.outbox.find((o) => o.id === taskId && o.kind === "create_task");
-      if (entry && entry.payload) {
-        entry.payload.metadata = {
-          ...entry.payload.metadata || {},
-          checklist: cleanList,
-          checklist_ordered: detailState.checklistOrdered
-        };
-        saveOutbox();
-        render();
-      }
-      return;
-    }
-    const payload = {
-      ops,
-      actor: app.activeUser
-    };
-    syncLocalChecklistCache(taskId, cleanList, detailState.checklistOrdered);
-    if (app.isOffline) {
-      enqueueAction({ kind: "checklist_ops", taskId, payload });
-      return;
-    }
-    try {
-      const updated = await api(`/api/tasks/${encodeURIComponent(taskId)}/checklist`, {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-      if (updated && updated.metadata) {
-        const serverList = Array.isArray(updated.metadata.checklist) ? updated.metadata.checklist.map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) })).filter((i) => i.text) : cleanList;
-        const serverOrdered = Boolean(updated.metadata.checklist_ordered);
-        if (detailState.target && detailState.target.id === taskId) {
-          detailState.checklist = serverList;
-          detailState.checklistOrdered = serverOrdered;
-          if (updated.updated_at) detailState.target.loadedUpdatedAt = updated.updated_at;
-          renderDetailChecklist();
-        }
-        syncLocalChecklistCache(taskId, serverList, serverOrdered);
-      }
-    } catch (rawErr) {
-      const err = rawErr;
-      if (isConnectivityError(err)) {
-        setOffline(true);
-        enqueueAction({ kind: "checklist_ops", taskId, payload });
-      } else {
-        toast(`Error saving checklist: ${err.message}`);
-      }
-    }
-  }
-  function renderDetailChecklist() {
-    const box = byId("d-checklist-items");
-    const footer = maybeById("d-checklist-footer");
-    const clearBtn = maybeById("d-clear-checked-btn");
-    document.querySelectorAll("#d-checklist-mode-seg .detail-tab").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.cmode === (detailState.checklistOrdered ? "ordered" : "unordered"));
-    });
-    const newInp = maybeInputEl("d-checklist-new");
-    if (newInp) {
-      newInp.placeholder = detailState.checklistOrdered ? "Add step(s), comma-separated..." : "Add item(s), comma-separated...";
-    }
-    const doneCount = detailState.checklist.filter((i) => i.done).length;
-    updateDetailTabBadges();
-    if (footer && clearBtn) {
-      footer.style.display = !detailState.checklistOrdered && doneCount > 0 ? "block" : "none";
-      clearBtn.textContent = `Clear checked (${doneCount})`;
-    }
-    if (!detailState.checklist.length) {
-      box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
-      return;
-    }
-    const indexed = detailState.checklist.map((item, idx) => ({ item, idx }));
-    const renderRowText = (item, idx) => {
-      if (detailState.editingChecklistIdx === idx) {
-        return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" onkeydown="handleChecklistEditKey(event, ${idx})" onblur="commitChecklistEdit(${idx})" />`;
-      }
-      return `<span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
-    };
-    const renderEditBtn = (idx) => detailState.editingChecklistIdx === idx ? "" : `<button type="button" class="mini-btn" style="padding:2px 6px;" onclick="startEditChecklistItem(${idx})" aria-label="Edit item" title="Edit">\u270E</button>`;
-    if (detailState.checklistOrdered) {
-      const lastIdx = detailState.checklist.length - 1;
-      box.innerHTML = indexed.map(
-        ({ item, idx }) => `
-      <div class="checklist-row ${item.done ? "done" : ""}">
-        <div class="checklist-step-num">${idx + 1}.</div>
-        <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
-        ${renderRowText(item, idx)}
-        ${renderEditBtn(idx)}
-        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} onclick="moveChecklistItem(${idx}, -1)" aria-label="Move up" title="Move up">\u2191</button>
-        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} onclick="moveChecklistItem(${idx}, 1)" aria-label="Move down" title="Move down">\u2193</button>
-        <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
-      </div>
-    `
-      ).join("");
-      return;
-    }
-    const ordered = [...indexed.filter((x) => !x.item.done), ...indexed.filter((x) => x.item.done)];
-    box.innerHTML = ordered.map(
-      ({ item, idx }) => `
-    <div class="checklist-row ${item.done ? "done" : ""}">
-      <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
-      ${renderRowText(item, idx)}
-      ${renderEditBtn(idx)}
-      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
-    </div>
-  `
-    ).join("");
-  }
-  function startEditChecklistItem(idx) {
-    if (!detailState.checklist[idx]) return;
-    detailState.editingChecklistIdx = idx;
-    renderDetailChecklist();
-    const inp = maybeInputEl("checklist-edit-input");
-    if (inp) {
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
-    }
-  }
-  function handleChecklistEditKey(event, idx) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commitChecklistEdit(idx);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      cancelChecklistEdit();
-    }
-  }
-  function cancelChecklistEdit() {
-    if (detailState.editingChecklistIdx === null) return;
-    detailState.editingChecklistIdx = null;
-    renderDetailChecklist();
-  }
-  function commitChecklistEdit(idx) {
-    if (detailState.editingChecklistIdx !== idx) return;
-    const item = detailState.checklist[idx];
-    const inp = maybeInputEl("checklist-edit-input");
-    const nextText = inp ? inp.value.trim() : "";
-    detailState.editingChecklistIdx = null;
-    if (item && nextText && nextText !== item.text) {
-      const oldText = item.text;
-      item.text = nextText;
-      renderDetailChecklist();
-      persistChecklistOps([{ op: "rename", id: item.id || void 0, text: oldText, new_text: nextText }]);
-    } else {
-      renderDetailChecklist();
-    }
-  }
-  function toggleChecklistOrdered(ordered) {
-    const next = Boolean(ordered);
-    if (next === detailState.checklistOrdered) return;
-    detailState.checklistOrdered = next;
-    renderDetailChecklist();
-    persistChecklistOps([{ op: "set_ordered", ordered: detailState.checklistOrdered }]);
-  }
-  function moveChecklistItem(idx, delta) {
-    const newIdx = idx + delta;
-    if (newIdx < 0 || newIdx >= detailState.checklist.length) return;
-    detailState.editingChecklistIdx = null;
-    const item = detailState.checklist[idx];
-    detailState.checklist.splice(idx, 1);
-    detailState.checklist.splice(newIdx, 0, item);
-    renderDetailChecklist();
-    persistChecklistOps([{ op: "move", id: item.id || void 0, text: item.text, delta }]);
-  }
-  function addChecklistItem() {
-    const inp = inputEl("d-checklist-new");
-    const raw = inp.value.trim();
-    if (!raw) return;
-    const parts = raw.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
-    const ops = [];
-    for (const text of parts) {
-      const existing = detailState.checklist.find((i) => i.text.toLowerCase() === text.toLowerCase());
-      if (existing) {
-        if (existing.done) {
-          existing.done = false;
-          ops.push({ op: "add", id: existing.id || void 0, text });
-        }
-      } else {
-        const cid = makeChecklistId();
-        detailState.checklist.push({ id: cid, text, done: false });
-        ops.push({ op: "add", id: cid, text });
-      }
-    }
-    inp.value = "";
-    if (ops.length) {
-      renderDetailChecklist();
-      persistChecklistOps(ops);
-    }
-    inp.focus();
-  }
-  function toggleChecklistItem(idx) {
-    const item = detailState.checklist[idx];
-    if (!item) return;
-    detailState.editingChecklistIdx = null;
-    item.done = !item.done;
-    renderDetailChecklist();
-    persistChecklistOps([{ op: "set_done", id: item.id || void 0, text: item.text, done: item.done }]);
-  }
-  function removeChecklistItem(idx) {
-    const item = detailState.checklist[idx];
-    if (!item) return;
-    detailState.editingChecklistIdx = null;
-    detailState.checklist.splice(idx, 1);
-    renderDetailChecklist();
-    persistChecklistOps([{ op: "remove", id: item.id || void 0, text: item.text }]);
-  }
-  function clearCheckedItems() {
-    const checkedIds = detailState.checklist.filter((i) => i.done && i.id).map((i) => i.id);
-    const before = detailState.checklist.length;
-    detailState.checklist = detailState.checklist.filter((i) => !i.done);
-    if (detailState.checklist.length !== before) {
-      renderDetailChecklist();
-      persistChecklistOps([{ op: "clear_checked", ids: checkedIds.length ? checkedIds : void 0 }]);
-      toast("Cleared checked items");
-    }
-  }
-  function setBlockerType(type) {
-    const t = type || "task";
-    inputEl("b-type").value = t;
-    document.querySelectorAll("#b-type-seg .detail-tab").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.btype === t);
-    });
-    byId("b-task-wrap").style.display = t === "task" ? "block" : "none";
-    byId("b-date-wrap").style.display = t === "date" ? "block" : "none";
-    byId("b-email-wrap").style.display = t === "email" ? "block" : "none";
-  }
-  function resetBlockerInputs() {
-    detailState.selectedBlockerTaskId = null;
-    detailState.selectedBlockerTaskTitle = "";
-    inputEl("b-task-search").value = "";
-    byId("b-task-selected").style.display = "none";
-    byId("b-task-picker").style.display = "none";
-    inputEl("b-date").value = "";
-    inputEl("b-email-desc").value = "";
-    inputEl("b-email-query").value = "";
-    const testBox = maybeById("b-email-test-result");
-    if (testBox) {
-      testBox.style.display = "none";
-      testBox.innerHTML = "";
-    }
-  }
-  async function testEmailBlockerQuery(explicitQuery = null) {
-    const q = (explicitQuery !== null ? explicitQuery : inputEl("b-email-query").value).trim();
-    const box = maybeById("b-email-test-result");
-    if (!q) {
-      toast("Enter a Gmail query to test");
-      return;
-    }
-    if (box) {
-      box.style.display = "block";
-      box.textContent = `Testing Gmail query: ${q} \u2026`;
-    }
-    try {
-      const memberParam = app.activeUser ? `&member=${encodeURIComponent(app.activeUser)}` : "";
-      const res = await api(
-        `/api/gmail/test-query?q=${encodeURIComponent(q)}&max_results=3${memberParam}`,
-        {},
-        15e3
-      );
-      const matches = res.matches || [];
-      if (box) {
-        if (!matches.length) {
-          box.innerHTML = `<strong>0 recent matches</strong> for <code>${escapeHtml(res.effective_query || q)}</code>`;
-        } else {
-          const lines = matches.map(
-            (m) => `<div style="margin-top:3px;">\u2022 <strong>${escapeHtml(m.subject)}</strong> <span style="opacity:0.8;">(${escapeHtml(m.from)})</span></div>`
-          ).join("");
-          box.innerHTML = `<strong>${matches.length} recent match${matches.length === 1 ? "" : "es"}</strong> for <code>${escapeHtml(res.effective_query || q)}</code>${lines}`;
-        }
-      }
-    } catch (rawErr) {
-      const err = rawErr;
-      if (box) {
-        box.innerHTML = `<span style="color:var(--danger);">Test failed: ${escapeHtml(err.message)}</span>`;
-      } else {
-        toast(`Test failed: ${err.message}`);
-      }
-    }
-  }
-  async function editEmailBlockerQuery(depId) {
-    const b = detailState.blockers.find((x) => x.id === depId);
-    if (!b) return;
-    const next = prompt("Edit Gmail query for this email blocker:", b.source_query || "");
-    if (next === null) return;
-    try {
-      const updated = await api(`/api/dependencies/${encodeURIComponent(depId)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ source_query: next.trim(), actor: app.activeUser })
-      });
-      b.source_query = updated.source_query || "";
-      renderDetailBlockersRows();
-      refresh();
-      toast("Updated Gmail query");
-    } catch (rawErr) {
-      const err = rawErr;
-      toast(`Error updating query: ${err.message}`);
-    }
-  }
-  function toggleDownstreamPanel(forceOpen = null) {
-    const panel = maybeById("d-downstream-panel");
-    if (!panel) return;
-    const open = forceOpen !== null ? forceOpen : !panel.classList.contains("open");
-    panel.classList.toggle("open", open);
-  }
-  function renderDetailBlockersRows() {
-    const listEl = byId("d-blockers-list");
-    const total = detailState.blockers.length + detailState.pendingBlockers.length;
-    detailState.blockersCount = total;
-    updateDetailTabBadges();
-    if (!total) {
-      listEl.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No active blockers.</div>`;
-      return;
-    }
-    const savedHtml = detailState.blockers.map((b) => {
-      const isEmail = b.dep_type === "email";
-      const queryLine = isEmail ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">Query: ${b.source_query ? escapeHtml(b.source_query) : "(none)"}</div>` : "";
-      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeHtml(b.source_query).replace(/'/g, "\\'")}')">Test</button>` : "") : "";
-      return `
-      <div class="checklist-row" style="align-items:flex-start;">
-        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
-        <div style="display:flex;gap:4px;flex-shrink:0;">
-          ${emailBtns}
-          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">\xD7</button>` : ""}
-        </div>
-      </div>`;
-    }).join("");
-    const pendingHtml = detailState.pendingBlockers.map(
-      (p, idx) => `
-    <div class="checklist-row">
-      <span>${blockerTypeIcon(p.payload.dep_type)} ${escapeHtml(p.label)}</span>
-      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">\xD7</button>
-    </div>
-  `
-    ).join("");
-    listEl.innerHTML = savedHtml + pendingHtml;
-  }
-  function removePendingBlocker(idx) {
-    detailState.pendingBlockers.splice(idx, 1);
-    if (detailState.target && detailState.target.isQueuedCreate) {
-      const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
-      if (entry) {
-        entry.pendingBlockers = detailState.pendingBlockers.slice();
-        saveOutbox();
-      }
-    }
-    renderDetailBlockersRows();
-  }
-  function renderDetailBlockersList(item) {
-    const downstreamBtn = maybeById("d-downstream-btn");
-    const downstreamPanel = maybeById("d-downstream-panel");
-    const unblocksListEl = byId("d-unblocks-list");
-    detailState.blockers = (item && item.blockers || []).slice();
-    const downstream = item && item.id ? (app.stateCache.allTasks || []).filter(
-      (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).some((b) => b.dep_type === "task" && b.target_task_id === item.id)
-    ) : [];
-    renderDetailBlockersRows();
-    if (downstreamPanel) downstreamPanel.classList.remove("open");
-    if (downstream.length) {
-      if (downstreamBtn) {
-        downstreamBtn.textContent = `\u{1F513} ${downstream.length}`;
-        downstreamBtn.title = `Needed by ${downstream.length} task(s) \u2014 tap to view`;
-        downstreamBtn.style.display = "inline-block";
-      }
-      unblocksListEl.innerHTML = downstream.map(
-        (t) => `
-      <div class="blocker-item" style="margin-bottom:6px;">
-        <span onclick="openDetailModal('task', '${escapeHtml(t.id)}')" style="cursor:pointer;color:var(--accent-text);font-weight:600;">\u2192 ${escapeHtml(t.title)}${idTag(t.id)}</span>
-        ${scopeBadge(t.scope)}
-      </div>
-    `
-      ).join("");
-    } else {
-      if (downstreamBtn) downstreamBtn.style.display = "none";
-      unblocksListEl.innerHTML = "";
-    }
-  }
-  function renderBlockerTaskPicker() {
-    const picker = byId("b-task-picker");
-    const raw = (inputEl("b-task-search").value || "").trim();
-    const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
-    const { nextList, blockedList } = applyOutboxToView(
-      app.stateCache.projects || [],
-      app.stateCache.nextActions || [],
-      app.stateCache.blockedTasks || [],
-      app.stateCache.completedTasks || []
-    );
-    const me = app.activeUser.toLowerCase();
-    const seen = /* @__PURE__ */ new Set();
-    const candidates = [];
-    for (const t of [...nextList, ...blockedList]) {
-      if (seen.has(t.id)) continue;
-      seen.add(t.id);
-      if (detailState.target && t.id === detailState.target.id) continue;
-      if (t._queued) continue;
-      const s = (t.scope || "").toLowerCase();
-      if (s !== me && s !== "shared") continue;
-      if (!tokens.length) {
-        candidates.push({ t, score: 1 });
-      } else {
-        const res = scoreItemSearch(tokens, [
-          { text: t.title, weight: 100, isTitle: true },
-          { text: t.project_title || "", weight: 40, isTitle: false }
-        ]);
-        if (res) candidates.push({ t, score: res.score });
-      }
-    }
-    candidates.sort((a, b) => b.score - a.score);
-    if (!raw && !candidates.length) {
-      picker.style.display = "none";
-      return;
-    }
-    if (!candidates.length) {
-      picker.style.display = "block";
-      picker.innerHTML = `<div class="picker-item" style="color:var(--muted);">No matching open tasks</div>`;
-      return;
-    }
-    picker.style.display = "block";
-    picker.innerHTML = candidates.slice(0, 12).map(
-      ({ t }) => `
-    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeHtml(t.id)}', '${escapeHtml(t.title).replace(/'/g, "\\'")}')">
-      ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
-    </div>
-  `
-    ).join("");
-  }
-  function selectBlockerTask(taskId, title) {
-    detailState.selectedBlockerTaskId = taskId;
-    detailState.selectedBlockerTaskTitle = title;
-    const sel = byId("b-task-selected");
-    sel.textContent = `Selected: ${title}`;
-    sel.style.display = "block";
-    byId("b-task-picker").style.display = "none";
-  }
-  function autoGrow(el, maxPx = 140) {
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, maxPx)}px`;
-  }
-  function resizeDetailHeaderFields() {
-    requestAnimationFrame(() => {
-      autoGrow(maybeById("d-title"), 220);
-      autoGrow(maybeById("d-desc"), 180);
-    });
-  }
-  function handleChatKeydown(e, inputId) {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      sendAgentMessage(e, inputId);
-    }
-  }
-  function askOpenClawForEmailBlocker() {
-    if (!detailState.target || detailState.target.kind !== "task") return;
-    const title = textareaEl("d-title").value.trim() || detailState.target.id || "";
-    const taskId = detailState.target.id || "";
-    closeDetailModal();
-    openChatSheet();
-    const chatInput = textareaEl("chat-input");
-    chatInput.value = `Block task "${title}" (${taskId}) until `;
-    autoGrow(chatInput);
-    setTimeout(() => {
-      autoGrow(chatInput);
-      chatInput.focus();
-      chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
-    }, 60);
-  }
-  function buildPendingBlockerPayload() {
-    const depType = inputEl("b-type").value;
-    if (!depType) return null;
-    const payload = { dep_type: depType, actor: app.activeUser };
-    if (depType === "task") {
-      if (!detailState.selectedBlockerTaskId) return null;
-      payload.target_task_id = detailState.selectedBlockerTaskId;
-      return payload;
-    }
-    if (depType === "date") {
-      const d = inputEl("b-date").value;
-      if (!d) return null;
-      payload.unlock_at = d;
-      return payload;
-    }
-    if (depType === "email") {
-      const desc = inputEl("b-email-desc").value.trim();
-      const q = inputEl("b-email-query").value.trim();
-      if (!desc && !q) return null;
-      payload.description = desc || `Waiting on email (${q})`;
-      payload.source_query = q;
-      return payload;
-    }
-    return null;
-  }
-  var isSubmittingBlocker = false;
-  function blockerPreviewLabel(payload) {
-    if (payload.dep_type === "task") {
-      return detailState.selectedBlockerTaskTitle || payload.target_task_id || "Task";
-    }
-    if (payload.dep_type === "date") {
-      return `Until ${payload.unlock_at}`;
-    }
-    return payload.description || payload.source_query || "Email";
-  }
-  async function submitAddBlocker() {
-    if (isSubmittingBlocker) return;
-    if (!detailState.target || detailState.target.kind !== "task") return;
-    const depType = inputEl("b-type").value;
-    const payload = buildPendingBlockerPayload();
-    if (!payload) {
-      if (depType === "task") toast("Select a prerequisite task first");
-      else if (depType === "date") toast("Pick a date first");
-      else toast("Enter a description or Gmail query, or tap Ask Agent");
-      return;
-    }
-    const label = blockerPreviewLabel(payload);
-    if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
-      detailState.pendingBlockers.push({ payload, label });
-      if (detailState.target.isQueuedCreate) {
-        const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
-        if (entry) {
-          entry.pendingBlockers = detailState.pendingBlockers.slice();
-          saveOutbox();
-        }
-      }
-      resetBlockerInputs();
-      renderDetailBlockersRows();
-      return;
-    }
-    const taskId = detailState.target.id;
-    if (app.isOffline) {
-      enqueueAction({
-        kind: "add_dependency",
-        taskId,
-        payload
-      });
-      detailState.pendingBlockers.push({ payload, label: `${label} (queued)` });
-      resetBlockerInputs();
-      renderDetailBlockersRows();
-      toast("Blocker queued offline");
-      render();
-      return;
-    }
-    const btn = maybeButtonEl(`b-add-${depType}-btn`);
-    isSubmittingBlocker = true;
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "\u2026";
-    }
-    try {
-      const created = await api(`/api/tasks/${encodeURIComponent(taskId)}/dependencies`, {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-      detailState.blockers.push({
-        id: created && created.id ? created.id : "",
-        task_id: taskId,
-        dep_type: payload.dep_type,
-        description: created && created.description || label,
-        status: "pending"
-      });
-      resetBlockerInputs();
-      renderDetailBlockersRows();
-      toast("Blocker added");
-      refresh();
-    } catch (rawErr) {
-      const err = rawErr;
-      if (isConnectivityError(err)) {
-        setOffline(true);
-        enqueueAction({
-          kind: "add_dependency",
-          taskId,
-          payload
-        });
-        detailState.pendingBlockers.push({ payload, label: `${label} (queued)` });
-        resetBlockerInputs();
-        renderDetailBlockersRows();
-        toast("Blocker queued offline");
-        render();
-      } else {
-        toast(`Error: ${err.message}`);
-      }
-    } finally {
-      isSubmittingBlocker = false;
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "+ Add";
-      }
-    }
-  }
-
   // src/household/static/ui/ts/agent-live.ts
   async function sendAgentMessage(e, inputId = "chat-input") {
     e.preventDefault();
@@ -3571,7 +3571,7 @@
       return;
     }
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      toast("On iPhone: tap Share \u2192 Add to Home Screen first");
+      toast("Install to your Home Screen first (Safari: Share \u2192 Add to Home Screen; Chrome: \u22EE \u2192 Install app)");
       return;
     }
     try {
@@ -3610,7 +3610,7 @@
         body: JSON.stringify({ scope: app.activeUser, subscription: sub.toJSON() })
       });
       await updateAlertButtonState();
-      toast(`iPhone alerts enabled for ${app.activeUser}!`);
+      toast(`Push alerts enabled for ${app.activeUser}!`);
     } catch (rawErr) {
       const err = rawErr;
       toast(`Alerts error: ${err.message}`);
@@ -3663,8 +3663,55 @@
       requestAnimationFrame(scrollFocusedInputIntoView);
     }
   }
+  function initAndroidBackNavigation() {
+    if (typeof window.history?.pushState !== "function" || typeof MutationObserver === "undefined") {
+      return;
+    }
+    const overlays = [
+      { id: "confirm-modal", close: () => closeDeleteConfirm(true) },
+      { id: "detail-modal", close: () => closeDetailModal() },
+      { id: "prefs-modal", close: () => closePrefsModal() },
+      { id: "chat-sheet", close: () => closeChatSheet() },
+      { id: "notifications-sheet", close: () => closeNotificationsSheet() },
+      { id: "activity-sheet", close: () => closeActivitySheet() },
+      { id: "trash-sheet", close: () => closeTrashSheet() }
+    ];
+    let hasSentinel = false;
+    const getTopOpen = () => {
+      for (const entry of overlays) {
+        if (maybeById(entry.id)?.classList.contains("open")) {
+          return entry;
+        }
+      }
+      return null;
+    };
+    const ensureSentinel = () => {
+      if (!hasSentinel && getTopOpen()) {
+        window.history.pushState({ hhOverlay: true }, "");
+        hasSentinel = true;
+      }
+    };
+    const observer = new MutationObserver(() => {
+      ensureSentinel();
+    });
+    for (const entry of overlays) {
+      const el = maybeById(entry.id);
+      if (el) {
+        observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+      }
+    }
+    window.addEventListener("popstate", () => {
+      hasSentinel = false;
+      const top = getTopOpen();
+      if (top) {
+        top.close();
+        ensureSentinel();
+      }
+    });
+  }
   function boot() {
     initPullToRefresh();
+    initAndroidBackNavigation();
     setInterval(async () => {
       if (document.visibilityState === "hidden") return;
       if (!app.isOffline && app.outbox.length === 0) return;

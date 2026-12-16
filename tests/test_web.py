@@ -33,6 +33,7 @@ def test_pwa_static_assets(tmp_path: Path) -> None:
         "/apple-touch-icon.png",
         "/icon-192.png",
         "/icon-512.png",
+        "/badge-96.png",
         "/favicon-32.png",
         "/favicon-64.png",
     ):
