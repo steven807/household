@@ -854,16 +854,28 @@
       transition: opacity 0.15s ease;
     }
 
-    .check-btn:hover,
-    .check-btn:focus-visible {
-      border-color: var(--success);
-      background: var(--success-bg);
-      color: var(--success);
+    @media (hover: hover) and (pointer: fine) {
+      .check-btn:hover {
+        border-color: var(--muted);
+        background: var(--bg);
+        color: var(--text);
+      }
+
+      .check-btn:hover svg {
+        opacity: 0.72;
+      }
+
+      .check-btn.is-done:hover {
+        border-color: var(--check-done-bg);
+        background: var(--check-done-bg);
+        color: var(--check-done-fg);
+        opacity: 0.85;
+      }
     }
 
-    .check-btn:hover svg,
-    .check-btn:focus-visible svg {
-      opacity: 1;
+    .check-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
 
     .check-btn:active {
@@ -878,14 +890,6 @@
 
     .check-btn.is-done svg {
       opacity: 1;
-    }
-
-    .check-btn.is-done:hover,
-    .check-btn.is-done:focus-visible {
-      border-color: var(--check-done-bg);
-      background: var(--check-done-bg);
-      color: var(--check-done-fg);
-      opacity: 0.85;
     }
 
     /* Full-screen Sheets (Agent, Search, Project Tasks) */
