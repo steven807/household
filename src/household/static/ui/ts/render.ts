@@ -1,0 +1,849 @@
+/** Main dashboard renderer, task/project cards, filter bar, search scoring, and tab navigation. */
+
+import { syncInlineQuickAdd } from "./actions";
+import { byId, maybeById, maybeInputEl } from "./dom";
+import {
+  blockerDeadEndWaiveBtn,
+  blockerStateNoteHtml,
+  blockerTypeIcon,
+  cardPriorityClass,
+  checklistBadge,
+  collectTagsFromTasks,
+  constraintWarningBadge,
+  escapeHtml,
+  getTaskTags,
+  idTag,
+  normalizeTagSlug,
+  otherScopeBadge,
+  priorityBadge,
+  reminderBadge,
+  repeatBadge,
+  sharedTitleIcon,
+  tagBadgesHtml,
+  unblocksBadge,
+} from "./format";
+import type { TagCount } from "./format";
+import { app, defaultFilterState, hasActiveFilter } from "./state";
+import { applyOutboxToView } from "./sync";
+import type { Project, Task } from "./types";
+
+type CardState = "next" | "blocked" | "done";
+
+interface SearchField {
+  text: string;
+  weight: number;
+  isTitle: boolean;
+}
+
+interface SearchScore {
+  score: number;
+  snippet: string;
+}
+
+interface DueInfo {
+  ymd: string;
+  dt: Date;
+  dayDiff: number;
+}
+
+interface UpcomingEntry {
+  task: Task;
+  state: CardState;
+  due: DueInfo;
+}
+
+export function render(): void {
+  const content = byId("content");
+  const { projList, nextList, blockedList, doneList } = applyOutboxToView(
+    app.stateCache.projects || [],
+    app.stateCache.nextActions || [],
+    app.stateCache.blockedTasks || [],
+    app.stateCache.completedTasks || []
+  );
+  const matchScope = (item: { scope?: string }): boolean => {
+    const s = (item.scope || "").toLowerCase();
+    const me = app.activeUser.toLowerCase();
+    return s === me || s === "shared";
+  };
+
+  function renderTaskCard(t: Task, state: CardState, { hideProject = false } = {}): string {
+    if (state === "done") {
+      return `
+        <div class="card">
+          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+            <div class="card-title" style="text-decoration:line-through;color:var(--muted);">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}</div>
+            <div class="meta-row">
+              ${otherScopeBadge(t.scope)}
+              ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+              ${t.completed_at ? `<span class="badge badge-neutral">Done ${escapeHtml(t.completed_at.slice(0, 10))}</span>` : ""}
+              ${repeatBadge(t.recurrence)}
+              ${tagBadgesHtml(t)}
+              ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+            </div>
+          </div>
+          ${t._queued ? "" : `<button type="button" class="check-btn is-done" onclick="reopenTask('${escapeHtml(t.id)}', this)" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+        </div>
+      `;
+    }
+    if (state === "blocked") {
+      return `
+        <div class="card ${cardPriorityClass(t.effective_priority)}">
+          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+            <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            <div class="meta-row">
+              ${priorityBadge(t.effective_priority, t.due_escalated)}
+              ${otherScopeBadge(t.scope)}
+              ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+              ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+              ${constraintWarningBadge(t.constraint_warnings)}
+              ${checklistBadge(t.metadata)}
+              ${reminderBadge(t.remind_at, t.reminded_at)}
+              ${repeatBadge(t.recurrence)}
+              ${t.metadata && t.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+              ${tagBadgesHtml(t)}
+            </div>
+            <div class="blocker-list">
+              ${(t.blockers || [])
+                .map(
+                  (b) => `
+                <div class="blocker-item">
+                  <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}</span>
+                  ${blockerDeadEndWaiveBtn(b)}
+                </div>
+              `
+                )
+                .join("")}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    return `
+      <div class="card ${cardPriorityClass(t.effective_priority)}">
+        <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+          <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+          ${t.description ? `<div class="card-desc">${escapeHtml(t.description)}</div>` : ""}
+          <div class="meta-row">
+            ${priorityBadge(t.effective_priority, t.due_escalated)}
+            ${otherScopeBadge(t.scope)}
+            ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+            ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+            ${constraintWarningBadge(t.constraint_warnings)}
+            ${checklistBadge(t.metadata)}
+            ${reminderBadge(t.remind_at, t.reminded_at)}
+            ${repeatBadge(t.recurrence)}
+            ${t.metadata && t.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+            ${tagBadgesHtml(t)}
+            ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+          </div>
+        </div>
+        ${t._queued ? "" : `<button type="button" class="check-btn" onclick="completeTask('${escapeHtml(t.id)}', this)" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+      </div>
+    `;
+  }
+
+  function renderGroupedTaskList({
+    next = [],
+    blocked = [],
+    done = [],
+    hideProject = false,
+    emptyText = "No tasks.",
+  }: {
+    next?: Task[];
+    blocked?: Task[];
+    done?: Task[];
+    hideProject?: boolean;
+    emptyText?: string;
+  }): string {
+    const groups: Array<{ title: string; state: CardState; items: Task[] }> = [
+      { title: "Next", state: "next" as CardState, items: next },
+      { title: "Blocked", state: "blocked" as CardState, items: blocked },
+      { title: "Completed", state: "done" as CardState, items: done },
+    ].filter((g) => g.items.length > 0);
+    if (!groups.length) {
+      return `<div class="empty">${emptyText}</div>`;
+    }
+    if (groups.length === 1) {
+      const g = groups[0];
+      return g.items.map((t) => renderTaskCard(t, g.state, { hideProject })).join("");
+    }
+    return groups
+      .map(
+        (g) =>
+          `<div class="proj-section-title">${g.title} (${g.items.length})</div>` +
+          g.items.map((t) => renderTaskCard(t, g.state, { hideProject })).join("")
+      )
+      .join("");
+  }
+
+  function renderUpcomingTaskList({
+    next = [],
+    blocked = [],
+    done = [],
+    hideProject = false,
+  }: {
+    next?: Task[];
+    blocked?: Task[];
+    done?: Task[];
+    hideProject?: boolean;
+  }): string {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayYear = now.getFullYear();
+    const prioRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
+    const stateRank: Record<CardState, number> = { next: 0, blocked: 1, done: 2 };
+
+    const parseDue = (raw: string | null | undefined): DueInfo | null => {
+      if (!raw) return null;
+      const ymd = String(raw).trim().slice(0, 10);
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+      if (!m) return null;
+      const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      const dayDiff = Math.round((dt.getTime() - todayStart.getTime()) / 86400000);
+      return { ymd, dt, dayDiff };
+    };
+
+    const entries: UpcomingEntry[] = [];
+    const buckets: Array<[CardState, Task[]]> = [
+      ["next", next],
+      ["blocked", blocked],
+      ["done", done],
+    ];
+    for (const [state, list] of buckets) {
+      for (const t of list) {
+        const due = parseDue(t.due_at);
+        if (!due) continue;
+        entries.push({ task: t, state, due });
+      }
+    }
+
+    const sortEntries = (arr: UpcomingEntry[]): UpcomingEntry[] =>
+      arr.sort((a, b) => {
+        if (a.due.ymd !== b.due.ymd) return a.due.ymd.localeCompare(b.due.ymd);
+        if (stateRank[a.state] !== stateRank[b.state]) return stateRank[a.state] - stateRank[b.state];
+        const pa = prioRank[a.task.effective_priority || a.task.priority || "medium"] ?? 1;
+        const pb = prioRank[b.task.effective_priority || b.task.priority || "medium"] ?? 1;
+        if (pa !== pb) return pa - pb;
+        const wa = a.task.priority_warning ? 0 : 1;
+        const wb = b.task.priority_warning ? 0 : 1;
+        if (wa !== wb) return wa - wb;
+        return (a.task.title || "").localeCompare(b.task.title || "");
+      });
+
+    const fmtDayLabel = (due: DueInfo): string => {
+      if (due.dayDiff === 0) return "Today";
+      if (due.dayDiff === 1) return "Tomorrow";
+      const opts: Intl.DateTimeFormatOptions =
+        due.dt.getFullYear() === todayYear
+          ? { weekday: "short", month: "short", day: "numeric" }
+          : { weekday: "short", month: "short", day: "numeric", year: "numeric" };
+      return due.dt.toLocaleDateString(undefined, opts);
+    };
+
+    const groupByDay = (list: UpcomingEntry[]): Array<{ label: string; items: UpcomingEntry[] }> => {
+      const map = new Map<string, { label: string; items: UpcomingEntry[] }>();
+      for (const entry of sortEntries(list)) {
+        let bucket = map.get(entry.due.ymd);
+        if (!bucket) {
+          bucket = { label: fmtDayLabel(entry.due), items: [] };
+          map.set(entry.due.ymd, bucket);
+        }
+        bucket.items.push(entry);
+      }
+      return Array.from(map.values());
+    };
+
+    const overdue = sortEntries(entries.filter((e) => e.due.dayDiff < 0));
+    const within7 = entries.filter((e) => e.due.dayDiff >= 0 && e.due.dayDiff <= 7);
+    const later = entries.filter((e) => e.due.dayDiff > 7);
+
+    const sections: string[] = [];
+    if (overdue.length) {
+      sections.push(
+        `<div class="proj-section-title overdue">Overdue (${overdue.length})</div>` +
+          overdue.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+      );
+    }
+    for (const g of groupByDay(within7)) {
+      sections.push(
+        `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` +
+          g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+      );
+    }
+
+    let html = sections.length ? sections.join("") : `<div class="empty">Nothing due in the next 7 days.</div>`;
+
+    if (later.length) {
+      const caret = app.filterState.showLater ? "▾" : "▸";
+      html += `<button type="button" class="later-toggle-btn" onclick="toggleFilterShowLater()">${caret} Later (${later.length})</button>`;
+      if (app.filterState.showLater) {
+        html += groupByDay(later)
+          .map(
+            (g) =>
+              `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` +
+              g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+          )
+          .join("");
+      }
+    }
+    return html;
+  }
+
+  const rawQuery = app.filterState.query.trim();
+  const rawTokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const searchTokens = rawTokens.filter((tok) => tok !== "#");
+  const activeProj = app.filterState.projectId
+    ? projList.find((p) => p.id === app.filterState.projectId) || null
+    : null;
+  if (app.filterState.projectId && !activeProj) {
+    app.filterState.projectId = null;
+  }
+
+  const taskMatches = (t: Task): boolean => {
+    if (!activeProj && !matchScope(t)) return false;
+    if (activeProj && t.project_id !== activeProj.id) return false;
+    if (app.filterState.tags.length) {
+      const tTags = getTaskTags(t);
+      if (!app.filterState.tags.every((slug) => tTags.includes(slug))) return false;
+    }
+    if (searchTokens.length) {
+      const notes = (t.metadata && t.metadata.notes) || "";
+      const blockerText = (t.blockers || []).map((b) => b.description || "").join(" ");
+      const tagText = getTaskTags(t)
+        .map((x) => `#${x}`)
+        .join(" ");
+      const res = scoreItemSearch(searchTokens, [
+        { text: t.title, weight: 100, isTitle: true },
+        { text: tagText, weight: 95, isTitle: false },
+        { text: t.project_title || "", weight: 45, isTitle: false },
+        { text: t.description, weight: 50, isTitle: false },
+        { text: notes, weight: 35, isTitle: false },
+        { text: blockerText, weight: 30, isTitle: false },
+      ]);
+      if (!res) return false;
+    }
+    return true;
+  };
+
+  const baseBlockedPool = activeProj
+    ? (app.stateCache.allTasks || []).filter(
+        (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0 && taskMatches(t)
+      )
+    : blockedList.filter(taskMatches);
+  const baseDonePool = doneList.filter(taskMatches);
+  const visibleBlockedCount = baseBlockedPool.length;
+  const visibleDoneCount = baseDonePool.length;
+
+  const inViewScope = (t: Task): boolean => (activeProj ? t.project_id === activeProj.id : matchScope(t));
+  const tagPool = app.filterState.includeDone
+    ? doneList.filter(inViewScope)
+    : app.filterState.blockedOnly
+      ? activeProj
+        ? (app.stateCache.allTasks || []).filter(
+            (t) =>
+              t.project_id === activeProj.id &&
+              (t.status === "todo" || t.status === "in_progress") &&
+              (t.blockers || []).length > 0
+          )
+        : blockedList.filter(matchScope)
+      : activeProj
+        ? (app.stateCache.allTasks || []).filter(
+            (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress")
+          )
+        : app.filterState.upcoming
+          ? [...nextList.filter(matchScope), ...blockedList.filter(matchScope)]
+          : nextList.filter(matchScope);
+  const viewTags = collectTagsFromTasks(tagPool);
+  syncFilterBarUI(projList, visibleBlockedCount, visibleDoneCount, viewTags);
+  const visibleLists = projList.filter((p) => p.status === "list" && matchScope(p));
+  const tabListsBtn = maybeById("tab-lists");
+  if (tabListsBtn) {
+    tabListsBtn.style.display = visibleLists.length > 0 || app.activeTab === "lists" ? "" : "none";
+  }
+
+  if (hasActiveFilter()) {
+    // If the user only typed "#" to browse tags with no other filters, keep showing the current tab underneath
+    if (
+      !app.filterState.projectId &&
+      !app.filterState.tags.length &&
+      !app.filterState.upcoming &&
+      !app.filterState.blockedOnly &&
+      !app.filterState.includeDone &&
+      rawTokens.length === 1 &&
+      rawTokens[0] === "#"
+    ) {
+      // Fall through to current tab while tag picker is shown in filter bar
+    } else {
+      const proj = activeProj;
+      const allSource = proj ? app.stateCache.allTasks || [] : [];
+      const fNext =
+        app.filterState.includeDone || app.filterState.blockedOnly
+          ? []
+          : proj
+            ? allSource.filter(
+                (t) =>
+                  (t.status === "todo" || t.status === "in_progress") &&
+                  !(t.blockers || []).length &&
+                  taskMatches(t)
+              )
+            : nextList.filter(taskMatches);
+      const fBlocked = app.filterState.includeDone ? [] : baseBlockedPool;
+      const fDone = app.filterState.includeDone ? baseDonePool : [];
+
+      // When searching free text without a project, tag, or active view, also include matching Projects
+      let matchingProjHtml = "";
+      if (
+        !proj &&
+        !app.filterState.tags.length &&
+        !app.filterState.upcoming &&
+        !app.filterState.blockedOnly &&
+        !app.filterState.includeDone &&
+        searchTokens.length
+      ) {
+        const matchedProjs = projList.filter((p) => {
+          if (!matchScope(p)) return false;
+          const notes = (p.metadata && p.metadata.notes) || "";
+          return Boolean(
+            scoreItemSearch(searchTokens, [
+              { text: p.title, weight: 100, isTitle: true },
+              { text: p.description, weight: 50, isTitle: false },
+              { text: notes, weight: 35, isTitle: false },
+            ])
+          );
+        });
+        if (matchedProjs.length) {
+          matchingProjHtml =
+            `<div class="proj-section-title">Projects (${matchedProjs.length})</div>` +
+            matchedProjs
+              .map(
+                (p) => `
+              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
+                <div class="card-body">
+                  <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
+                  ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+                  <div class="meta-row">
+                    <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
+                    ${priorityBadge(p.priority)}
+                    ${otherScopeBadge(p.scope)}
+                  </div>
+                </div>
+              </div>
+            `
+              )
+              .join("");
+        }
+      }
+
+      const emptyMsg = app.filterState.includeDone
+        ? proj || app.filterState.tags.length || searchTokens.length
+          ? "No matching completed tasks."
+          : "No completed tasks yet."
+        : app.filterState.blockedOnly && !proj && !app.filterState.tags.length && !searchTokens.length
+          ? "Nothing is currently blocked."
+          : "No matching open tasks.";
+
+      syncInlineQuickAdd(proj);
+
+      const taskHtml = app.filterState.upcoming
+        ? renderUpcomingTaskList({
+            next: fNext,
+            blocked: fBlocked,
+            done: fDone,
+            hideProject: Boolean(proj),
+          })
+        : renderGroupedTaskList({
+            next: fNext,
+            blocked: fBlocked,
+            done: fDone,
+            hideProject: Boolean(proj),
+            emptyText: matchingProjHtml ? "" : emptyMsg,
+          });
+      content.innerHTML =
+        matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
+      return;
+    }
+  }
+
+  syncInlineQuickAdd(null);
+
+  if (app.activeTab === "next") {
+    content.innerHTML = renderGroupedTaskList({
+      next: nextList.filter(matchScope),
+      emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now.",
+    });
+  } else {
+    const items = projList.filter(matchScope);
+    if (!items.length) {
+      content.innerHTML = `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+      return;
+    }
+    const renderProjectCard = (p: Project): string => {
+      const allProjTasks = (app.stateCache.allTasks || []).filter((t) => t.project_id === p.id);
+      const nNext = allProjTasks.filter(
+        (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
+      ).length;
+      const nBlocked = allProjTasks.filter(
+        (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
+      ).length;
+      const nDone = allProjTasks.filter((t) => t.status === "done").length;
+      const isList = p.status === "list";
+      const countParts: string[] = [];
+      if (nNext)
+        countParts.push(
+          `${nNext} ${isList ? (nNext === 1 ? "item" : "items") : p.status === "active" ? "next" : "open"}`
+        );
+      if (nBlocked) countParts.push(`${nBlocked} blocked`);
+      if (!countParts.length && nDone) countParts.push(`${nDone} done`);
+      if (!countParts.length) countParts.push(isList ? "0 items" : "0 tasks");
+      const cardClick = p._queued
+        ? `openDetailModal('project', '${escapeHtml(p.id)}')`
+        : `openProjectTasks('${escapeHtml(p.id)}')`;
+      return `
+      <div class="card card-project ${cardPriorityClass(p.priority)}">
+        <div class="proj-header-row">
+          <div class="card-body" onclick="${cardClick}">
+            <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge badge-neutral compact-only">${escapeHtml(countParts.join(" · "))}</span></div>
+            ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+            <div class="meta-row">
+              ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
+              ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
+              ${otherScopeBadge(p.scope)}
+              <span class="badge badge-neutral">${escapeHtml(countParts.join(" · "))}</span>
+              ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+              ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+            </div>
+          </div>
+          <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+        </div>
+      </div>
+    `;
+    };
+
+    const activeProjs = items.filter((p) => p.status === "active");
+    const listProjs = items.filter((p) => p.status === "list");
+    const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
+    if (app.activeTab === "lists") {
+      if (!listProjs.length) {
+        content.innerHTML = `<div class="empty">No lists yet. Tap "+ Add" to create one.</div>`;
+        return;
+      }
+      content.innerHTML = listProjs.map(renderProjectCard).join("");
+      return;
+    }
+    const sections: string[] = [];
+    if (activeProjs.length) {
+      sections.push(
+        (otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") +
+          activeProjs.map(renderProjectCard).join("")
+      );
+    }
+    if (otherProjs.length) {
+      sections.push(
+        `<div class="proj-section-title">On Hold / Completed (${otherProjs.length})</div>` +
+          otherProjs.map(renderProjectCard).join("")
+      );
+    }
+    content.innerHTML = sections.length
+      ? sections.join("")
+      : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+  }
+}
+
+export function syncFilterBarUI(
+  projList: Project[] = app.stateCache.projects || [],
+  blockedCount = 0,
+  doneCount = 0,
+  viewTags: TagCount[] = []
+): void {
+  const bar = maybeById("filter-bar");
+  const chips = maybeById("filter-chips");
+  const inp = maybeInputEl("filter-input");
+  const actionsRow = bar ? bar.querySelector<HTMLElement>(".filter-bar-actions") : null;
+  const upcomingBtn = maybeById("filter-upcoming-btn");
+  const blockedBtn = maybeById("filter-blocked-btn");
+  const doneBtn = maybeById("filter-done-btn");
+  const picker = maybeById("filter-tag-picker");
+  if (!bar) return;
+
+  const visible = app.filterState.open || hasActiveFilter();
+  bar.classList.toggle("active", visible);
+  const searchBtn = maybeById("search-btn");
+  if (searchBtn) searchBtn.classList.toggle("active", visible);
+  if (!visible) return;
+
+  const chipHtml: string[] = [];
+  if (app.filterState.projectId) {
+    const proj = projList.find((p) => p.id === app.filterState.projectId);
+    const label = proj ? proj.title : app.filterState.projectId;
+    chipHtml.push(
+      `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeProjectFilter()" aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
+    );
+  }
+  for (const slug of app.filterState.tags) {
+    chipHtml.push(
+      `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeTagFilter('${escapeHtml(slug)}')" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
+    );
+  }
+  if (chips) chips.innerHTML = chipHtml.join("");
+  if (inp && document.activeElement !== inp && inp.value !== app.filterState.query) {
+    inp.value = app.filterState.query;
+  }
+  if (upcomingBtn) {
+    upcomingBtn.style.display = "";
+    upcomingBtn.classList.toggle("active", Boolean(app.filterState.upcoming));
+  }
+  if (blockedBtn) {
+    blockedBtn.textContent = blockedCount ? `Blocked (${blockedCount})` : "Blocked";
+    blockedBtn.style.display = "";
+    blockedBtn.classList.toggle("active", Boolean(app.filterState.blockedOnly));
+  }
+  if (doneBtn) {
+    doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
+    doneBtn.style.display = "";
+    doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
+  }
+  if (actionsRow) actionsRow.style.display = "";
+
+  // Show #tag pills matching the current view (count > 0), keeping selected tags highlighted in-place
+  if (picker) {
+    const tokens = app.filterState.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hashTok = tokens.find((tok) => tok.startsWith("#"));
+    const countByTag = new Map(viewTags.map((x) => [x.tag, x.count]));
+    const combined = viewTags.slice();
+    for (const selected of app.filterState.tags) {
+      if (!countByTag.has(selected)) {
+        combined.push({ tag: selected, count: 0 });
+      }
+    }
+    let showTags: TagCount[] = [];
+    if (hashTok !== undefined) {
+      const prefix = normalizeTagSlug(hashTok);
+      showTags = combined.filter((x) => !prefix || x.tag.includes(prefix));
+    } else {
+      showTags = combined.slice(0, 12);
+    }
+    if (showTags.length) {
+      picker.innerHTML =
+        `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` +
+        showTags
+          .map((x) => {
+            const active = app.filterState.tags.includes(x.tag);
+            return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" onclick="toggleTagFilter('${escapeHtml(x.tag)}')">#${escapeHtml(x.tag)} (${x.count})</button>`;
+          })
+          .join("");
+      picker.classList.add("open");
+    } else {
+      picker.classList.remove("open");
+      picker.innerHTML = "";
+    }
+  }
+}
+
+export function toggleFilterBar(): void {
+  if (app.filterState.open && !hasActiveFilter()) {
+    app.filterState.open = false;
+    syncTabHighlights();
+    render();
+    return;
+  }
+  app.filterState.open = true;
+  syncTabHighlights();
+  render();
+  const inp = maybeInputEl("filter-input");
+  if (inp)
+    setTimeout(() => {
+      inp.focus();
+      inp.select();
+    }, 30);
+}
+
+export function onFilterInput(val: string): void {
+  app.filterState.query = val;
+  app.filterState.open = true;
+  syncTabHighlights();
+  render();
+}
+
+export function handleFilterInputKeydown(e: KeyboardEvent): void {
+  const target = e.target as HTMLInputElement | null;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    clearAllFilters();
+  } else if (e.key === "Backspace" && (!target || !target.value)) {
+    if (app.filterState.tags.length) {
+      app.filterState.tags.pop();
+      syncTabHighlights();
+      render();
+    } else if (app.filterState.projectId) {
+      app.filterState.projectId = null;
+      syncTabHighlights();
+      render();
+    } else if (app.filterState.includeDone) {
+      app.filterState.includeDone = false;
+      syncTabHighlights();
+      render();
+    } else if (app.filterState.blockedOnly) {
+      app.filterState.blockedOnly = false;
+      syncTabHighlights();
+      render();
+    } else if (app.filterState.upcoming) {
+      app.filterState.upcoming = false;
+      app.filterState.showLater = false;
+      syncTabHighlights();
+      render();
+    }
+  }
+}
+
+export function toggleFilterBlocked(): void {
+  const next = !app.filterState.blockedOnly;
+  app.filterState.blockedOnly = next;
+  if (next) {
+    app.filterState.upcoming = false;
+    app.filterState.showLater = false;
+    app.filterState.includeDone = false;
+    app.filterState.open = true;
+  }
+  syncTabHighlights();
+  render();
+}
+
+export function toggleFilterDone(): void {
+  const next = !app.filterState.includeDone;
+  app.filterState.includeDone = next;
+  if (next) {
+    app.filterState.upcoming = false;
+    app.filterState.showLater = false;
+    app.filterState.blockedOnly = false;
+    app.filterState.open = true;
+  }
+  syncTabHighlights();
+  render();
+}
+
+export function toggleFilterUpcoming(): void {
+  const next = !app.filterState.upcoming;
+  app.filterState.upcoming = next;
+  if (!next) {
+    app.filterState.showLater = false;
+  } else {
+    app.filterState.blockedOnly = false;
+    app.filterState.includeDone = false;
+    app.filterState.open = true;
+  }
+  syncTabHighlights();
+  render();
+}
+
+export function removeUpcomingFilter(): void {
+  app.filterState.upcoming = false;
+  app.filterState.showLater = false;
+  if (!hasActiveFilter()) app.filterState.open = false;
+  syncTabHighlights();
+  render();
+}
+
+export function toggleFilterShowLater(): void {
+  app.filterState.showLater = !app.filterState.showLater;
+  render();
+}
+
+export function removeProjectFilter(): void {
+  app.filterState.projectId = null;
+  if (!hasActiveFilter()) app.filterState.open = false;
+  syncTabHighlights();
+  render();
+}
+
+export function removeTagFilter(slug: string): void {
+  app.filterState.tags = app.filterState.tags.filter((t) => t !== slug);
+  if (!hasActiveFilter()) app.filterState.open = false;
+  syncTabHighlights();
+  render();
+}
+
+export function clearAllFilters(): void {
+  app.filterState = defaultFilterState();
+  const inp = maybeInputEl("filter-input");
+  if (inp) inp.value = "";
+  syncTabHighlights();
+  render();
+}
+
+export function fuzzySubseqMatch(haystack: string, needle: string): boolean {
+  let hi = 0;
+  for (let ni = 0; ni < needle.length; ni++) {
+    const ch = needle[ni];
+    hi = haystack.indexOf(ch, hi);
+    if (hi === -1) return false;
+    hi++;
+  }
+  return true;
+}
+
+export function scoreItemSearch(tokens: string[], fields: SearchField[]): SearchScore | null {
+  let total = 0;
+  let matchedSnippet = "";
+  for (const tok of tokens) {
+    let best = 0;
+    for (const f of fields) {
+      const lower = (f.text || "").toLowerCase();
+      if (!lower) continue;
+      const idx = lower.indexOf(tok);
+      if (idx !== -1) {
+        const pts = f.weight + (idx === 0 ? 15 : 0);
+        if (pts > best) {
+          best = pts;
+          if (!f.isTitle && !matchedSnippet) {
+            const start = Math.max(0, idx - 24);
+            const end = Math.min(f.text.length, idx + tok.length + 56);
+            matchedSnippet =
+              (start > 0 ? "…" : "") +
+              f.text.slice(start, end).replace(/\s+/g, " ").trim() +
+              (end < f.text.length ? "…" : "");
+          }
+        }
+      } else if (f.isTitle && tok.length >= 2 && fuzzySubseqMatch(lower, tok)) {
+        const pts = Math.floor(f.weight * 0.4);
+        if (pts > best) best = pts;
+      }
+    }
+    if (best === 0) return null;
+    total += best;
+  }
+  return { score: total, snippet: matchedSnippet };
+}
+
+export function syncTabHighlights(): void {
+  const filtering =
+    hasActiveFilter() &&
+    !(
+      !app.filterState.projectId &&
+      !app.filterState.tags.length &&
+      !app.filterState.upcoming &&
+      !app.filterState.blockedOnly &&
+      !app.filterState.includeDone &&
+      app.filterState.query.trim() === "#"
+    );
+  (["next", "projects", "lists"] as const).forEach((t) => {
+    const el = maybeById(`tab-${t}`);
+    if (el) el.classList.toggle("active", !filtering && t === app.activeTab);
+  });
+}
+
+export function openProjectTasks(projectId: string): void {
+  app.filterState.open = true;
+  app.filterState.projectId = projectId;
+  app.filterState.query = "";
+  const inp = maybeInputEl("filter-input");
+  if (inp) inp.value = "";
+  syncTabHighlights();
+  render();
+  const sa = maybeById("scroll-area");
+  if (sa) sa.scrollTop = 0;
+}
+
+export function toggleFilterIncludeDone(checked: boolean): void {
+  app.filterState.includeDone = Boolean(checked);
+  render();
+}

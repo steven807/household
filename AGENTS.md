@@ -36,8 +36,8 @@ This file gives AI coding sessions repository-specific context, code invariants,
 - `src/household/mcp_server.py` — `hh-mcp` stdio MCP server (`mcp` v2 `MCPServer`) registered in OpenClaw as `household`.
 - `src/household/types.py` — shared `TypedDict` domain models (`TaskDict`, `ProjectDict`, `DependencyDict`, `ChecklistItem`, `RecurrenceDict`, etc.).
 - `src/household/notifications.py` — VAPID key management, cross-user push helpers, and Apple/browser Web Push delivery (logged to `activity_log`).
-- `src/household/ui.py` — PWA HTML assembler (stitches `src/household/static/ui/` in memory with mtime caching + `ETag`; CLI `python -m household.ui --check [--output ...]`).
-- `src/household/web.py` + `src/household/static/` — `hh-web` FastAPI server and zero-CDN PWA (`ui/` modular HTML/CSS/JS parts, `manifest.webmanifest`, `sw.js`, `icon.svg`).
+- `src/household/ui.py` — PWA HTML assembler (stitches `src/household/static/ui/` in memory with mtime caching + `ETag`; CLI `python -m household.ui --check [--build] [--output ...]`).
+- `src/household/web.py` + `src/household/static/` — `hh-web` FastAPI server and zero-CDN PWA (`ui/ts/*.ts` strict TypeScript sources compiled to `ui/dist/app.js` via `esbuild`, `ui/styles/*.css`, `ui/body.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`).
 - `src/household/gmail_client.py` — strictly read-only Gmail API client + query policy + prompt-injection framing.
 - `src/household/monitor.py` — automated email blocker checker, task reminders, and per-member Morning Briefing push digest.
 - `deploy/` — `com.household.web.plist` (macOS LaunchAgent template), `household-web.service` (Linux systemd user unit template), `household_config.example.json`.
@@ -45,15 +45,18 @@ This file gives AI coding sessions repository-specific context, code invariants,
 
 ## 4. Common Dev Commands
 ```zsh
-# Run full test suite & static type checker (fast, uses isolated tmp SQLite DBs & config)
+# Run full test suite & static type checkers (fast, uses isolated tmp SQLite DBs & config)
 .venv/bin/pytest -v
 .venv/bin/mypy src tests
+
+# Type-check & rebuild the TypeScript PWA bundle after editing src/household/static/ui/ts/*.ts
+npm run check          # runs `tsc --noEmit` + `esbuild` -> src/household/static/ui/dist/app.js
 
 # Reload OpenClaw MCP tools after editing mcp_server.py, or inspect OpenClaw logs
 openclaw gateway restart
 openclaw logs --limit 40
 ```
-*(For `hh web`, `hh monitor`, `hh backup`, and all other `hh` CLI commands, run `.venv/bin/hh skill`. Note: HTML/JS edits in `src/household/static/` reload without restarting `hh-web`.)*
+*(For `hh web`, `hh monitor`, `hh backup`, and all other `hh` CLI commands, run `.venv/bin/hh skill`. Note: CSS/HTML edits and rebuilt `dist/app.js` in `src/household/static/ui/` reload without restarting `hh-web`.)*
 
 ## 5. Managing OpenClaw for Household
 - **API key & billing:** OpenClaw reads `GEMINI_API_KEY` from `~/.openclaw/.env` (`0600`). Use a **Tier 1 paid** Google AI Studio API key with a monthly spend cap at `https://ai.studio/spend`. After rotating the key in `~/.openclaw/.env`, run `openclaw gateway restart`.

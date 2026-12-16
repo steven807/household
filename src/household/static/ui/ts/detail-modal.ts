@@ -1,0 +1,956 @@
+/** Unified Create/Edit detail modal for Tasks and Projects, plus delete/confirm dialogs. */
+
+import { clearBlocker, refresh, reopenTask, updateProjectField } from "./actions";
+import {
+  blockerPreviewLabel,
+  buildPendingBlockerPayload,
+  commitPendingTagInput,
+  detailState,
+  hideTagSuggestions,
+  renderDetailBlockersList,
+  renderDetailBlockersRows,
+  renderDetailChecklist,
+  renderDetailTags,
+  resetBlockerInputs,
+  resizeDetailHeaderFields,
+  setBlockerType,
+  setDetailTab,
+  toggleDownstreamPanel,
+  updateDetailTabBadges,
+} from "./detail-tabs";
+import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, selectEl, textareaEl } from "./dom";
+import {
+  escapeHtml,
+  getTaskTags,
+  idTag,
+  isoToLocalInputValue,
+  localInputValueToIso,
+  readRepeatFromForm,
+  renderMarkdown,
+  writeRepeatToForm,
+} from "./format";
+import { openProjectTasks, render } from "./render";
+import { app, getSharedScopeName, hasActiveFilter, saveOutbox, toast } from "./state";
+import { api, applyOutboxToView, enqueueAction, isConnectivityError, setOffline } from "./sync";
+import type { ApiError, Project, Task } from "./types";
+
+let detailScopeTouched = false;
+
+export function setDetailScopeTouched(val: boolean): void {
+  detailScopeTouched = val;
+}
+
+export function defaultScopeForProject(projectId: string | null): string {
+  if (projectId) {
+    const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);
+    if (proj && (proj.scope || "").toLowerCase() === getSharedScopeName().toLowerCase()) {
+      return getSharedScopeName();
+    }
+  }
+  return app.activeUser;
+}
+
+export function onDetailProjectChange(): void {
+  syncPriorityInheritLabel();
+  if (detailState.target && detailState.target.mode === "create") {
+    const projId = selectEl("d-project").value;
+    if (!detailScopeTouched) {
+      selectEl("d-scope").value = defaultScopeForProject(projId);
+    }
+    if (detailState.target.kind === "task") {
+      const inList = isListProject(projId);
+      byId("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+      textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+    }
+  }
+}
+
+export function setDetailPriority(val: string): void {
+  inputEl("d-priority").value = val || "inherit";
+  syncPriorityInheritLabel();
+}
+
+export function syncPriorityInheritLabel(): void {
+  const projId = selectEl("d-project").value;
+  const cur = inputEl("d-priority").value || "inherit";
+  const projBtn = maybeById("d-prio-project-btn");
+  let projPrio = "medium";
+  if (projId) {
+    const proj = (app.stateCache.projects || []).find((p) => p.id === projId);
+    projPrio = (proj && proj.priority ? proj.priority : "medium").toLowerCase();
+  }
+  if (projBtn) {
+    if (projId) {
+      const shortLabel = projPrio === "high" ? "High" : projPrio === "low" ? "Low" : "Med";
+      projBtn.textContent = `Project (${shortLabel})`;
+      projBtn.style.display = "block";
+      projBtn.classList.remove("prio-low", "prio-medium", "prio-high");
+      projBtn.classList.add(`prio-${projPrio}`);
+    } else {
+      projBtn.style.display = "none";
+    }
+  }
+  // When there is no project, an 'inherit' value evaluates to Medium -> highlight Medium cleanly
+  const visualVal = !projId && cur === "inherit" ? "medium" : cur;
+  document.querySelectorAll<HTMLButtonElement>("#d-prio-seg .prio-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.prio === visualVal);
+  });
+}
+
+let notesEditing = true;
+
+export function toggleNotesEdit(forceEdit: boolean | null = null): void {
+  const textarea = textareaEl("d-notes");
+  const preview = byId("d-notes-preview");
+  const btn = byId("d-notes-toggle");
+  const hasNotes = Boolean(textarea.value.trim());
+
+  notesEditing = forceEdit !== null ? forceEdit : !notesEditing;
+  if (!hasNotes) notesEditing = true;
+
+  if (notesEditing) {
+    preview.style.display = "none";
+    textarea.style.display = "block";
+    btn.style.display = hasNotes ? "inline-block" : "none";
+    btn.textContent = "Preview";
+  } else {
+    preview.innerHTML = renderMarkdown(textarea.value);
+    preview.style.display = "block";
+    textarea.style.display = "none";
+    btn.style.display = "inline-block";
+    btn.textContent = "Edit";
+  }
+}
+
+export function visibleProjectsForUser(includeProjectId: string | null = null): Project[] {
+  const me = app.activeUser.toLowerCase();
+  return (app.stateCache.projects || []).filter((p) => {
+    const s = (p.scope || "").toLowerCase();
+    return s === me || s === "shared" || Boolean(includeProjectId && p.id === includeProjectId);
+  });
+}
+
+export function isListProject(projectId: string | null | undefined): boolean {
+  if (!projectId) return false;
+  const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);
+  return Boolean(proj && proj.status === "list");
+}
+
+export function syncUnifiedKind(): void {
+  if (!detailState.target || detailState.target.mode !== "create") return;
+  const uiKind = selectEl("d-kind").value;
+  const isProjLike = uiKind === "project" || uiKind === "list";
+  detailState.target.kind = isProjLike ? "project" : "task";
+  if (uiKind === "list") {
+    selectEl("dp-status").value = "list";
+    byId("detail-heading").textContent = "Add List";
+    textareaEl("d-title").placeholder = "List name";
+  } else if (uiKind === "project") {
+    selectEl("dp-status").value = "active";
+    byId("detail-heading").textContent = "Add Project";
+    textareaEl("d-title").placeholder = "Project name";
+  } else {
+    const inList = isListProject(selectEl("d-project").value);
+    byId("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+    textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+  }
+  byId("d-task-quick-props").style.display = isProjLike ? "none" : "block";
+  byId("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
+  byId("dp-status-wrap").style.display = "none";
+  if (isProjLike) setDetailTab("notes");
+}
+
+export async function undoLastRepeatCompletion(): Promise<void> {
+  if (
+    !detailState.target ||
+    detailState.target.mode !== "edit" ||
+    detailState.target.kind !== "task" ||
+    !detailState.target.id
+  ) {
+    return;
+  }
+  const taskId = detailState.target.id;
+  closeDetailModal();
+  await reopenTask(taskId);
+}
+
+export function openAddModal(forcedKind: string | null = null, preselectedProjectId: string | null = null): void {
+  const inferredProjectId =
+    preselectedProjectId || (!forcedKind && app.filterState.projectId ? app.filterState.projectId : null);
+  const inferredTags = !forcedKind && app.filterState.tags.length ? app.filterState.tags.slice() : [];
+  const uiKind =
+    forcedKind ||
+    (hasActiveFilter()
+      ? "task"
+      : app.activeTab === "lists"
+        ? "list"
+        : app.activeTab === "projects"
+          ? "project"
+          : "task");
+  const kind: "task" | "project" = uiKind === "project" || uiKind === "list" ? "project" : "task";
+  detailState.target = { mode: "create", kind, id: null };
+  byId("d-kind-wrap").style.display = "block";
+  selectEl("d-kind").value = uiKind;
+  byId("d-delete-btn").style.display = "none";
+  const dpTasksBtn = maybeById("dp-tasks-btn");
+  if (dpTasksBtn) dpTasksBtn.style.display = "none";
+  byId("detail-heading").textContent =
+    uiKind === "list" ? "Add List" : uiKind === "project" ? "Add Project" : "Add Task";
+  textareaEl("d-title").value = "";
+  textareaEl("d-desc").value = "";
+  textareaEl("d-notes").value = "";
+  toggleNotesEdit(true);
+  const warnBox = byId("d-warnings");
+  warnBox.innerHTML = "";
+  warnBox.classList.remove("visible");
+
+  // Project fields
+  selectEl("dp-scope").value = app.activeUser;
+  selectEl("dp-priority").value = "medium";
+  selectEl("dp-status").value = uiKind === "list" ? "list" : "active";
+  byId("dp-status-wrap").style.display = "none";
+
+  // Task fields
+  const projSel = selectEl("d-project");
+  projSel.innerHTML =
+    `<option value="">No project</option>` +
+    visibleProjectsForUser(inferredProjectId)
+      .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`)
+      .join("");
+  projSel.value = inferredProjectId || "";
+  detailScopeTouched = false;
+  selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
+  setDetailPriority("inherit");
+  inputEl("d-defer").value = "";
+  inputEl("d-due").value = "";
+  inputEl("d-remind").value = "";
+  writeRepeatToForm("d", null);
+  const lastDoneRow = maybeById("d-last-done-row");
+  if (lastDoneRow) lastDoneRow.style.display = "none";
+  detailState.pendingBlockers = [];
+  resetBlockerInputs();
+  setBlockerType("task");
+  renderDetailBlockersList(null);
+  detailState.checklist = [];
+  detailState.editingChecklistIdx = null;
+  detailState.checklistOrdered = false;
+  detailState.tags = inferredTags;
+  renderDetailTags();
+  const tagAddInp = maybeInputEl("d-tag-input");
+  if (tagAddInp) tagAddInp.value = "";
+  hideTagSuggestions();
+  inputEl("d-checklist-new").value = "";
+  renderDetailChecklist();
+  setDetailTab("notes");
+  updateDetailTabBadges();
+  syncUnifiedKind();
+
+  byId("detail-modal").classList.add("open");
+  resizeDetailHeaderFields();
+  setTimeout(() => textareaEl("d-title").focus(), 40);
+}
+
+export function openDetailModal(
+  kind: "task" | "project",
+  id: string,
+  opts: { expandDownstream?: boolean } = {}
+): void {
+  const { projList, nextList, blockedList, doneList } = applyOutboxToView(
+    app.stateCache.projects || [],
+    app.stateCache.nextActions || [],
+    app.stateCache.blockedTasks || [],
+    app.stateCache.completedTasks || []
+  );
+  const foundProject = kind === "project" ? projList.find((p) => p.id === id) : undefined;
+  const foundTask =
+    kind === "task"
+      ? nextList.find((t) => t.id === id) ||
+        blockedList.find((t) => t.id === id) ||
+        doneList.find((t) => t.id === id) ||
+        (app.stateCache.allTasks || []).find((t) => t.id === id)
+      : undefined;
+  const item = kind === "project" ? foundProject : foundTask;
+  if (!item) {
+    toast("Item not found");
+    return;
+  }
+  const isQueuedCreate = Boolean(id && String(id).startsWith("q-"));
+  detailState.target = {
+    mode: "edit",
+    kind,
+    id,
+    isQueuedCreate,
+    loadedUpdatedAt: item.updated_at || null,
+  };
+  byId("d-kind-wrap").style.display = "none";
+  byId("d-delete-btn").style.display = "inline-block";
+  const isEditingList = kind === "project" && item.status === "list";
+  const isListTask = kind === "task" && isListProject((item as Task).project_id);
+  byId("detail-heading").innerHTML =
+    `${isEditingList ? "List" : kind === "project" ? "Project" : isListTask ? "Item" : "Task"}${idTag(id)}`;
+  const dTitleEl = textareaEl("d-title");
+  dTitleEl.placeholder = isEditingList
+    ? "List name"
+    : kind === "project"
+      ? "Project name"
+      : isListTask
+        ? "Item name"
+        : "What needs to happen?";
+  dTitleEl.value = item.title || "";
+  textareaEl("d-desc").value = item.description || "";
+  const notesText = (item.metadata && item.metadata.notes) || "";
+  textareaEl("d-notes").value = notesText;
+  toggleNotesEdit(!notesText.trim());
+  const warnBox = byId("d-warnings");
+  const warnings = kind === "task" ? (item as Task).constraint_warnings || [] : [];
+  if (warnings.length) {
+    warnBox.innerHTML = warnings.map((w) => `<div>⚠ ${escapeHtml(w)}</div>`).join("");
+    warnBox.classList.add("visible");
+  } else {
+    warnBox.innerHTML = "";
+    warnBox.classList.remove("visible");
+  }
+  const taskQuickProps = byId("d-task-quick-props");
+  const projMetaFields = byId("d-project-meta-fields");
+  const dpTasksBtn = maybeById("dp-tasks-btn");
+  if (kind === "task") {
+    const taskItem = item as Task;
+    if (dpTasksBtn) dpTasksBtn.style.display = "none";
+    taskQuickProps.style.display = "block";
+    projMetaFields.style.display = "none";
+    const projSel = selectEl("d-project");
+    projSel.innerHTML =
+      `<option value="">No project</option>` +
+      visibleProjectsForUser(taskItem.project_id)
+        .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`)
+        .join("");
+    projSel.value = taskItem.project_id || "";
+    selectEl("d-scope").value = taskItem.scope || app.activeUser;
+    setDetailPriority(taskItem.priority || "inherit");
+    inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
+    inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
+    inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
+    writeRepeatToForm("d", taskItem.recurrence);
+    const lastDoneRow = maybeById("d-last-done-row");
+    const lastDoneText = maybeById("d-last-done-text");
+    const undoRollBtn = maybeById("d-undo-roll-btn");
+    if (lastDoneRow && lastDoneText && undoRollBtn) {
+      if (taskItem.last_completed_at) {
+        lastDoneText.textContent = `Last done: ${taskItem.last_completed_at.slice(0, 10)}`;
+        undoRollBtn.style.display = taskItem.can_undo_roll ? "inline-block" : "none";
+        lastDoneRow.style.display = "flex";
+      } else {
+        lastDoneRow.style.display = "none";
+      }
+    }
+    const queuedEntry = isQueuedCreate ? app.outbox.find((o) => o.id === id && o.kind === "create_task") : null;
+    detailState.pendingBlockers =
+      queuedEntry && Array.isArray(queuedEntry.pendingBlockers)
+        ? queuedEntry.pendingBlockers.map((pb) => ({
+            payload: pb.payload || (pb as unknown as { dep_type: string }),
+            label: (pb as unknown as { label?: string }).label || "",
+          }))
+        : [];
+    resetBlockerInputs();
+    setBlockerType("task");
+    renderDetailBlockersList(taskItem);
+    if (opts && opts.expandDownstream) {
+      toggleDownstreamPanel(true);
+    }
+    const rawList = taskItem.metadata && Array.isArray(taskItem.metadata.checklist) ? taskItem.metadata.checklist : [];
+    detailState.checklist = rawList
+      .map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) }))
+      .filter((i) => i.text);
+    detailState.checklistOrdered = Boolean(taskItem.metadata && taskItem.metadata.checklist_ordered);
+    detailState.tags = getTaskTags(taskItem);
+    renderDetailTags();
+    const tagEditInp = maybeInputEl("d-tag-input");
+    if (tagEditInp) tagEditInp.value = "";
+    hideTagSuggestions();
+    inputEl("d-checklist-new").value = "";
+    renderDetailChecklist();
+    updateDetailTabBadges();
+
+    // Smart default tab: Checklist for checklist/grocery tasks, Blockers if blocked with no detailed notes, else Notes
+    const hasDetailedNotes = Boolean(notesText.trim());
+    if (detailState.checklist.length > 0) {
+      setDetailTab("checklist");
+    } else if (!hasDetailedNotes && (taskItem.blockers || []).length > 0) {
+      setDetailTab("blockers");
+    } else {
+      setDetailTab("notes");
+    }
+  } else {
+    const projItem = item as Project;
+    taskQuickProps.style.display = "none";
+    projMetaFields.style.display = "grid";
+    selectEl("dp-scope").value = projItem.scope || app.activeUser;
+    selectEl("dp-priority").value = projItem.priority || "medium";
+    selectEl("dp-status").value = projItem.status || "active";
+    byId("dp-status-wrap").style.display = "block";
+    if (dpTasksBtn) {
+      if (!isQueuedCreate) {
+        const openCount = (app.stateCache.allTasks || []).filter(
+          (t) => t.project_id === projItem.id && (t.status === "todo" || t.status === "in_progress")
+        ).length;
+        dpTasksBtn.textContent = `${projItem.status === "list" ? "Items" : "Tasks"} (${openCount})`;
+        dpTasksBtn.style.display = "inline-block";
+      } else {
+        dpTasksBtn.style.display = "none";
+      }
+    }
+    const downstreamBtn = maybeById("d-downstream-btn");
+    if (downstreamBtn) downstreamBtn.style.display = "none";
+    toggleDownstreamPanel(false);
+    setDetailTab("notes");
+  }
+  byId("detail-modal").classList.add("open");
+  resizeDetailHeaderFields();
+}
+
+export function openTasksFromProjectModal(): void {
+  if (!detailState.target || detailState.target.kind !== "project" || !detailState.target.id) return;
+  const pid = detailState.target.id;
+  closeDetailModal();
+  openProjectTasks(pid);
+}
+
+export function closeDetailModal(): void {
+  byId("detail-modal").classList.remove("open");
+  detailState.target = null;
+}
+
+export function openDeleteConfirm(): void {
+  const target = detailState.target;
+  if (!target) return;
+  const title = textareaEl("d-title").value.trim() || "this item";
+  const isProject = target.kind === "project";
+  detailState.pendingConfirmAction = { type: "delete" };
+  const confirmTitle = byId("confirm-title");
+  confirmTitle.textContent = isProject ? "Move Project to Trash?" : "Move Task to Trash?";
+  confirmTitle.style.color = "var(--danger)";
+  const cascadeWrap = byId("confirm-cascade-wrap");
+  const cascadeBox = inputEl("confirm-cascade");
+  cascadeBox.checked = false;
+  if (isProject) {
+    const taskCount = (app.stateCache.allTasks || []).filter((t) => t.project_id === target.id).length;
+    byId("confirm-message").textContent = taskCount
+      ? `Move "${title}" to Trash? Its ${taskCount} task(s) will be kept as standalone tasks unless you check the box below. You can restore it anytime from Preferences → Trash.`
+      : `Move the empty project "${title}" to Trash? You can restore it anytime from Preferences → Trash.`;
+    if (cascadeWrap.lastChild) {
+      cascadeWrap.lastChild.textContent = ` Also move all ${taskCount} task(s) in this project to Trash`;
+    }
+    cascadeWrap.style.display = taskCount > 0 ? "flex" : "none";
+  } else {
+    const downstream = (app.stateCache.allTasks || []).filter(
+      (t) =>
+        (t.status === "todo" || t.status === "in_progress") &&
+        (t.blockers || []).some((b) => b.dep_type === "task" && b.target_task_id === target.id)
+    );
+    if (downstream.length > 0) {
+      const names =
+        downstream
+          .slice(0, 3)
+          .map((t) => `"${t.title}"`)
+          .join(", ") + (downstream.length > 3 ? ` (+${downstream.length - 3} more)` : "");
+      byId("confirm-message").textContent =
+        `Move "${title}" to Trash? ${downstream.length} open task(s) depend on it (${names}) and will automatically unblock unless you also move them to Trash.`;
+      if (cascadeWrap.lastChild) {
+        cascadeWrap.lastChild.textContent = ` Also move those ${downstream.length} dependent task(s) to Trash`;
+      }
+      cascadeWrap.style.display = "flex";
+    } else {
+      byId("confirm-message").textContent =
+        `Move "${title}" to Trash? You can restore it anytime from Preferences → Trash.`;
+      cascadeWrap.style.display = "none";
+    }
+  }
+  const btn = document.querySelector<HTMLButtonElement>("#confirm-modal .danger-solid-btn");
+  if (btn) {
+    btn.textContent = "Move to Trash";
+    btn.style.background = "var(--danger)";
+  }
+  byId("confirm-modal").classList.add("open");
+}
+
+export function openClearBlockerConfirm(depId: string, depType: string, description: string): void {
+  detailState.pendingConfirmAction = { type: "clear_blocker", depId };
+  const confirmTitle = byId("confirm-title");
+  confirmTitle.textContent = "Clear Blocker?";
+  confirmTitle.style.color = "var(--danger)";
+  byId("confirm-message").textContent =
+    `Are you sure you want to manually clear [${depType}] "${description}"?`;
+  byId("confirm-cascade-wrap").style.display = "none";
+  const btn = document.querySelector<HTMLButtonElement>("#confirm-modal .danger-solid-btn");
+  if (btn) {
+    btn.textContent = "Yes, Clear";
+    btn.style.background = "var(--danger)";
+  }
+  byId("confirm-modal").classList.add("open");
+}
+
+export function closeDeleteConfirm(cancelled = true): void {
+  const action = detailState.pendingConfirmAction;
+  if (cancelled && action && action.type === "complete_project" && action.selectEl && action.prevStatus) {
+    action.selectEl.value = action.prevStatus;
+  }
+  byId("confirm-modal").classList.remove("open");
+  detailState.pendingConfirmAction = null;
+}
+
+export async function confirmDelete(): Promise<void> {
+  const action = detailState.pendingConfirmAction;
+  const checked = inputEl("confirm-cascade").checked;
+  closeDeleteConfirm(false);
+  if (!action) return;
+  if (action.type === "complete_project" && action.projectId) {
+    await updateProjectField(action.projectId, {
+      status: "completed",
+      complete_open_tasks: checked,
+    });
+    return;
+  }
+  if (action.type === "complete_project_detail" && action.projectId && action.payload) {
+    await saveProjectPatch(action.projectId, {
+      ...action.payload,
+      complete_open_tasks: checked,
+    });
+    return;
+  }
+  if (action.type === "clear_blocker" && action.depId) {
+    await clearBlocker(action.depId);
+    detailState.blockers = detailState.blockers.filter((b) => b.id !== action.depId);
+    renderDetailBlockersRows();
+    return;
+  }
+  if (!detailState.target || !detailState.target.id) return;
+  const { kind, id, isQueuedCreate } = detailState.target;
+  const deleteTasks = checked;
+
+  if (isQueuedCreate) {
+    app.outbox = app.outbox.filter((o) => o.id !== id);
+    saveOutbox();
+    toast(kind === "project" ? "Removed queued project" : "Removed queued task");
+    closeDetailModal();
+    render();
+    return;
+  }
+
+  if (kind === "project") {
+    const q = new URLSearchParams({
+      delete_tasks: deleteTasks ? "true" : "false",
+      actor: app.activeUser,
+    });
+    try {
+      await api(`/api/projects/${encodeURIComponent(id)}?${q.toString()}`, { method: "DELETE" });
+      toast("Project moved to Trash");
+      closeDetailModal();
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "delete_project", projectId: id, deleteTasks, actor: app.activeUser });
+        toast("Saved offline — will delete project when reconnected");
+        closeDetailModal();
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  } else {
+    const q = new URLSearchParams({
+      delete_downstream: deleteTasks ? "true" : "false",
+      actor: app.activeUser,
+    });
+    try {
+      const res = await api<{ downstream_deleted_ids?: string[] }>(
+        `/api/tasks/${encodeURIComponent(id)}?${q.toString()}`,
+        {
+          method: "DELETE",
+        }
+      );
+      const extra =
+        res && Array.isArray(res.downstream_deleted_ids) && res.downstream_deleted_ids.length
+          ? ` (+${res.downstream_deleted_ids.length} dependent)`
+          : "";
+      toast(`Task moved to Trash${extra}`);
+      closeDetailModal();
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "delete_task", taskId: id, deleteDownstream: deleteTasks, actor: app.activeUser });
+        toast("Saved offline — will delete task when reconnected");
+        closeDetailModal();
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+}
+
+export async function saveProjectPatch(id: string, payload: Record<string, unknown>): Promise<void> {
+  const reqPayload: Record<string, unknown> =
+    detailState.target && detailState.target.loadedUpdatedAt && !("expected_updated_at" in payload)
+      ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt }
+      : payload;
+  try {
+    await api(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(reqPayload),
+    });
+    toast("Project saved");
+    closeDetailModal();
+    refresh();
+  } catch (rawErr) {
+    const err = rawErr as ApiError;
+    if (err && err.status === 409) {
+      const overwrite = confirm(
+        "This project was updated elsewhere since you opened it.\n\nPress OK to overwrite with your changes, or Cancel to reload the latest version."
+      );
+      if (overwrite) {
+        const { expected_updated_at: _ignored, ...forcePayload } = reqPayload;
+        await api(`/api/projects/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          body: JSON.stringify(forcePayload),
+        });
+        toast("Project saved (overwrote newer changes)");
+        closeDetailModal();
+        refresh();
+      } else {
+        await refresh();
+        openDetailModal("project", id);
+        toast("Reloaded latest project");
+      }
+      return;
+    }
+    if (isConnectivityError(err)) {
+      setOffline(true);
+      const { expected_updated_at: _ignored, ...offlinePayload } = reqPayload;
+      enqueueAction({ kind: "update_project", projectId: id, payload: offlinePayload });
+      toast("Saved offline — will sync when reconnected");
+      closeDetailModal();
+      render();
+    } else {
+      toast(`Error: ${err.message}`);
+    }
+  }
+}
+
+let isSubmittingDetail = false;
+
+export async function submitDetailForm(e: Event): Promise<void> {
+  e.preventDefault();
+  if (isSubmittingDetail || !detailState.target) return;
+  const { mode, kind, id } = detailState.target;
+  const title = textareaEl("d-title").value.trim();
+  const description = textareaEl("d-desc").value.trim();
+  const notes = textareaEl("d-notes").value;
+  const saveBtn = maybeButtonEl("d-save-btn");
+
+  isSubmittingDetail = true;
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving…";
+  }
+
+  try {
+    if (kind === "project") {
+      const scope = selectEl("dp-scope").value;
+      const priority = selectEl("dp-priority").value;
+      if (mode === "create") {
+        const status = selectEl("dp-status").value || "active";
+        const payload = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
+        if (app.isOffline) {
+          enqueueAction({ kind: "create_project", payload });
+          toast("Project queued offline — will sync when reconnected");
+          closeDetailModal();
+          render();
+          return;
+        }
+        try {
+          await api("/api/projects", { method: "POST", body: JSON.stringify(payload) });
+          toast(status === "list" ? "List added" : "Project added");
+          closeDetailModal();
+          refresh();
+        } catch (rawErr) {
+          const err = rawErr as ApiError;
+          if (isConnectivityError(err)) {
+            setOffline(true);
+            enqueueAction({ kind: "create_project", payload });
+            toast("Project queued offline — will sync when reconnected");
+            closeDetailModal();
+            render();
+          } else {
+            toast(`Error: ${err.message}`);
+          }
+        }
+        return;
+      }
+      if (!id) return;
+      if (detailState.target.isQueuedCreate) {
+        const entry = app.outbox.find((o) => o.id === id && o.kind === "create_project");
+        if (entry) {
+          entry.payload = { ...entry.payload, title, description, scope, priority, metadata: { notes } };
+          saveOutbox();
+        }
+        toast("Updated queued project");
+        closeDetailModal();
+        render();
+        return;
+      }
+      const status = selectEl("dp-status").value;
+      const payload = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
+      const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
+      if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
+        const openCount = (app.stateCache.allTasks || []).filter(
+          (t) => t.project_id === id && (t.status === "todo" || t.status === "in_progress")
+        ).length;
+        if (openCount > 0) {
+          detailState.pendingConfirmAction = { type: "complete_project_detail", projectId: id, payload };
+          const confirmTitle = byId("confirm-title");
+          confirmTitle.textContent = "Complete Project?";
+          confirmTitle.style.color = "var(--text)";
+          byId("confirm-message").textContent = `"${title || id}" still has ${openCount} open task(s).`;
+          const cascadeWrap = byId("confirm-cascade-wrap");
+          const cascadeBox = inputEl("confirm-cascade");
+          cascadeBox.checked = false;
+          if (cascadeWrap.lastChild) {
+            cascadeWrap.lastChild.textContent = ` Also mark its ${openCount} open task(s) Done`;
+          }
+          cascadeWrap.style.display = "flex";
+          const btn = document.querySelector<HTMLButtonElement>("#confirm-modal .danger-solid-btn");
+          if (btn) {
+            btn.textContent = "Complete Project";
+            btn.style.background = "var(--accent)";
+          }
+          byId("confirm-modal").classList.add("open");
+          return;
+        }
+      }
+      if (app.isOffline) {
+        enqueueAction({ kind: "update_project", projectId: id, payload });
+        toast("Saved offline — will sync when reconnected");
+        closeDetailModal();
+        render();
+        return;
+      }
+      await saveProjectPatch(id, payload);
+      return;
+    }
+
+    // Task (create or edit)
+    commitPendingTagInput();
+    const dueVal = inputEl("d-due").value || null;
+    const deferVal = inputEl("d-defer").value || null;
+    const remVal = localInputValueToIso(inputEl("d-remind").value);
+    const projVal = selectEl("d-project").value || null;
+    const recVal = readRepeatFromForm("d");
+    const draftBlocker = buildPendingBlockerPayload();
+    const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
+    if (draftBlocker) stagedBlockers.push(draftBlocker);
+
+    if (mode === "create") {
+      const payload = {
+        title,
+        description,
+        project_id: projVal,
+        scope: selectEl("d-scope").value,
+        priority: inputEl("d-priority").value,
+        due_at: dueVal,
+        defer_until: deferVal,
+        recurrence: recVal,
+        remind_at: remVal,
+        tags: detailState.tags.slice(),
+        metadata: {
+          notes,
+          checklist: detailState.checklist,
+          checklist_ordered: detailState.checklistOrdered,
+        },
+        actor: app.activeUser,
+      };
+      if (app.isOffline) {
+        enqueueAction({
+          kind: "create_task",
+          payload,
+          pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) })),
+        });
+        toast("Task queued offline — will sync when reconnected");
+        closeDetailModal();
+        render();
+        return;
+      }
+      try {
+        const created = await api<{ id?: string }>("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (stagedBlockers.length && created && created.id) {
+          for (const bp of stagedBlockers) {
+            await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
+              method: "POST",
+              body: JSON.stringify(bp),
+            });
+          }
+        }
+        toast(stagedBlockers.length ? "Task & blocker(s) added" : "Task added");
+        closeDetailModal();
+        refresh();
+      } catch (rawErr) {
+        const err = rawErr as ApiError;
+        if (isConnectivityError(err)) {
+          setOffline(true);
+          enqueueAction({
+            kind: "create_task",
+            payload,
+            pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) })),
+          });
+          toast("Task queued offline — will sync when reconnected");
+          closeDetailModal();
+          render();
+        } else {
+          toast(`Error: ${err.message}`);
+        }
+      }
+      return;
+    }
+
+    if (!id) return;
+    if (detailState.target.isQueuedCreate) {
+      const entry = app.outbox.find((o) => o.id === id && o.kind === "create_task");
+      if (entry) {
+        entry.payload = {
+          ...entry.payload,
+          title,
+          description,
+          project_id: projVal,
+          scope: selectEl("d-scope").value,
+          priority: inputEl("d-priority").value,
+          due_at: dueVal,
+          defer_until: deferVal,
+          recurrence: recVal,
+          remind_at: remVal,
+          tags: detailState.tags.slice(),
+          metadata: {
+            ...((entry.payload?.metadata as Record<string, unknown>) || {}),
+            notes,
+            checklist: detailState.checklist,
+            checklist_ordered: detailState.checklistOrdered,
+          },
+        };
+        entry.pendingBlockers = stagedBlockers.map((bp, i) =>
+          detailState.pendingBlockers[i]
+            ? detailState.pendingBlockers[i]
+            : { payload: bp, label: blockerPreviewLabel(bp) }
+        );
+        saveOutbox();
+      }
+      toast("Updated queued task");
+      closeDetailModal();
+      render();
+      return;
+    }
+
+    const payload = {
+      title,
+      description,
+      project_id: projVal,
+      clear_project: !projVal,
+      scope: selectEl("d-scope").value,
+      priority: inputEl("d-priority").value,
+      due_at: dueVal,
+      clear_due_at: !dueVal,
+      defer_until: deferVal,
+      clear_defer_until: !deferVal,
+      recurrence: recVal,
+      clear_recurrence: !recVal,
+      remind_at: remVal,
+      clear_remind_at: !remVal,
+      tags: detailState.tags.slice(),
+      metadata: { notes },
+      actor: app.activeUser,
+    };
+    if (app.isOffline) {
+      enqueueAction({ kind: "update_task", taskId: id, payload });
+      if (draftBlocker) {
+        enqueueAction({
+          kind: "add_dependency",
+          taskId: id,
+          payload: draftBlocker as unknown as Record<string, unknown>,
+        });
+      }
+      toast("Saved offline — will sync when reconnected");
+      closeDetailModal();
+      render();
+      return;
+    }
+    const onlinePayload = detailState.target.loadedUpdatedAt
+      ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt }
+      : payload;
+    try {
+      await api(`/api/tasks/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(onlinePayload),
+      });
+      if (draftBlocker) {
+        await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
+          method: "POST",
+          body: JSON.stringify(draftBlocker),
+        });
+      }
+      toast(draftBlocker ? "Task & blocker saved" : "Task saved");
+      closeDetailModal();
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (err && err.status === 409) {
+        const overwrite = confirm(
+          "This task was updated elsewhere since you opened it.\n\nPress OK to overwrite with your changes, or Cancel to reload the latest version."
+        );
+        if (overwrite) {
+          await api(`/api/tasks/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          });
+          if (draftBlocker) {
+            await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
+              method: "POST",
+              body: JSON.stringify(draftBlocker),
+            });
+          }
+          toast("Task saved (overwrote newer changes)");
+          closeDetailModal();
+          refresh();
+        } else {
+          await refresh();
+          openDetailModal("task", id);
+          toast("Reloaded latest task");
+        }
+      } else if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "update_task", taskId: id, payload });
+        if (draftBlocker) {
+          enqueueAction({
+            kind: "add_dependency",
+            taskId: id,
+            payload: draftBlocker as unknown as Record<string, unknown>,
+          });
+        }
+        toast("Saved offline — will sync when reconnected");
+        closeDetailModal();
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  } finally {
+    isSubmittingDetail = false;
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "Save";
+    }
+  }
+}

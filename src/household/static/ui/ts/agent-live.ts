@@ -1,0 +1,388 @@
+/** Agent chat submission, pull-to-refresh, SSE live updates, Web Push alerts, viewport, and boot. */
+
+import { applyCompactMode, applyShowIds, refresh, setActiveUser, syncAndRefresh } from "./actions";
+import { autoGrow } from "./detail-tabs";
+import { buttonEl, byId, maybeById } from "./dom";
+import { render } from "./render";
+import {
+  app,
+  appendChatMessage,
+  applyHouseholdConfig,
+  loadHouseholdConfig,
+  openChatSheet,
+  renderChatMessages,
+  saveChatHistory,
+  toast,
+} from "./state";
+import { api, enqueueAgentMessage, isConnectivityError, setOffline, shortAgentError, updateConnectionUI } from "./sync";
+import type { ApiError } from "./types";
+
+export async function sendAgentMessage(e: Event, inputId = "chat-input"): Promise<void> {
+  e.preventDefault();
+  const input = byId<HTMLTextAreaElement | HTMLInputElement>(inputId);
+  const chatBtn = buttonEl("chat-send");
+  const message = input.value.trim();
+  if (!message) return;
+
+  const payload = { message, sender: app.activeUser };
+  input.value = "";
+  autoGrow(input);
+  appendChatMessage(app.activeUser, "user", message);
+  openChatSheet();
+
+  if (app.isOffline || app.agentStatus === "error") {
+    enqueueAgentMessage(payload);
+    appendChatMessage(
+      app.activeUser,
+      "queued",
+      app.isOffline
+        ? "Saved offline — Agent will reply automatically once reconnected."
+        : `Agent unavailable (${shortAgentError(app.agentLastError)}) — message queued. Tap Retry when ready.`
+    );
+    toast("Question queued for Agent");
+    return;
+  }
+
+  chatBtn.disabled = true;
+  chatBtn.textContent = "...";
+  appendChatMessage(app.activeUser, "agent", "Thinking...");
+  const thinkingIdx = (app.chatHistory[app.activeUser] || []).length - 1;
+
+  try {
+    const res = await api<{ reply: string }>(
+      "/api/agent",
+      { method: "POST", body: JSON.stringify(payload) },
+      120000
+    );
+    app.agentStatus = "ok";
+    app.agentLastError = "";
+    app.chatHistory[app.activeUser][thinkingIdx] = {
+      role: "agent",
+      text: res.reply,
+      ts: new Date().toISOString(),
+    };
+    saveChatHistory();
+    renderChatMessages();
+    refresh();
+  } catch (rawErr) {
+    const err = rawErr as ApiError;
+    if (err && err.isNetworkError) {
+      setOffline(true);
+      enqueueAgentMessage(payload);
+      app.chatHistory[app.activeUser][thinkingIdx] = {
+        role: "queued",
+        text: "Connection lost — saved offline and will send automatically when reconnected.",
+        ts: new Date().toISOString(),
+      };
+    } else {
+      // Backend is reachable, but Agent (OpenClaw/LLM) failed (e.g., 502 / 429 spend cap)
+      app.agentStatus = "error";
+      app.agentLastError = err.message || "Agent unavailable";
+      enqueueAgentMessage(payload);
+      app.chatHistory[app.activeUser][thinkingIdx] = {
+        role: "queued",
+        text: `Agent unavailable (${shortAgentError(app.agentLastError)}) — message queued. Tap Retry when ready.`,
+        ts: new Date().toISOString(),
+      };
+    }
+    saveChatHistory();
+    renderChatMessages();
+  } finally {
+    chatBtn.disabled = false;
+    updateConnectionUI();
+  }
+}
+
+function initPullToRefresh(): void {
+  const scroller = byId("scroll-area");
+  const ptr = byId("ptr-indicator");
+  let startY = 0;
+  let pulling = false;
+  let dist = 0;
+  const THRESHOLD = 68;
+
+  scroller.addEventListener(
+    "touchstart",
+    (e: TouchEvent) => {
+      if (scroller.scrollTop <= 0 && e.touches.length === 1) {
+        startY = e.touches[0].clientY;
+        pulling = true;
+        dist = 0;
+      }
+    },
+    { passive: true }
+  );
+
+  scroller.addEventListener(
+    "touchmove",
+    (e: TouchEvent) => {
+      if (!pulling) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 6 && scroller.scrollTop <= 0) {
+        dist = Math.min(dy * 0.55, 96);
+        ptr.style.transition = "none";
+        ptr.style.height = `${dist}px`;
+        ptr.textContent = dist >= THRESHOLD ? "Release to refresh" : "Pull down to refresh";
+      } else {
+        pulling = false;
+        ptr.style.height = "0px";
+      }
+    },
+    { passive: true }
+  );
+
+  scroller.addEventListener("touchend", async () => {
+    if (!pulling) return;
+    pulling = false;
+    ptr.style.transition = "height 0.18s ease";
+    if (dist >= THRESHOLD) {
+      ptr.style.height = "40px";
+      ptr.textContent = "Refreshing...";
+      await syncAndRefresh(false);
+      setTimeout(() => {
+        ptr.style.height = "0px";
+      }, 220);
+    } else {
+      ptr.style.height = "0px";
+    }
+    dist = 0;
+  });
+}
+
+let eventSource: EventSource | null = null;
+let isProbing = false;
+
+export async function probeConnection(): Promise<void> {
+  if (isProbing || document.visibilityState === "hidden") return;
+  isProbing = true;
+  try {
+    await api("/api/health", {}, 1500);
+    if (app.isOffline) {
+      setOffline(false);
+      await syncAndRefresh(false);
+      connectLiveUpdates();
+    }
+  } catch (err) {
+    if (isConnectivityError(err)) {
+      setOffline(true);
+    }
+  } finally {
+    isProbing = false;
+  }
+}
+
+export function connectLiveUpdates(): void {
+  if (eventSource || !("EventSource" in window)) return;
+  if (document.visibilityState === "hidden") return;
+  eventSource = new EventSource("/api/events");
+  eventSource.addEventListener("connected", () => {
+    if (app.isOffline) {
+      setOffline(false);
+      syncAndRefresh(false);
+    }
+  });
+  eventSource.addEventListener("update", () => {
+    if (!app.isSyncing) refresh();
+  });
+  eventSource.onerror = () => {
+    if (eventSource && eventSource.readyState === EventSource.CLOSED) {
+      eventSource = null;
+    }
+    if (document.visibilityState === "visible") {
+      probeConnection();
+    }
+  };
+}
+
+export function disconnectLiveUpdates(): void {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) {
+    out[i] = raw.charCodeAt(i);
+  }
+  return out;
+}
+
+export async function updateAlertButtonState(): Promise<void> {
+  const btn = maybeById("alerts-btn");
+  if (!btn) return;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    btn.textContent = "Alerts (PWA)";
+    return;
+  }
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = reg ? await reg.pushManager.getSubscription() : null;
+  if (sub) {
+    btn.textContent = "Alerts On — Tap to Send Test";
+    btn.classList.add("enabled");
+  } else {
+    btn.textContent = "Enable Alerts";
+    btn.classList.remove("enabled");
+  }
+}
+
+export async function handleAlertsClick(): Promise<void> {
+  if (app.isOffline) {
+    toast("Cannot configure alerts while offline");
+    return;
+  }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    toast("On iPhone: tap Share → Add to Home Screen first");
+    return;
+  }
+  try {
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await api("/api/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify({ scope: app.activeUser, subscription: sub.toJSON() }),
+      });
+      const res = await api<{ sent: number; errors?: string[] }>("/api/push/test", {
+        method: "POST",
+        body: JSON.stringify({ scope: app.activeUser }),
+      });
+      if (res.sent > 0) {
+        toast(`Sent test alert to ${app.activeUser} (${res.sent} device)`);
+      } else if (res.errors && res.errors.length) {
+        toast(`Alert failed: ${res.errors[0]}`);
+      } else {
+        toast(`No subscribed devices for ${app.activeUser}`);
+      }
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      toast("Notifications permission denied");
+      return;
+    }
+    const { publicKey } = await api<{ publicKey: string }>("/api/push/vapid-public-key");
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+    await api("/api/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify({ scope: app.activeUser, subscription: sub.toJSON() }),
+    });
+    await updateAlertButtonState();
+    toast(`iPhone alerts enabled for ${app.activeUser}!`);
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Alerts error: ${err.message}`);
+  }
+}
+
+function isTextInputElement(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (!el) return false;
+  if (el.tagName === "TEXTAREA") return true;
+  if (el.tagName === "INPUT") {
+    const t = (el as HTMLInputElement).type;
+    return !["checkbox", "radio", "button", "submit"].includes(t);
+  }
+  return false;
+}
+
+function scrollFocusedInputIntoView(): void {
+  const active = document.activeElement;
+  if (!active || active.id === "chat-input") return;
+  if (!isTextInputElement(active)) return;
+  try {
+    active.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  } catch {
+    try {
+      active.scrollIntoView(false);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function syncVisualViewport(scrollActive = false): void {
+  const vv = window.visualViewport;
+  const active = document.activeElement;
+  const inputFocused = isTextInputElement(active);
+  if (vv) {
+    const kbOpen = inputFocused || window.innerHeight - vv.height > 120;
+    document.body.classList.toggle("keyboard-open", kbOpen);
+    if (kbOpen) {
+      document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+      document.documentElement.style.setProperty("--vvt", `${vv.offsetTop}px`);
+    } else {
+      document.documentElement.style.setProperty("--vvh", "100dvh");
+      document.documentElement.style.setProperty("--vvt", "0px");
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+    }
+  } else {
+    document.body.classList.toggle("keyboard-open", inputFocused);
+  }
+  if (maybeById("chat-sheet")?.classList.contains("open")) {
+    const box = maybeById("chat-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+  } else if (scrollActive && inputFocused) {
+    requestAnimationFrame(scrollFocusedInputIntoView);
+  }
+}
+
+export function boot(): void {
+  initPullToRefresh();
+
+  // Background reconnect heartbeat while offline or with queued items
+  setInterval(async () => {
+    if (document.visibilityState === "hidden") return;
+    if (!app.isOffline && app.outbox.length === 0) return;
+    await probeConnection();
+  }, 15000);
+
+  window.addEventListener("offline", () => {
+    setOffline(true);
+  });
+  window.addEventListener("online", () => {
+    probeConnection();
+    connectLiveUpdates();
+    syncAndRefresh(false);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      probeConnection();
+      connectLiveUpdates();
+      syncAndRefresh(false);
+    } else {
+      disconnectLiveUpdates();
+    }
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => syncVisualViewport(true));
+    window.visualViewport.addEventListener("scroll", () => syncVisualViewport(false));
+  }
+  document.addEventListener("focusin", () => {
+    setTimeout(() => syncVisualViewport(true), 60);
+    setTimeout(() => syncVisualViewport(true), 320);
+  });
+  document.addEventListener("focusout", () => setTimeout(() => syncVisualViewport(false), 140));
+  syncVisualViewport(false);
+
+  // Boot: render cached view immediately, then sync + fetch fresh data + live SSE
+  applyHouseholdConfig();
+  setActiveUser(app.activeUser);
+  applyCompactMode();
+  applyShowIds();
+  updateConnectionUI();
+  render();
+  loadHouseholdConfig();
+  syncAndRefresh(false);
+  connectLiveUpdates();
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").then(updateAlertButtonState).catch(() => {});
+  }
+}

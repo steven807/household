@@ -13,3 +13,4 @@ data/backups/
 ops/
 exports/
 .DS_Store
+node_modules/

@@ -1,0 +1,273 @@
+/** Shared TypeScript domain and client-state models for the Household PWA. */
+
+export type Priority = "low" | "medium" | "high";
+export type TaskPriority = "low" | "medium" | "high" | "inherit";
+export type ProjectStatus = "active" | "list" | "on_hold" | "completed" | "archived";
+export type TaskStatus = "todo" | "in_progress" | "done" | "cancelled";
+export type DependencyType = "task" | "date" | "email" | "external";
+export type DependencyStatus = "pending" | "satisfied" | "waived";
+export type ActiveTab = "next" | "projects" | "lists";
+export type DetailTabName = "notes" | "checklist" | "blockers" | "schedule";
+export type AgentStatus = "ok" | "error";
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface Recurrence {
+  frequency: string;
+  interval: number;
+  mode: string;
+  lead_days: number;
+}
+
+export interface TaskMetadata {
+  notes?: string;
+  checklist?: ChecklistItem[];
+  checklist_ordered?: boolean;
+  [key: string]: unknown;
+}
+
+export interface ProjectMetadata {
+  notes?: string;
+  [key: string]: unknown;
+}
+
+export interface Dependency {
+  id: string | null;
+  task_id: string;
+  dep_type: DependencyType | string;
+  description: string;
+  status: DependencyStatus | string;
+  target_task_id?: string | null;
+  unlock_at?: string | null;
+  source_query?: string | null;
+  satisfied_at?: string | null;
+  satisfied_by?: string | null;
+  metadata?: Record<string, unknown>;
+  created_at?: string;
+  is_satisfied?: boolean;
+  target_status?: string | null;
+  target_project_status?: string | null;
+  target_project_title?: string | null;
+  task_title?: string;
+  task_scope?: string;
+  task_status?: string;
+  project_id?: string | null;
+}
+
+export interface Project {
+  id: string;
+  title: string;
+  description: string;
+  scope: string;
+  status: ProjectStatus | string;
+  priority: Priority | string;
+  metadata: ProjectMetadata;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  tasks?: Task[];
+  open_task_count?: number;
+  total_task_count?: number;
+  _queued?: boolean;
+}
+
+export interface Task {
+  id: string;
+  project_id: string | null;
+  project_title?: string | null;
+  project_scope?: string | null;
+  project_status?: string | null;
+  project_priority?: string | null;
+  title: string;
+  description: string;
+  scope: string;
+  status: TaskStatus | string;
+  priority: TaskPriority | string;
+  effective_priority: Priority | string;
+  due_escalated: boolean;
+  due_at: string | null;
+  defer_until: string | null;
+  recurrence: Recurrence | null;
+  remind_at: string | null;
+  reminded_at: string | null;
+  due_reminded_at: string | null;
+  last_completed_at: string | null;
+  can_undo_roll: boolean;
+  tags: string[];
+  metadata: TaskMetadata;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  deleted_at: string | null;
+  dependencies?: Dependency[];
+  blockers?: Dependency[];
+  is_actionable?: boolean;
+  unblocks_count?: number;
+  constraint_warnings?: string[];
+  priority_warning?: boolean;
+  _queued?: boolean;
+}
+
+export interface CompleteTaskResult {
+  task: Task | null;
+  newly_unblocked: Task[];
+  next_occurrence: Task | null;
+  rolled_in_place: boolean;
+  already_completed?: boolean;
+  already_rolled?: boolean;
+}
+
+export interface ReopenTaskResult {
+  task?: Task | null;
+  removed_spawned_task_ids?: string[];
+  rolled_back?: boolean;
+}
+
+export interface ActivityEntry {
+  id: number;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  actor: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface HouseholdConfig {
+  members: string[];
+  shared_scope: string;
+  scopes: string[];
+  admin: string;
+}
+
+export interface FilterState {
+  open: boolean;
+  projectId: string | null;
+  tags: string[];
+  query: string;
+  includeDone: boolean;
+  blockedOnly: boolean;
+  upcoming: boolean;
+  showLater: boolean;
+}
+
+export interface StateCache {
+  projects: Project[];
+  allTasks: Task[];
+  nextActions: Task[];
+  blockedTasks: Task[];
+  completedTasks: Task[];
+  lastSyncedAt: string | null;
+}
+
+export interface ChatMessage {
+  role: "user" | "agent" | "queued" | "system";
+  text: string;
+  ts: string;
+}
+
+export interface ToastOptions {
+  actionLabel?: string;
+  duration?: number;
+  onAction?: () => void;
+}
+
+export interface PendingBlockerPayload {
+  dep_type: DependencyType | string;
+  description?: string;
+  target_task_id?: string;
+  unlock_at?: string;
+  source_query?: string;
+  actor?: string;
+}
+
+export interface PendingBlockerEntry {
+  payload: PendingBlockerPayload;
+  label: string;
+}
+
+export interface ChecklistOp {
+  op: "add" | "set_done" | "remove" | "rename" | "move" | "set_ordered" | "clear_checked";
+  id?: string;
+  text?: string;
+  new_text?: string;
+  done?: boolean;
+  delta?: number;
+  ordered?: boolean;
+  ids?: string[];
+}
+
+export interface OutboxItem {
+  id: string;
+  kind:
+    | "complete_task"
+    | "reopen_task"
+    | "delete_task"
+    | "delete_project"
+    | "create_task"
+    | "create_project"
+    | "update_task"
+    | "update_project"
+    | "move_project"
+    | "checklist_ops"
+    | "add_dependency"
+    | "resolve_dep"
+    | "agent_message";
+  taskId?: string;
+  projectId?: string;
+  depId?: string;
+  tempId?: string;
+  actor?: string;
+  deleteDownstream?: boolean;
+  deleteTasks?: boolean;
+  pendingBlockers?: Array<{ payload?: PendingBlockerPayload } & Partial<PendingBlockerPayload>>;
+  payload?: Record<string, unknown>;
+  ops?: ChecklistOp[];
+  createdAt?: string;
+  attempts?: number;
+  lastError?: string;
+}
+
+export interface AgentOutboxItem {
+  id: string;
+  kind: "agent_message";
+  payload: {
+    message: string;
+    sender: string;
+  };
+  createdAt?: string;
+  attempts?: number;
+  lastError?: string;
+}
+
+export interface DetailTarget {
+  mode: "create" | "edit";
+  kind: "task" | "project";
+  id: string | null;
+  isQueuedCreate?: boolean;
+  loadedUpdatedAt?: string | null;
+}
+
+export interface PendingConfirmAction {
+  type: "delete" | "clear_blocker" | "complete_project" | "complete_project_detail";
+  kind?: "task" | "project";
+  id?: string;
+  title?: string;
+  depId?: string;
+  depType?: string;
+  description?: string;
+  projectId?: string;
+  selectEl?: HTMLSelectElement | null;
+  prevStatus?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface ApiError extends Error {
+  isNetworkError?: boolean;
+  status?: number;
+  data?: Record<string, unknown>;
+}

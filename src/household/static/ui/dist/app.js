@@ -1,0 +1,4642 @@
+"use strict";
+(() => {
+  // src/household/static/ui/ts/dom.ts
+  function byId(id) {
+    const el = document.getElementById(id);
+    if (!el) {
+      throw new Error(`Missing required DOM element #${id}`);
+    }
+    return el;
+  }
+  function maybeById(id) {
+    return document.getElementById(id);
+  }
+  function inputEl(id) {
+    return byId(id);
+  }
+  function maybeInputEl(id) {
+    return maybeById(id);
+  }
+  function selectEl(id) {
+    return byId(id);
+  }
+  function maybeSelectEl(id) {
+    return maybeById(id);
+  }
+  function textareaEl(id) {
+    return byId(id);
+  }
+  function buttonEl(id) {
+    return byId(id);
+  }
+  function maybeButtonEl(id) {
+    return maybeById(id);
+  }
+
+  // src/household/static/ui/ts/sync.ts
+  function isConnectivityError(err) {
+    if (!err || typeof err !== "object") return false;
+    const e = err;
+    if (e.isNetworkError) return true;
+    const status = e.status;
+    return status === 502 || status === 503 || status === 504 || status === 0;
+  }
+  function shortAgentError(msg) {
+    const s = String(msg || "Agent unavailable");
+    if (/spending cap|spend cap|429|too_many_requests|rate_limit/i.test(s)) {
+      return "AI spend cap / rate limit reached";
+    }
+    return s.length > 110 ? s.slice(0, 107) + "..." : s;
+  }
+  function updateConnectionUI() {
+    const dot = byId("conn-dot");
+    const banner = byId("conn-banner");
+    const bannerText = byId("conn-banner-text");
+    const agentDot = byId("agent-dot");
+    const chatBtnLabel = byId("chat-btn-label");
+    const agentBanner = byId("agent-banner");
+    const agentBannerText = byId("agent-banner-text");
+    const chatSend = buttonEl("chat-send");
+    const chatInput = textareaEl("chat-input");
+    const qCount = app.outbox.length;
+    const aCount = app.agentOutbox.length;
+    dot.classList.remove("offline", "syncing");
+    banner.classList.remove("visible", "syncing");
+    if (app.isSyncing && qCount > 0) {
+      dot.classList.add("syncing");
+      dot.title = "Syncing tasks";
+      banner.classList.add("visible", "syncing");
+      bannerText.textContent = `Reconnected \u2014 syncing ${qCount} queued task change(s)...`;
+    } else if (app.isOffline) {
+      dot.classList.add("offline");
+      dot.title = "Backend offline";
+      banner.classList.add("visible");
+      const suffix = qCount ? ` (${qCount} task change${qCount === 1 ? "" : "s"} queued)` : "";
+      bannerText.textContent = `Offline \u2014 Mac unreachable${suffix}. Changes are saved locally and will sync automatically when reconnected.`;
+    } else {
+      dot.title = "Backend connected";
+      if (qCount > 0) {
+        banner.classList.add("visible", "syncing");
+        bannerText.textContent = `${qCount} queued task change(s) waiting to sync.`;
+      }
+    }
+    agentDot.classList.remove("syncing", "queued", "error");
+    agentBanner.classList.remove("visible", "syncing");
+    chatSend.classList.remove("offline-mode");
+    chatBtnLabel.textContent = aCount > 0 ? `Agent \xB7 ${aCount}` : "Agent";
+    if (app.isAgentSyncing) {
+      agentDot.classList.add("syncing");
+      agentDot.title = "Agent syncing";
+      agentBanner.classList.add("visible", "syncing");
+      agentBannerText.textContent = `Sending ${aCount} queued Agent message(s)...`;
+    } else if (app.agentStatus === "error") {
+      agentDot.classList.add("error");
+      agentDot.title = `Agent error: ${shortAgentError(app.agentLastError)}`;
+      agentBanner.classList.add("visible");
+      const qSuffix = aCount ? ` \xB7 ${aCount} queued` : "";
+      agentBannerText.textContent = `Agent unavailable: ${shortAgentError(app.agentLastError)}${qSuffix}.`;
+      if (!chatSend.disabled) chatSend.textContent = "Queue";
+      chatSend.classList.add("offline-mode");
+      chatInput.placeholder = "Agent unavailable \u2014 queue a message...";
+    } else if (app.isOffline || aCount > 0) {
+      agentDot.classList.add("queued");
+      agentDot.title = app.isOffline ? "Agent offline" : `${aCount} Agent message(s) queued`;
+      agentBanner.classList.add("visible", ...app.isOffline ? [] : ["syncing"]);
+      agentBannerText.textContent = app.isOffline ? `Offline \u2014 ${aCount ? `${aCount} Agent message(s) queued` : "messages will queue until reconnected"}.` : `${aCount} queued Agent message(s) waiting to send.`;
+      if (app.isOffline) {
+        if (!chatSend.disabled) chatSend.textContent = "Queue";
+        chatSend.classList.add("offline-mode");
+        chatInput.placeholder = "Offline \u2014 queue a message for Agent...";
+      } else {
+        if (!chatSend.disabled) chatSend.textContent = "Send";
+        chatInput.placeholder = "Message Agent...";
+      }
+    } else {
+      agentDot.title = "Agent ready";
+      if (!chatSend.disabled) chatSend.textContent = "Send";
+      chatInput.placeholder = "Message Agent...";
+    }
+  }
+  function setOffline(offline) {
+    const changed = app.isOffline !== offline;
+    app.isOffline = offline;
+    updateConnectionUI();
+    if (changed && !offline) {
+      if (app.outbox.length > 0) flushOutbox();
+      if (app.agentOutbox.length > 0 && app.agentStatus !== "error") flushAgentOutbox();
+    }
+  }
+  async function reloadApp() {
+    try {
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update().catch(() => {
+        });
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3e3);
+      const res = await fetch(`/?_reload=${Date.now()}`, { cache: "no-store", signal: controller.signal });
+      clearTimeout(timer);
+      if (res && res.ok && "caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.open(k).then((c) => c.put("/", res.clone()))));
+      }
+    } catch {
+    }
+    window.location.reload();
+  }
+  async function api(path, opts = {}, timeoutMs = 2500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        ...opts
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({ detail: res.statusText }));
+        const err = new Error(errBody.detail || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return await res.json();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (err.name === "AbortError" || err instanceof TypeError) {
+        const netErr = new Error("Backend unreachable");
+        netErr.isNetworkError = true;
+        throw netErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function outboxDedupeKey(item) {
+    const k = item.kind;
+    if (k === "create_task" || k === "create_project") {
+      return `${k}:${JSON.stringify(item.payload || {})}`;
+    }
+    if (k === "complete_task" || k === "reopen_task" || k === "delete_task") {
+      return `${k}:${item.taskId || ""}`;
+    }
+    if (k === "delete_project") {
+      return `${k}:${item.projectId || ""}`;
+    }
+    if (k === "resolve_dep") {
+      return `${k}:${item.depId || ""}`;
+    }
+    if (k === "add_dependency") {
+      return `${k}:${item.taskId || ""}:${JSON.stringify(item.payload || {})}`;
+    }
+    return null;
+  }
+  function enqueueAction(item) {
+    const key = outboxDedupeKey(item);
+    if (key && app.outbox.some((existing) => outboxDedupeKey(existing) === key)) {
+      return false;
+    }
+    app.outbox.push({
+      id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      ...item
+    });
+    saveOutbox();
+    return true;
+  }
+  function enqueueAgentMessage(payload) {
+    app.agentOutbox.push({
+      id: `aq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      kind: "agent_message",
+      payload
+    });
+    saveAgentOutbox();
+    return true;
+  }
+  async function flushAgentOutbox({ force = false } = {}) {
+    if (app.isAgentSyncing || app.agentOutbox.length === 0) return false;
+    if (!force && (app.isOffline || app.agentStatus === "error")) return false;
+    app.isAgentSyncing = true;
+    updateConnectionUI();
+    let sentAny = false;
+    const agentReplies = [];
+    while (app.agentOutbox.length > 0) {
+      const item = app.agentOutbox[0];
+      try {
+        const res = await api(
+          "/api/agent",
+          { method: "POST", body: JSON.stringify(item.payload) },
+          12e4
+        );
+        agentReplies.push({ sender: item.payload.sender, reply: res.reply });
+        app.agentOutbox.shift();
+        app.agentStatus = "ok";
+        app.agentLastError = "";
+        saveAgentOutbox();
+        sentAny = true;
+      } catch (rawErr) {
+        const err = rawErr;
+        if (err && err.isNetworkError) {
+          app.isOffline = true;
+          break;
+        }
+        app.agentStatus = "error";
+        app.agentLastError = err.message || "Agent unavailable";
+        break;
+      }
+    }
+    app.isAgentSyncing = false;
+    updateConnectionUI();
+    if (agentReplies.length > 0) {
+      for (const r of agentReplies) {
+        appendChatMessage(r.sender, "agent", r.reply);
+      }
+      toast("Agent replied to queued message \u2014 tap Agent to view");
+      refresh();
+    }
+    return sentAny;
+  }
+  async function retryAgentQueue() {
+    app.agentStatus = "ok";
+    app.agentLastError = "";
+    updateConnectionUI();
+    if (app.agentOutbox.length > 0) {
+      const ok = await flushAgentOutbox({ force: true });
+      if (!ok && app.agentStatus === "error") {
+        toast(`Agent still unavailable: ${shortAgentError(app.agentLastError)}`);
+      }
+    } else {
+      toast("Agent status reset");
+    }
+  }
+  function clearAgentQueue() {
+    const n = app.agentOutbox.length;
+    app.agentOutbox = [];
+    app.agentStatus = "ok";
+    app.agentLastError = "";
+    saveAgentOutbox();
+    toast(n ? `Cleared ${n} queued Agent message(s)` : "Agent queue cleared");
+  }
+  async function flushOutbox() {
+    if (app.isSyncing || app.outbox.length === 0) return false;
+    app.isSyncing = true;
+    updateConnectionUI();
+    let syncedAny = false;
+    while (app.outbox.length > 0) {
+      const item = app.outbox[0];
+      try {
+        if (item.kind === "create_task") {
+          const created = await api("/api/tasks", {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+          if (created && created.id && Array.isArray(item.pendingBlockers)) {
+            for (const bp of item.pendingBlockers) {
+              await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
+                method: "POST",
+                body: JSON.stringify(bp.payload || bp)
+              });
+            }
+          }
+        } else if (item.kind === "create_project") {
+          await api("/api/projects", { method: "POST", body: JSON.stringify(item.payload) });
+        } else if (item.kind === "complete_task" && item.taskId) {
+          await api(`/api/tasks/${encodeURIComponent(item.taskId)}/complete`, {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "resolve_dep" && item.depId) {
+          await api(`/api/dependencies/${encodeURIComponent(item.depId)}/resolve`, {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "move_project" && item.projectId) {
+          await api(`/api/projects/${encodeURIComponent(item.projectId)}/move`, {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "update_project" && item.projectId) {
+          await api(`/api/projects/${encodeURIComponent(item.projectId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "update_task" && item.taskId) {
+          await api(`/api/tasks/${encodeURIComponent(item.taskId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "checklist_ops" && item.taskId) {
+          await api(`/api/tasks/${encodeURIComponent(item.taskId)}/checklist`, {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "reopen_task" && item.taskId) {
+          await api(`/api/tasks/${encodeURIComponent(item.taskId)}/reopen`, {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "delete_task" && item.taskId) {
+          const q = new URLSearchParams({
+            delete_downstream: item.deleteDownstream ? "true" : "false",
+            actor: item.actor || "Shared"
+          });
+          await api(`/api/tasks/${encodeURIComponent(item.taskId)}?${q.toString()}`, {
+            method: "DELETE"
+          });
+        } else if (item.kind === "add_dependency" && item.taskId) {
+          await api(`/api/tasks/${encodeURIComponent(item.taskId)}/dependencies`, {
+            method: "POST",
+            body: JSON.stringify(item.payload)
+          });
+        } else if (item.kind === "delete_project" && item.projectId) {
+          const q = new URLSearchParams({
+            delete_tasks: item.deleteTasks ? "true" : "false",
+            actor: item.actor || "Shared"
+          });
+          await api(`/api/projects/${encodeURIComponent(item.projectId)}?${q.toString()}`, {
+            method: "DELETE"
+          });
+        }
+        app.outbox.shift();
+        saveOutbox();
+        syncedAny = true;
+      } catch (err) {
+        if (isConnectivityError(err)) {
+          app.isOffline = true;
+          break;
+        }
+        app.outbox.shift();
+        saveOutbox();
+      }
+    }
+    app.isSyncing = false;
+    if (app.outbox.length === 0) app.isOffline = false;
+    updateConnectionUI();
+    if (syncedAny) {
+      toast("Synced queued offline changes!");
+    }
+    return syncedAny;
+  }
+  function applyOutboxToView(projects, nextActions, blockedTasks, completedTasks = []) {
+    let projList = projects.map((p) => ({ ...p }));
+    let nextList = nextActions.map((t) => ({ ...t }));
+    let blockedList = blockedTasks.map((t) => ({ ...t, blockers: [...t.blockers || []] }));
+    let doneList = completedTasks.map((t) => ({ ...t }));
+    for (const item of app.outbox) {
+      const p = item.payload || {};
+      if (item.kind === "create_project") {
+        projList.unshift({
+          id: item.id,
+          title: String(p.title || ""),
+          description: String(p.description || ""),
+          scope: String(p.scope || p.actor || "Shared"),
+          status: "active",
+          priority: String(p.priority || "medium"),
+          metadata: p.metadata || {},
+          created_at: "",
+          updated_at: "",
+          deleted_at: null,
+          _queued: true
+        });
+      } else if (item.kind === "create_task") {
+        const proj = projList.find((pr) => pr.id === p.project_id);
+        const ownPrio = String(p.priority || "inherit");
+        const effPrio = ownPrio === "inherit" ? proj ? proj.priority || "medium" : "medium" : ownPrio;
+        nextList.unshift({
+          id: item.id,
+          title: String(p.title || ""),
+          description: String(p.description || ""),
+          scope: String(p.scope || p.actor || "Shared"),
+          status: "todo",
+          project_id: p.project_id || null,
+          project_title: proj ? proj.title : null,
+          priority: ownPrio,
+          effective_priority: effPrio,
+          due_escalated: false,
+          due_at: p.due_at || null,
+          defer_until: p.defer_until || null,
+          recurrence: p.recurrence || null,
+          remind_at: p.remind_at || null,
+          reminded_at: null,
+          due_reminded_at: null,
+          last_completed_at: null,
+          can_undo_roll: false,
+          tags: [],
+          metadata: p.metadata || {},
+          created_at: "",
+          updated_at: "",
+          completed_at: null,
+          deleted_at: null,
+          unblocks_count: 0,
+          _queued: true
+        });
+      } else if (item.kind === "complete_task") {
+        const found = nextList.find((t) => t.id === item.taskId);
+        nextList = nextList.filter((t) => t.id !== item.taskId);
+        if (found) doneList.unshift({ ...found, status: "done", _queued: true });
+      } else if (item.kind === "reopen_task") {
+        const found = doneList.find((t) => t.id === item.taskId);
+        doneList = doneList.filter((t) => t.id !== item.taskId);
+        if (found) nextList.unshift({ ...found, status: "todo", _queued: true });
+      } else if (item.kind === "resolve_dep") {
+        blockedList = blockedList.map((t) => ({ ...t, blockers: (t.blockers || []).filter((b) => b.id !== item.depId) })).filter((t) => (t.blockers || []).length > 0);
+      } else if (item.kind === "move_project") {
+        projList = projList.map(
+          (pr) => pr.id === item.projectId ? { ...pr, scope: String(p.new_scope || pr.scope), _queued: true } : pr
+        );
+      } else if (item.kind === "update_project") {
+        projList = projList.map(
+          (pr) => pr.id === item.projectId ? {
+            ...pr,
+            title: p.title ?? pr.title,
+            description: p.description ?? pr.description,
+            status: String(p.status || pr.status),
+            priority: String(p.priority || pr.priority),
+            metadata: { ...pr.metadata || {}, ...p.metadata || {} },
+            _queued: true
+          } : pr
+        );
+        if (p.status && p.status !== "active") {
+          nextList = nextList.filter((t) => t.project_id !== item.projectId);
+        }
+      } else if (item.kind === "update_task") {
+        const patchTask = (t) => t.id === item.taskId ? {
+          ...t,
+          title: p.title ?? t.title,
+          description: p.description ?? t.description,
+          project_id: p.clear_project ? null : p.project_id ?? t.project_id,
+          project_title: p.clear_project ? null : p.project_id ? projList.find((pr) => pr.id === p.project_id)?.title || t.project_title : t.project_title,
+          scope: String(p.scope || t.scope),
+          priority: String(p.priority || t.priority),
+          due_at: p.clear_due_at ? null : p.due_at ?? t.due_at,
+          defer_until: p.clear_defer_until ? null : p.defer_until ?? t.defer_until,
+          recurrence: p.clear_recurrence ? null : p.recurrence !== void 0 ? p.recurrence : t.recurrence,
+          remind_at: p.clear_remind_at ? null : p.remind_at !== void 0 ? p.remind_at : t.remind_at,
+          reminded_at: p.clear_remind_at || p.remind_at ? null : t.reminded_at,
+          metadata: { ...t.metadata || {}, ...p.metadata || {} },
+          _queued: true
+        } : t;
+        nextList = nextList.map(patchTask);
+        blockedList = blockedList.map(patchTask);
+      } else if (item.kind === "delete_task") {
+        nextList = nextList.filter((t) => t.id !== item.taskId);
+        blockedList = blockedList.filter((t) => t.id !== item.taskId);
+      } else if (item.kind === "delete_project") {
+        projList = projList.filter((pr) => pr.id !== item.projectId);
+        if (item.deleteTasks) {
+          nextList = nextList.filter((t) => t.project_id !== item.projectId);
+          blockedList = blockedList.filter((t) => t.project_id !== item.projectId);
+        } else {
+          const unlink = (t) => t.project_id === item.projectId ? { ...t, project_id: null, project_title: null } : t;
+          nextList = nextList.map(unlink);
+          blockedList = blockedList.map(unlink);
+        }
+      }
+    }
+    return { projList, nextList, blockedList, doneList };
+  }
+
+  // src/household/static/ui/ts/state.ts
+  var CACHE_KEY = "hh_cache_v1";
+  var OUTBOX_KEY = "hh_outbox_v1";
+  var AGENT_OUTBOX_KEY = "hh_agent_outbox_v1";
+  var CONFIG_KEY = "hh_config_v1";
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function defaultFilterState() {
+    return {
+      open: false,
+      projectId: null,
+      tags: [],
+      query: "",
+      includeDone: false,
+      blockedOnly: false,
+      upcoming: false,
+      showLater: false
+    };
+  }
+  var initialConfig = loadJson(CONFIG_KEY, {
+    members: [],
+    shared_scope: "Shared",
+    scopes: ["Shared"],
+    admin: ""
+  });
+  var initialOutbox = loadJson(OUTBOX_KEY, []);
+  var initialAgentOutbox = loadJson(AGENT_OUTBOX_KEY, []);
+  if (initialOutbox.some((item) => item && item.kind === "agent_message")) {
+    const legacyAgent = initialOutbox.filter(
+      (item) => Boolean(item && item.kind === "agent_message")
+    );
+    initialOutbox = initialOutbox.filter((item) => !item || item.kind !== "agent_message");
+    initialAgentOutbox = [...initialAgentOutbox, ...legacyAgent];
+    try {
+      localStorage.setItem(OUTBOX_KEY, JSON.stringify(initialOutbox));
+      localStorage.setItem(AGENT_OUTBOX_KEY, JSON.stringify(initialAgentOutbox));
+    } catch {
+    }
+  }
+  var app = {
+    householdConfig: initialConfig,
+    activeUser: localStorage.getItem("hh_active_user") || Array.isArray(initialConfig.members) && initialConfig.members[0] || "",
+    activeTab: "next",
+    compactMode: localStorage.getItem("hh_compact_mode") === "true",
+    showIds: localStorage.getItem("hh_show_ids") === "true",
+    filterState: defaultFilterState(),
+    isOffline: false,
+    isSyncing: false,
+    isAgentSyncing: false,
+    agentStatus: "ok",
+    agentLastError: "",
+    stateCache: loadJson(CACHE_KEY, {
+      projects: [],
+      allTasks: [],
+      nextActions: [],
+      blockedTasks: [],
+      completedTasks: [],
+      lastSyncedAt: null
+    }),
+    outbox: initialOutbox,
+    agentOutbox: initialAgentOutbox,
+    chatHistory: loadJson("hh_chat_v1", {})
+  };
+  function getConfiguredMembers() {
+    return Array.isArray(app.householdConfig.members) ? app.householdConfig.members : [];
+  }
+  function getConfiguredScopes() {
+    return Array.isArray(app.householdConfig.scopes) && app.householdConfig.scopes.length ? app.householdConfig.scopes : [...getConfiguredMembers(), "Shared"];
+  }
+  function getSharedScopeName() {
+    return "Shared";
+  }
+  function scopeOptionsHtml(selectedScope) {
+    const scopes = getConfiguredScopes().slice();
+    if (selectedScope && !scopes.some((s) => s.toLowerCase() === selectedScope.toLowerCase())) {
+      scopes.push(selectedScope);
+    }
+    return scopes.map(
+      (s) => `<option value="${escapeHtml(s)}" ${selectedScope && s.toLowerCase() === selectedScope.toLowerCase() ? "selected" : ""}>${escapeHtml(s)}</option>`
+    ).join("");
+  }
+  function applyHouseholdConfig() {
+    const members = getConfiguredMembers();
+    if (!members.length) return;
+    const userField = maybeById("prefs-user-field");
+    const userToggle = maybeById("prefs-user-toggle");
+    if (userField) userField.style.display = members.length > 1 ? "block" : "none";
+    if (userToggle) {
+      userToggle.innerHTML = members.map(
+        (m) => `<button type="button" data-member="${escapeHtml(m)}" style="flex:1;padding:9px;" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
+      ).join("");
+    }
+    const dScope = maybeSelectEl("d-scope");
+    if (dScope) {
+      const cur = dScope.value;
+      dScope.innerHTML = scopeOptionsHtml(cur || app.activeUser);
+    }
+    const dpScope = maybeSelectEl("dp-scope");
+    if (dpScope) {
+      const cur = dpScope.value;
+      dpScope.innerHTML = scopeOptionsHtml(cur || app.activeUser);
+    }
+    if (!members.some((m) => m.toLowerCase() === (app.activeUser || "").toLowerCase())) {
+      app.activeUser = members[0];
+      localStorage.setItem("hh_active_user", app.activeUser);
+    }
+    document.querySelectorAll("#prefs-user-toggle button").forEach((btn) => {
+      btn.classList.toggle("active", (btn.dataset.member || "").toLowerCase() === app.activeUser.toLowerCase());
+    });
+    const hdrUser = maybeById("header-user-label");
+    if (hdrUser) hdrUser.textContent = app.activeUser || "Household";
+  }
+  async function loadHouseholdConfig() {
+    try {
+      const cfg = await api("/api/config");
+      if (cfg && Array.isArray(cfg.members) && cfg.members.length) {
+        app.householdConfig = cfg;
+        localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+        applyHouseholdConfig();
+        render();
+      }
+    } catch {
+    }
+  }
+  function hasActiveFilter() {
+    return Boolean(
+      app.filterState.projectId || app.filterState.tags.length || app.filterState.query.trim() || app.filterState.upcoming || app.filterState.blockedOnly || app.filterState.includeDone
+    );
+  }
+  function saveChatHistory() {
+    try {
+      localStorage.setItem("hh_chat_v1", JSON.stringify(app.chatHistory));
+    } catch {
+    }
+  }
+  function appendChatMessage(user, role, text) {
+    if (!app.chatHistory[user]) app.chatHistory[user] = [];
+    app.chatHistory[user].push({ role, text, ts: (/* @__PURE__ */ new Date()).toISOString() });
+    if (app.chatHistory[user].length > 60) app.chatHistory[user] = app.chatHistory[user].slice(-60);
+    saveChatHistory();
+    renderChatMessages();
+  }
+  function renderChatMessages() {
+    const box = maybeById("chat-messages");
+    if (!box) return;
+    const msgs = app.chatHistory[app.activeUser] || [];
+    const label = maybeById("chat-session-label");
+    if (label) label.textContent = `${app.activeUser}'s session`;
+    if (!msgs.length) {
+      box.innerHTML = `<div class="empty">Start a conversation with the Agent as ${escapeHtml(app.activeUser)}.<br/>Your session stays active even when you close this screen.</div>`;
+      return;
+    }
+    box.innerHTML = msgs.map((m) => {
+      if (m.role === "agent") {
+        return `<div class="chat-bubble agent md-content">${renderMarkdown(m.text)}</div>`;
+      }
+      return `<div class="chat-bubble ${escapeHtml(m.role)}">${escapeHtml(m.text)}</div>`;
+    }).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+  function openChatSheet() {
+    renderChatMessages();
+    maybeById("chat-sheet")?.classList.add("open");
+    const inp = maybeById("chat-input");
+    if (inp) inp.focus();
+    setTimeout(() => {
+      const box = maybeById("chat-messages");
+      if (box) box.scrollTop = box.scrollHeight;
+      if (inp) inp.focus();
+    }, 30);
+  }
+  function closeChatSheet() {
+    maybeById("chat-sheet")?.classList.remove("open");
+  }
+  async function clearChatDisplay() {
+    app.chatHistory[app.activeUser] = [];
+    saveChatHistory();
+    renderChatMessages();
+    try {
+      await api(
+        "/api/agent/reset",
+        {
+          method: "POST",
+          body: JSON.stringify({ sender: app.activeUser })
+        },
+        15e3
+      );
+      toast(`Cleared chat & reset ${app.activeUser}'s Agent session`);
+    } catch (rawErr) {
+      const err = rawErr;
+      if (err && err.isNetworkError) {
+        toast("Cleared local chat (offline \u2014 session will reset when online)");
+      } else {
+        toast(`Cleared local chat (session reset warning: ${err?.message || "unknown error"})`);
+      }
+    }
+  }
+  function saveCache() {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify(app.stateCache));
+    } catch {
+    }
+  }
+  function saveOutbox() {
+    try {
+      localStorage.setItem(OUTBOX_KEY, JSON.stringify(app.outbox));
+    } catch {
+    }
+    updateConnectionUI();
+  }
+  function saveAgentOutbox() {
+    try {
+      localStorage.setItem(AGENT_OUTBOX_KEY, JSON.stringify(app.agentOutbox));
+    } catch {
+    }
+    updateConnectionUI();
+  }
+  var toastTimer = null;
+  var toastActionHandler = null;
+  function runToastAction() {
+    const fn = toastActionHandler;
+    toastActionHandler = null;
+    const el = maybeById("toast");
+    if (el) el.classList.remove("show", "has-action");
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    if (typeof fn === "function") fn();
+  }
+  function toast(msg, opts = null) {
+    const el = maybeById("toast");
+    if (!el) return;
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    toastActionHandler = opts && typeof opts.onAction === "function" ? opts.onAction : null;
+    if (opts && opts.actionLabel && toastActionHandler) {
+      el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" onclick="runToastAction()">${escapeHtml(opts.actionLabel)}</button>`;
+      el.classList.add("has-action");
+    } else {
+      el.textContent = msg;
+      el.classList.remove("has-action");
+    }
+    el.classList.add("show");
+    const dur = opts && opts.duration || (toastActionHandler ? 4500 : 2800);
+    toastTimer = setTimeout(() => {
+      el.classList.remove("show", "has-action");
+      toastActionHandler = null;
+      toastTimer = null;
+    }, dur);
+  }
+
+  // src/household/static/ui/ts/render.ts
+  function render() {
+    const content = byId("content");
+    const { projList, nextList, blockedList, doneList } = applyOutboxToView(
+      app.stateCache.projects || [],
+      app.stateCache.nextActions || [],
+      app.stateCache.blockedTasks || [],
+      app.stateCache.completedTasks || []
+    );
+    const matchScope = (item) => {
+      const s = (item.scope || "").toLowerCase();
+      const me = app.activeUser.toLowerCase();
+      return s === me || s === "shared";
+    };
+    function renderTaskCard(t, state, { hideProject = false } = {}) {
+      if (state === "done") {
+        return `
+        <div class="card">
+          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+            <div class="card-title" style="text-decoration:line-through;color:var(--muted);">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}</div>
+            <div class="meta-row">
+              ${otherScopeBadge(t.scope)}
+              ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+              ${t.completed_at ? `<span class="badge badge-neutral">Done ${escapeHtml(t.completed_at.slice(0, 10))}</span>` : ""}
+              ${repeatBadge(t.recurrence)}
+              ${tagBadgesHtml(t)}
+              ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+            </div>
+          </div>
+          ${t._queued ? "" : `<button type="button" class="check-btn is-done" onclick="reopenTask('${escapeHtml(t.id)}', this)" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+        </div>
+      `;
+      }
+      if (state === "blocked") {
+        return `
+        <div class="card ${cardPriorityClass(t.effective_priority)}">
+          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+            <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            <div class="meta-row">
+              ${priorityBadge(t.effective_priority, t.due_escalated)}
+              ${otherScopeBadge(t.scope)}
+              ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+              ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+              ${constraintWarningBadge(t.constraint_warnings)}
+              ${checklistBadge(t.metadata)}
+              ${reminderBadge(t.remind_at, t.reminded_at)}
+              ${repeatBadge(t.recurrence)}
+              ${t.metadata && t.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+              ${tagBadgesHtml(t)}
+            </div>
+            <div class="blocker-list">
+              ${(t.blockers || []).map(
+          (b) => `
+                <div class="blocker-item">
+                  <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}</span>
+                  ${blockerDeadEndWaiveBtn(b)}
+                </div>
+              `
+        ).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+      }
+      return `
+      <div class="card ${cardPriorityClass(t.effective_priority)}">
+        <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+          <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+          ${t.description ? `<div class="card-desc">${escapeHtml(t.description)}</div>` : ""}
+          <div class="meta-row">
+            ${priorityBadge(t.effective_priority, t.due_escalated)}
+            ${otherScopeBadge(t.scope)}
+            ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+            ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+            ${constraintWarningBadge(t.constraint_warnings)}
+            ${checklistBadge(t.metadata)}
+            ${reminderBadge(t.remind_at, t.reminded_at)}
+            ${repeatBadge(t.recurrence)}
+            ${t.metadata && t.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+            ${tagBadgesHtml(t)}
+            ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+          </div>
+        </div>
+        ${t._queued ? "" : `<button type="button" class="check-btn" onclick="completeTask('${escapeHtml(t.id)}', this)" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+      </div>
+    `;
+    }
+    function renderGroupedTaskList({
+      next = [],
+      blocked = [],
+      done = [],
+      hideProject = false,
+      emptyText = "No tasks."
+    }) {
+      const groups = [
+        { title: "Next", state: "next", items: next },
+        { title: "Blocked", state: "blocked", items: blocked },
+        { title: "Completed", state: "done", items: done }
+      ].filter((g) => g.items.length > 0);
+      if (!groups.length) {
+        return `<div class="empty">${emptyText}</div>`;
+      }
+      if (groups.length === 1) {
+        const g = groups[0];
+        return g.items.map((t) => renderTaskCard(t, g.state, { hideProject })).join("");
+      }
+      return groups.map(
+        (g) => `<div class="proj-section-title">${g.title} (${g.items.length})</div>` + g.items.map((t) => renderTaskCard(t, g.state, { hideProject })).join("")
+      ).join("");
+    }
+    function renderUpcomingTaskList({
+      next = [],
+      blocked = [],
+      done = [],
+      hideProject = false
+    }) {
+      const now = /* @__PURE__ */ new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const todayYear = now.getFullYear();
+      const prioRank = { high: 0, medium: 1, low: 2 };
+      const stateRank = { next: 0, blocked: 1, done: 2 };
+      const parseDue = (raw) => {
+        if (!raw) return null;
+        const ymd = String(raw).trim().slice(0, 10);
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+        if (!m) return null;
+        const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        const dayDiff = Math.round((dt.getTime() - todayStart.getTime()) / 864e5);
+        return { ymd, dt, dayDiff };
+      };
+      const entries = [];
+      const buckets = [
+        ["next", next],
+        ["blocked", blocked],
+        ["done", done]
+      ];
+      for (const [state, list] of buckets) {
+        for (const t of list) {
+          const due = parseDue(t.due_at);
+          if (!due) continue;
+          entries.push({ task: t, state, due });
+        }
+      }
+      const sortEntries = (arr) => arr.sort((a, b) => {
+        if (a.due.ymd !== b.due.ymd) return a.due.ymd.localeCompare(b.due.ymd);
+        if (stateRank[a.state] !== stateRank[b.state]) return stateRank[a.state] - stateRank[b.state];
+        const pa = prioRank[a.task.effective_priority || a.task.priority || "medium"] ?? 1;
+        const pb = prioRank[b.task.effective_priority || b.task.priority || "medium"] ?? 1;
+        if (pa !== pb) return pa - pb;
+        const wa = a.task.priority_warning ? 0 : 1;
+        const wb = b.task.priority_warning ? 0 : 1;
+        if (wa !== wb) return wa - wb;
+        return (a.task.title || "").localeCompare(b.task.title || "");
+      });
+      const fmtDayLabel = (due) => {
+        if (due.dayDiff === 0) return "Today";
+        if (due.dayDiff === 1) return "Tomorrow";
+        const opts = due.dt.getFullYear() === todayYear ? { weekday: "short", month: "short", day: "numeric" } : { weekday: "short", month: "short", day: "numeric", year: "numeric" };
+        return due.dt.toLocaleDateString(void 0, opts);
+      };
+      const groupByDay = (list) => {
+        const map = /* @__PURE__ */ new Map();
+        for (const entry of sortEntries(list)) {
+          let bucket = map.get(entry.due.ymd);
+          if (!bucket) {
+            bucket = { label: fmtDayLabel(entry.due), items: [] };
+            map.set(entry.due.ymd, bucket);
+          }
+          bucket.items.push(entry);
+        }
+        return Array.from(map.values());
+      };
+      const overdue = sortEntries(entries.filter((e) => e.due.dayDiff < 0));
+      const within7 = entries.filter((e) => e.due.dayDiff >= 0 && e.due.dayDiff <= 7);
+      const later = entries.filter((e) => e.due.dayDiff > 7);
+      const sections = [];
+      if (overdue.length) {
+        sections.push(
+          `<div class="proj-section-title overdue">Overdue (${overdue.length})</div>` + overdue.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+        );
+      }
+      for (const g of groupByDay(within7)) {
+        sections.push(
+          `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` + g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+        );
+      }
+      let html = sections.length ? sections.join("") : `<div class="empty">Nothing due in the next 7 days.</div>`;
+      if (later.length) {
+        const caret = app.filterState.showLater ? "\u25BE" : "\u25B8";
+        html += `<button type="button" class="later-toggle-btn" onclick="toggleFilterShowLater()">${caret} Later (${later.length})</button>`;
+        if (app.filterState.showLater) {
+          html += groupByDay(later).map(
+            (g) => `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` + g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
+          ).join("");
+        }
+      }
+      return html;
+    }
+    const rawQuery = app.filterState.query.trim();
+    const rawTokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const searchTokens = rawTokens.filter((tok) => tok !== "#");
+    const activeProj = app.filterState.projectId ? projList.find((p) => p.id === app.filterState.projectId) || null : null;
+    if (app.filterState.projectId && !activeProj) {
+      app.filterState.projectId = null;
+    }
+    const taskMatches = (t) => {
+      if (!activeProj && !matchScope(t)) return false;
+      if (activeProj && t.project_id !== activeProj.id) return false;
+      if (app.filterState.tags.length) {
+        const tTags = getTaskTags(t);
+        if (!app.filterState.tags.every((slug) => tTags.includes(slug))) return false;
+      }
+      if (searchTokens.length) {
+        const notes = t.metadata && t.metadata.notes || "";
+        const blockerText = (t.blockers || []).map((b) => b.description || "").join(" ");
+        const tagText = getTaskTags(t).map((x) => `#${x}`).join(" ");
+        const res = scoreItemSearch(searchTokens, [
+          { text: t.title, weight: 100, isTitle: true },
+          { text: tagText, weight: 95, isTitle: false },
+          { text: t.project_title || "", weight: 45, isTitle: false },
+          { text: t.description, weight: 50, isTitle: false },
+          { text: notes, weight: 35, isTitle: false },
+          { text: blockerText, weight: 30, isTitle: false }
+        ]);
+        if (!res) return false;
+      }
+      return true;
+    };
+    const baseBlockedPool = activeProj ? (app.stateCache.allTasks || []).filter(
+      (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0 && taskMatches(t)
+    ) : blockedList.filter(taskMatches);
+    const baseDonePool = doneList.filter(taskMatches);
+    const visibleBlockedCount = baseBlockedPool.length;
+    const visibleDoneCount = baseDonePool.length;
+    const inViewScope = (t) => activeProj ? t.project_id === activeProj.id : matchScope(t);
+    const tagPool = app.filterState.includeDone ? doneList.filter(inViewScope) : app.filterState.blockedOnly ? activeProj ? (app.stateCache.allTasks || []).filter(
+      (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
+    ) : blockedList.filter(matchScope) : activeProj ? (app.stateCache.allTasks || []).filter(
+      (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress")
+    ) : app.filterState.upcoming ? [...nextList.filter(matchScope), ...blockedList.filter(matchScope)] : nextList.filter(matchScope);
+    const viewTags = collectTagsFromTasks(tagPool);
+    syncFilterBarUI(projList, visibleBlockedCount, visibleDoneCount, viewTags);
+    const visibleLists = projList.filter((p) => p.status === "list" && matchScope(p));
+    const tabListsBtn = maybeById("tab-lists");
+    if (tabListsBtn) {
+      tabListsBtn.style.display = visibleLists.length > 0 || app.activeTab === "lists" ? "" : "none";
+    }
+    if (hasActiveFilter()) {
+      if (!app.filterState.projectId && !app.filterState.tags.length && !app.filterState.upcoming && !app.filterState.blockedOnly && !app.filterState.includeDone && rawTokens.length === 1 && rawTokens[0] === "#") {
+      } else {
+        const proj = activeProj;
+        const allSource = proj ? app.stateCache.allTasks || [] : [];
+        const fNext = app.filterState.includeDone || app.filterState.blockedOnly ? [] : proj ? allSource.filter(
+          (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length && taskMatches(t)
+        ) : nextList.filter(taskMatches);
+        const fBlocked = app.filterState.includeDone ? [] : baseBlockedPool;
+        const fDone = app.filterState.includeDone ? baseDonePool : [];
+        let matchingProjHtml = "";
+        if (!proj && !app.filterState.tags.length && !app.filterState.upcoming && !app.filterState.blockedOnly && !app.filterState.includeDone && searchTokens.length) {
+          const matchedProjs = projList.filter((p) => {
+            if (!matchScope(p)) return false;
+            const notes = p.metadata && p.metadata.notes || "";
+            return Boolean(
+              scoreItemSearch(searchTokens, [
+                { text: p.title, weight: 100, isTitle: true },
+                { text: p.description, weight: 50, isTitle: false },
+                { text: notes, weight: 35, isTitle: false }
+              ])
+            );
+          });
+          if (matchedProjs.length) {
+            matchingProjHtml = `<div class="proj-section-title">Projects (${matchedProjs.length})</div>` + matchedProjs.map(
+              (p) => `
+              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
+                <div class="card-body">
+                  <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
+                  ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+                  <div class="meta-row">
+                    <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
+                    ${priorityBadge(p.priority)}
+                    ${otherScopeBadge(p.scope)}
+                  </div>
+                </div>
+              </div>
+            `
+            ).join("");
+          }
+        }
+        const emptyMsg = app.filterState.includeDone ? proj || app.filterState.tags.length || searchTokens.length ? "No matching completed tasks." : "No completed tasks yet." : app.filterState.blockedOnly && !proj && !app.filterState.tags.length && !searchTokens.length ? "Nothing is currently blocked." : "No matching open tasks.";
+        syncInlineQuickAdd(proj);
+        const taskHtml = app.filterState.upcoming ? renderUpcomingTaskList({
+          next: fNext,
+          blocked: fBlocked,
+          done: fDone,
+          hideProject: Boolean(proj)
+        }) : renderGroupedTaskList({
+          next: fNext,
+          blocked: fBlocked,
+          done: fDone,
+          hideProject: Boolean(proj),
+          emptyText: matchingProjHtml ? "" : emptyMsg
+        });
+        content.innerHTML = matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
+        return;
+      }
+    }
+    syncInlineQuickAdd(null);
+    if (app.activeTab === "next") {
+      content.innerHTML = renderGroupedTaskList({
+        next: nextList.filter(matchScope),
+        emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now."
+      });
+    } else {
+      const items = projList.filter(matchScope);
+      if (!items.length) {
+        content.innerHTML = `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+        return;
+      }
+      const renderProjectCard = (p) => {
+        const allProjTasks = (app.stateCache.allTasks || []).filter((t) => t.project_id === p.id);
+        const nNext = allProjTasks.filter(
+          (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
+        ).length;
+        const nBlocked = allProjTasks.filter(
+          (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
+        ).length;
+        const nDone = allProjTasks.filter((t) => t.status === "done").length;
+        const isList = p.status === "list";
+        const countParts = [];
+        if (nNext)
+          countParts.push(
+            `${nNext} ${isList ? nNext === 1 ? "item" : "items" : p.status === "active" ? "next" : "open"}`
+          );
+        if (nBlocked) countParts.push(`${nBlocked} blocked`);
+        if (!countParts.length && nDone) countParts.push(`${nDone} done`);
+        if (!countParts.length) countParts.push(isList ? "0 items" : "0 tasks");
+        const cardClick = p._queued ? `openDetailModal('project', '${escapeHtml(p.id)}')` : `openProjectTasks('${escapeHtml(p.id)}')`;
+        return `
+      <div class="card card-project ${cardPriorityClass(p.priority)}">
+        <div class="proj-header-row">
+          <div class="card-body" onclick="${cardClick}">
+            <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge badge-neutral compact-only">${escapeHtml(countParts.join(" \xB7 "))}</span></div>
+            ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+            <div class="meta-row">
+              ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
+              ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
+              ${otherScopeBadge(p.scope)}
+              <span class="badge badge-neutral">${escapeHtml(countParts.join(" \xB7 "))}</span>
+              ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+              ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+            </div>
+          </div>
+          <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+        </div>
+      </div>
+    `;
+      };
+      const activeProjs = items.filter((p) => p.status === "active");
+      const listProjs = items.filter((p) => p.status === "list");
+      const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
+      if (app.activeTab === "lists") {
+        if (!listProjs.length) {
+          content.innerHTML = `<div class="empty">No lists yet. Tap "+ Add" to create one.</div>`;
+          return;
+        }
+        content.innerHTML = listProjs.map(renderProjectCard).join("");
+        return;
+      }
+      const sections = [];
+      if (activeProjs.length) {
+        sections.push(
+          (otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") + activeProjs.map(renderProjectCard).join("")
+        );
+      }
+      if (otherProjs.length) {
+        sections.push(
+          `<div class="proj-section-title">On Hold / Completed (${otherProjs.length})</div>` + otherProjs.map(renderProjectCard).join("")
+        );
+      }
+      content.innerHTML = sections.length ? sections.join("") : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+    }
+  }
+  function syncFilterBarUI(projList = app.stateCache.projects || [], blockedCount = 0, doneCount = 0, viewTags = []) {
+    const bar = maybeById("filter-bar");
+    const chips = maybeById("filter-chips");
+    const inp = maybeInputEl("filter-input");
+    const actionsRow = bar ? bar.querySelector(".filter-bar-actions") : null;
+    const upcomingBtn = maybeById("filter-upcoming-btn");
+    const blockedBtn = maybeById("filter-blocked-btn");
+    const doneBtn = maybeById("filter-done-btn");
+    const picker = maybeById("filter-tag-picker");
+    if (!bar) return;
+    const visible = app.filterState.open || hasActiveFilter();
+    bar.classList.toggle("active", visible);
+    const searchBtn = maybeById("search-btn");
+    if (searchBtn) searchBtn.classList.toggle("active", visible);
+    if (!visible) return;
+    const chipHtml = [];
+    if (app.filterState.projectId) {
+      const proj = projList.find((p) => p.id === app.filterState.projectId);
+      const label = proj ? proj.title : app.filterState.projectId;
+      chipHtml.push(
+        `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeProjectFilter()" aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
+      );
+    }
+    for (const slug of app.filterState.tags) {
+      chipHtml.push(
+        `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeTagFilter('${escapeHtml(slug)}')" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
+      );
+    }
+    if (chips) chips.innerHTML = chipHtml.join("");
+    if (inp && document.activeElement !== inp && inp.value !== app.filterState.query) {
+      inp.value = app.filterState.query;
+    }
+    if (upcomingBtn) {
+      upcomingBtn.style.display = "";
+      upcomingBtn.classList.toggle("active", Boolean(app.filterState.upcoming));
+    }
+    if (blockedBtn) {
+      blockedBtn.textContent = blockedCount ? `Blocked (${blockedCount})` : "Blocked";
+      blockedBtn.style.display = "";
+      blockedBtn.classList.toggle("active", Boolean(app.filterState.blockedOnly));
+    }
+    if (doneBtn) {
+      doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
+      doneBtn.style.display = "";
+      doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
+    }
+    if (actionsRow) actionsRow.style.display = "";
+    if (picker) {
+      const tokens = app.filterState.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const hashTok = tokens.find((tok) => tok.startsWith("#"));
+      const countByTag = new Map(viewTags.map((x) => [x.tag, x.count]));
+      const combined = viewTags.slice();
+      for (const selected of app.filterState.tags) {
+        if (!countByTag.has(selected)) {
+          combined.push({ tag: selected, count: 0 });
+        }
+      }
+      let showTags = [];
+      if (hashTok !== void 0) {
+        const prefix = normalizeTagSlug(hashTok);
+        showTags = combined.filter((x) => !prefix || x.tag.includes(prefix));
+      } else {
+        showTags = combined.slice(0, 12);
+      }
+      if (showTags.length) {
+        picker.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` + showTags.map((x) => {
+          const active = app.filterState.tags.includes(x.tag);
+          return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" onclick="toggleTagFilter('${escapeHtml(x.tag)}')">#${escapeHtml(x.tag)} (${x.count})</button>`;
+        }).join("");
+        picker.classList.add("open");
+      } else {
+        picker.classList.remove("open");
+        picker.innerHTML = "";
+      }
+    }
+  }
+  function toggleFilterBar() {
+    if (app.filterState.open && !hasActiveFilter()) {
+      app.filterState.open = false;
+      syncTabHighlights();
+      render();
+      return;
+    }
+    app.filterState.open = true;
+    syncTabHighlights();
+    render();
+    const inp = maybeInputEl("filter-input");
+    if (inp)
+      setTimeout(() => {
+        inp.focus();
+        inp.select();
+      }, 30);
+  }
+  function onFilterInput(val) {
+    app.filterState.query = val;
+    app.filterState.open = true;
+    syncTabHighlights();
+    render();
+  }
+  function handleFilterInputKeydown(e) {
+    const target = e.target;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      clearAllFilters();
+    } else if (e.key === "Backspace" && (!target || !target.value)) {
+      if (app.filterState.tags.length) {
+        app.filterState.tags.pop();
+        syncTabHighlights();
+        render();
+      } else if (app.filterState.projectId) {
+        app.filterState.projectId = null;
+        syncTabHighlights();
+        render();
+      } else if (app.filterState.includeDone) {
+        app.filterState.includeDone = false;
+        syncTabHighlights();
+        render();
+      } else if (app.filterState.blockedOnly) {
+        app.filterState.blockedOnly = false;
+        syncTabHighlights();
+        render();
+      } else if (app.filterState.upcoming) {
+        app.filterState.upcoming = false;
+        app.filterState.showLater = false;
+        syncTabHighlights();
+        render();
+      }
+    }
+  }
+  function toggleFilterBlocked() {
+    const next = !app.filterState.blockedOnly;
+    app.filterState.blockedOnly = next;
+    if (next) {
+      app.filterState.upcoming = false;
+      app.filterState.showLater = false;
+      app.filterState.includeDone = false;
+      app.filterState.open = true;
+    }
+    syncTabHighlights();
+    render();
+  }
+  function toggleFilterDone() {
+    const next = !app.filterState.includeDone;
+    app.filterState.includeDone = next;
+    if (next) {
+      app.filterState.upcoming = false;
+      app.filterState.showLater = false;
+      app.filterState.blockedOnly = false;
+      app.filterState.open = true;
+    }
+    syncTabHighlights();
+    render();
+  }
+  function toggleFilterUpcoming() {
+    const next = !app.filterState.upcoming;
+    app.filterState.upcoming = next;
+    if (!next) {
+      app.filterState.showLater = false;
+    } else {
+      app.filterState.blockedOnly = false;
+      app.filterState.includeDone = false;
+      app.filterState.open = true;
+    }
+    syncTabHighlights();
+    render();
+  }
+  function removeUpcomingFilter() {
+    app.filterState.upcoming = false;
+    app.filterState.showLater = false;
+    if (!hasActiveFilter()) app.filterState.open = false;
+    syncTabHighlights();
+    render();
+  }
+  function toggleFilterShowLater() {
+    app.filterState.showLater = !app.filterState.showLater;
+    render();
+  }
+  function removeProjectFilter() {
+    app.filterState.projectId = null;
+    if (!hasActiveFilter()) app.filterState.open = false;
+    syncTabHighlights();
+    render();
+  }
+  function removeTagFilter(slug) {
+    app.filterState.tags = app.filterState.tags.filter((t) => t !== slug);
+    if (!hasActiveFilter()) app.filterState.open = false;
+    syncTabHighlights();
+    render();
+  }
+  function clearAllFilters() {
+    app.filterState = defaultFilterState();
+    const inp = maybeInputEl("filter-input");
+    if (inp) inp.value = "";
+    syncTabHighlights();
+    render();
+  }
+  function fuzzySubseqMatch(haystack, needle) {
+    let hi = 0;
+    for (let ni = 0; ni < needle.length; ni++) {
+      const ch = needle[ni];
+      hi = haystack.indexOf(ch, hi);
+      if (hi === -1) return false;
+      hi++;
+    }
+    return true;
+  }
+  function scoreItemSearch(tokens, fields) {
+    let total = 0;
+    let matchedSnippet = "";
+    for (const tok of tokens) {
+      let best = 0;
+      for (const f of fields) {
+        const lower = (f.text || "").toLowerCase();
+        if (!lower) continue;
+        const idx = lower.indexOf(tok);
+        if (idx !== -1) {
+          const pts = f.weight + (idx === 0 ? 15 : 0);
+          if (pts > best) {
+            best = pts;
+            if (!f.isTitle && !matchedSnippet) {
+              const start = Math.max(0, idx - 24);
+              const end = Math.min(f.text.length, idx + tok.length + 56);
+              matchedSnippet = (start > 0 ? "\u2026" : "") + f.text.slice(start, end).replace(/\s+/g, " ").trim() + (end < f.text.length ? "\u2026" : "");
+            }
+          }
+        } else if (f.isTitle && tok.length >= 2 && fuzzySubseqMatch(lower, tok)) {
+          const pts = Math.floor(f.weight * 0.4);
+          if (pts > best) best = pts;
+        }
+      }
+      if (best === 0) return null;
+      total += best;
+    }
+    return { score: total, snippet: matchedSnippet };
+  }
+  function syncTabHighlights() {
+    const filtering = hasActiveFilter() && !(!app.filterState.projectId && !app.filterState.tags.length && !app.filterState.upcoming && !app.filterState.blockedOnly && !app.filterState.includeDone && app.filterState.query.trim() === "#");
+    ["next", "projects", "lists"].forEach((t) => {
+      const el = maybeById(`tab-${t}`);
+      if (el) el.classList.toggle("active", !filtering && t === app.activeTab);
+    });
+  }
+  function openProjectTasks(projectId) {
+    app.filterState.open = true;
+    app.filterState.projectId = projectId;
+    app.filterState.query = "";
+    const inp = maybeInputEl("filter-input");
+    if (inp) inp.value = "";
+    syncTabHighlights();
+    render();
+    const sa = maybeById("scroll-area");
+    if (sa) sa.scrollTop = 0;
+  }
+  function toggleFilterIncludeDone(checked) {
+    app.filterState.includeDone = Boolean(checked);
+    render();
+  }
+
+  // src/household/static/ui/ts/format.ts
+  function escapeHtml(str) {
+    return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  var MONTH_MAP = {
+    jan: 1,
+    january: 1,
+    feb: 2,
+    february: 2,
+    mar: 3,
+    march: 3,
+    apr: 4,
+    april: 4,
+    may: 5,
+    jun: 6,
+    june: 6,
+    jul: 7,
+    july: 7,
+    aug: 8,
+    august: 8,
+    sep: 9,
+    sept: 9,
+    september: 9,
+    oct: 10,
+    october: 10,
+    nov: 11,
+    november: 11,
+    dec: 12,
+    december: 12
+  };
+  function isValidCalendarDate(year, month, day) {
+    if (year < 1970 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+  }
+  function inferYearForMonthDay(month, day) {
+    const now = /* @__PURE__ */ new Date();
+    const y = now.getFullYear();
+    const candidate = new Date(y, month - 1, day);
+    const diffDays = (candidate.getTime() - now.getTime()) / 864e5;
+    return diffDays < -60 ? y + 1 : y;
+  }
+  function gcalDayLink(year, month, day, label) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const url = `https://calendar.google.com/calendar/r/day/${year}/${month}/${day}`;
+    return `<a href="${url}" target="_blank" rel="noopener noreferrer" title="Open ${year}-${pad(month)}-${pad(day)} in Google Calendar">${label}</a>`;
+  }
+  function renderInlineMarkdown(escapedLine) {
+    let s = escapedLine;
+    const placeholders = [];
+    const stash = (html) => {
+      placeholders.push(html);
+      return `\0P${placeholders.length - 1}\0`;
+    };
+    s = s.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+    s = s.replace(
+      /\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+)\)/g,
+      (_, label, url) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    );
+    s = s.replace(/\bhttps?:\/\/[^\s<]+/g, (raw) => {
+      const cleaned = raw.replace(/[.,;:!?)]+$/, "");
+      const trail = raw.slice(cleaned.length);
+      return stash(`<a href="${cleaned}" target="_blank" rel="noopener noreferrer">${cleaned}</a>`) + trail;
+    });
+    s = s.replace(
+      /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g,
+      (email) => stash(`<a href="mailto:${email}">${email}</a>`)
+    );
+    s = s.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, ys, ms, ds) => {
+      const y = Number(ys);
+      const mo = Number(ms);
+      const d = Number(ds);
+      return isValidCalendarDate(y, mo, d) ? stash(gcalDayLink(y, mo, d, m)) : m;
+    });
+    s = s.replace(
+      /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/gi,
+      (m, monStr, dayStr, yearStr) => {
+        const mo = MONTH_MAP[monStr.toLowerCase()];
+        const d = Number(dayStr);
+        const y = yearStr ? Number(yearStr) : inferYearForMonthDay(mo, d);
+        return isValidCalendarDate(y, mo, d) ? stash(gcalDayLink(y, mo, d, m)) : m;
+      }
+    );
+    s = s.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/g, (m, ms, ds, ys) => {
+      const mo = Number(ms);
+      const d = Number(ds);
+      const y = ys.length === 2 ? 2e3 + Number(ys) : Number(ys);
+      return isValidCalendarDate(y, mo, d) ? stash(gcalDayLink(y, mo, d, m)) : m;
+    });
+    s = s.replace(
+      /(?<!\d)(\+?1[-.\s]?)?(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}\b|\b\d{3}-\d{4}\b/g,
+      (phone) => {
+        const digits = phone.replace(/[^\d+]/g, "");
+        return stash(`<a href="tel:${digits}">${phone}</a>`);
+      }
+    );
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+    s = s.replace(/\u0000P(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)]);
+    return s;
+  }
+  function renderMarkdown(raw) {
+    const text = String(raw || "").replace(/\r\n/g, "\n");
+    if (!text.trim()) return "";
+    const escaped = escapeHtml(text);
+    const blocks = [];
+    const withPlaceholders = escaped.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code) => {
+      blocks.push(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`);
+      return `
+\0B${blocks.length - 1}\0
+`;
+    });
+    const lines = withPlaceholders.split("\n");
+    const out = [];
+    let listTag = null;
+    let paraLines = [];
+    const flushPara = () => {
+      if (!paraLines.length) return;
+      out.push(`<p>${paraLines.map(renderInlineMarkdown).join("<br/>")}</p>`);
+      paraLines = [];
+    };
+    const closeList = () => {
+      if (!listTag) return;
+      out.push(`</${listTag}>`);
+      listTag = null;
+    };
+    for (const line of lines) {
+      const trimmed = line.trim();
+      const blockMatch = trimmed.match(/^\u0000B(\d+)\u0000$/);
+      if (blockMatch) {
+        flushPara();
+        closeList();
+        out.push(blocks[Number(blockMatch[1])]);
+        continue;
+      }
+      if (!trimmed) {
+        flushPara();
+        closeList();
+        continue;
+      }
+      const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (hMatch) {
+        flushPara();
+        closeList();
+        const lvl = hMatch[1].length;
+        out.push(`<h${lvl}>${renderInlineMarkdown(hMatch[2])}</h${lvl}>`);
+        continue;
+      }
+      const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+      if (ulMatch) {
+        flushPara();
+        if (listTag !== "ul") {
+          closeList();
+          listTag = "ul";
+          out.push("<ul>");
+        }
+        out.push(`<li>${renderInlineMarkdown(ulMatch[1])}</li>`);
+        continue;
+      }
+      const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (olMatch) {
+        flushPara();
+        if (listTag !== "ol") {
+          closeList();
+          listTag = "ol";
+          out.push("<ol>");
+        }
+        out.push(`<li>${renderInlineMarkdown(olMatch[1])}</li>`);
+        continue;
+      }
+      closeList();
+      paraLines.push(trimmed);
+    }
+    flushPara();
+    closeList();
+    return out.join("");
+  }
+  function scopeBadge(scope) {
+    const sharedLow = getSharedScopeName().toLowerCase();
+    const s = (scope || sharedLow || "").toLowerCase();
+    if (sharedLow && s === sharedLow) {
+      return `<span class="badge badge-shared">${escapeHtml(scope)}</span>`;
+    }
+    const members = getConfiguredMembers();
+    const idx = members.findIndex((m) => m.toLowerCase() === s);
+    const cls = idx >= 0 ? `badge-member-${idx % 4}` : "badge-shared";
+    return `<span class="badge ${cls}">${escapeHtml(scope)}</span>`;
+  }
+  function sharedTitleIcon(scope) {
+    const sharedLow = getSharedScopeName().toLowerCase();
+    if (!sharedLow || (scope || "").toLowerCase() !== sharedLow) return "";
+    return `<span class="shared-icon" title="${escapeHtml(getSharedScopeName())}" aria-label="${escapeHtml(getSharedScopeName())}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>`;
+  }
+  function otherScopeBadge(scope) {
+    const s = (scope || "").toLowerCase();
+    const sharedLow = getSharedScopeName().toLowerCase();
+    if (!s || sharedLow && s === sharedLow || s === app.activeUser.toLowerCase()) return "";
+    return scopeBadge(scope);
+  }
+  function cardPriorityClass(priority) {
+    const p = (priority || "medium").toLowerCase();
+    if (p === "high") return "card-high";
+    if (p === "low") return "card-low";
+    return "";
+  }
+  function priorityBadge(priority, dueEscalated = false) {
+    const p = (priority || "medium").toLowerCase();
+    if (p === "high") {
+      return `<span class="badge badge-high">${dueEscalated ? "High \xB7 Due soon" : "High"}</span>`;
+    }
+    if (p === "low") {
+      return `<span class="badge badge-low">Low</span>`;
+    }
+    return "";
+  }
+  function repeatBadge(rec) {
+    if (!rec || !rec.frequency) return "";
+    const iv = rec.interval || 1;
+    const single = {
+      daily: "Daily",
+      weekly: "Weekly",
+      monthly: "Monthly",
+      yearly: "Yearly"
+    };
+    const shortUnit = { daily: "d", weekly: "wk", monthly: "mo", yearly: "yr" };
+    let label = iv === 1 ? single[rec.frequency] || rec.frequency : `Every ${iv} ${shortUnit[rec.frequency] || rec.frequency}`;
+    if (rec.mode === "after_completion") label += " \xB7 after done";
+    return `<span class="badge badge-repeat">\u21BB ${escapeHtml(label)}</span>`;
+  }
+  function reminderBadge(remindAt, remindedAt) {
+    if (!remindAt || remindedAt) return "";
+    const dt = new Date(remindAt);
+    if (isNaN(dt.getTime())) return "";
+    const label = dt.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return `<span class="badge badge-remind">\u{1F514} ${escapeHtml(label)}</span>`;
+  }
+  function idTag(id) {
+    if (!id || String(id).startsWith("q-")) return "";
+    return `<span class="entity-id">${escapeHtml(id)}</span>`;
+  }
+  function constraintWarningBadge(warnings) {
+    if (!warnings || !warnings.length) return "";
+    const hasDue = warnings.some((w) => !String(w).startsWith("Priority is "));
+    const hasPrio = warnings.some((w) => String(w).startsWith("Priority is "));
+    const label = hasDue && hasPrio ? "\u26A0 Due & Priority" : hasPrio ? "\u26A0 Priority" : "\u26A0 Due date";
+    return `<span class="badge badge-warn">${label}</span>`;
+  }
+  function blockerTypeIcon(depType) {
+    const t = String(depType || "").toLowerCase();
+    const map = {
+      defer: { icon: "\u23F3", label: "Deferred" },
+      date: { icon: "\u{1F4C5}", label: "Date blocker" },
+      task: { icon: "\u{1F517}", label: "Blocked by task" },
+      email: { icon: "\u2709\uFE0F", label: "Waiting on email" },
+      person: { icon: "\u{1F464}", label: "Waiting on person" }
+    };
+    const entry = map[t] || { icon: "\u{1F6A7}", label: depType ? `Blocked (${depType})` : "Blocked" };
+    return `<span title="${escapeHtml(entry.label)}" aria-label="${escapeHtml(entry.label)}" style="margin-right:3px;">${entry.icon}</span>`;
+  }
+  function blockerStateNoteHtml(b) {
+    if (!b || b.dep_type !== "task") return "";
+    const notes = [];
+    if (b.target_status === "cancelled") {
+      notes.push(`<span class="badge badge-warn" style="margin-left:5px;">cancelled</span>`);
+    } else if (b.target_status === "missing") {
+      notes.push(`<span class="badge badge-warn" style="margin-left:5px;">deleted</span>`);
+    }
+    if (b.target_project_status === "on_hold") {
+      notes.push(`<span class="badge badge-neutral" style="margin-left:5px;">project on hold</span>`);
+    }
+    return notes.join("");
+  }
+  function blockerDeadEndWaiveBtn(b) {
+    if (!b || !b.id || b.dep_type !== "task") return "";
+    if (b.target_status !== "cancelled" && b.target_status !== "missing") return "";
+    return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" onclick="event.stopPropagation(); quickWaiveBlocker('${escapeHtml(b.id)}')">Waive</button>`;
+  }
+  async function quickWaiveBlocker(depId) {
+    await clearBlocker(depId);
+    refresh();
+  }
+  function normalizeTagSlug(raw) {
+    return String(raw || "").trim().replace(/^#+/, "").toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "").replace(/^[-_]+|[-_]+$/g, "");
+  }
+  function getTaskTags(t) {
+    if (!t) return [];
+    const metaTags = t.metadata && Array.isArray(t.metadata.tags) ? t.metadata.tags : [];
+    const raw = Array.isArray(t.tags) ? t.tags : metaTags;
+    return raw.map(normalizeTagSlug).filter(Boolean);
+  }
+  function tagBadgesHtml(t) {
+    const tags = getTaskTags(t);
+    if (!tags.length) return "";
+    return tags.map(
+      (slug) => `<button type="button" class="badge badge-tag" onclick="event.stopPropagation(); openTagView('${escapeHtml(slug)}')">#${escapeHtml(slug)}</button>`
+    ).join("");
+  }
+  function collectTagsFromTasks(tasks) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const t of tasks || []) {
+      for (const slug of getTaskTags(t)) {
+        counts.set(slug, (counts.get(slug) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }
+  function toggleTagFilter(slug) {
+    const clean = normalizeTagSlug(slug);
+    if (!clean) return;
+    if (app.filterState.tags.includes(clean)) {
+      app.filterState.tags = app.filterState.tags.filter((t) => t !== clean);
+      syncTabHighlights();
+      render();
+    } else {
+      openTagView(clean);
+    }
+  }
+  function collectKnownTags() {
+    const me = app.activeUser.toLowerCase();
+    const counts = /* @__PURE__ */ new Map();
+    for (const t of app.stateCache.allTasks || []) {
+      const s = (t.scope || "").toLowerCase();
+      if (s !== me && s !== "shared") continue;
+      for (const slug of getTaskTags(t)) {
+        counts.set(slug, (counts.get(slug) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }
+  function openTagView(slug) {
+    const clean = normalizeTagSlug(slug);
+    if (!clean) return;
+    app.filterState.open = true;
+    if (!app.filterState.tags.includes(clean)) {
+      app.filterState.tags.push(clean);
+    }
+    const cleanedQuery = app.filterState.query.split(/\s+/).filter((tok) => tok && !tok.startsWith("#")).join(" ");
+    app.filterState.query = cleanedQuery;
+    const inp = maybeInputEl("filter-input");
+    if (inp) inp.value = cleanedQuery;
+    syncTabHighlights();
+    render();
+    const sa = maybeById("scroll-area");
+    if (sa) sa.scrollTop = 0;
+  }
+  function checklistBadge(meta, extraClass = "") {
+    const list = meta && Array.isArray(meta.checklist) ? meta.checklist : [];
+    if (!list.length) return "";
+    const done = list.filter((i) => i && i.done).length;
+    const cls = done === list.length ? "badge-check" : "badge-neutral";
+    return `<span class="badge ${cls} ${extraClass}">\u2611 ${done}/${list.length}</span>`;
+  }
+  function unblocksBadge(count, taskId = "") {
+    if (!count) return "";
+    if (taskId) {
+      return `<button type="button" class="badge badge-neutral title-badge unblocks-btn" title="Needed by ${count} task(s) \u2014 tap to view" onclick="event.stopPropagation(); openDownstreamFromCard('${escapeHtml(taskId)}')">\u{1F513} ${count}</button>`;
+    }
+    return `<span class="badge badge-neutral title-badge" title="Needed by ${count} task(s)">\u{1F513} ${count}</span>`;
+  }
+  function openDownstreamFromCard(taskId) {
+    openDetailModal("task", taskId, { expandDownstream: true });
+  }
+  function isoToLocalInputValue(iso) {
+    if (!iso) return "";
+    const dt = new Date(iso);
+    if (isNaN(dt.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  }
+  function localInputValueToIso(val) {
+    if (!val) return null;
+    const dt = new Date(val);
+    return isNaN(dt.getTime()) ? null : dt.toISOString();
+  }
+  function toggleRepeatBox(prefix) {
+    const freq = selectEl(`${prefix}-repeat-freq`).value;
+    const box = byId(`${prefix}-repeat-box`);
+    const unitEl = byId(`${prefix}-repeat-unit`);
+    const units = {
+      daily: "day(s)",
+      weekly: "week(s)",
+      monthly: "month(s)",
+      yearly: "year(s)"
+    };
+    box.style.display = freq === "none" ? "none" : "block";
+    if (units[freq]) unitEl.textContent = units[freq];
+  }
+  function readRepeatFromForm(prefix) {
+    const freq = selectEl(`${prefix}-repeat-freq`).value;
+    if (!freq || freq === "none") return null;
+    return {
+      frequency: freq,
+      interval: Math.max(1, parseInt(inputEl(`${prefix}-repeat-interval`).value || "1", 10)),
+      mode: selectEl(`${prefix}-repeat-mode`).value || "schedule",
+      lead_days: Math.max(0, parseInt(inputEl(`${prefix}-repeat-lead`).value || "0", 10))
+    };
+  }
+  function writeRepeatToForm(prefix, rec) {
+    if (!rec || !rec.frequency) {
+      selectEl(`${prefix}-repeat-freq`).value = "none";
+      inputEl(`${prefix}-repeat-interval`).value = "1";
+      selectEl(`${prefix}-repeat-mode`).value = "schedule";
+      inputEl(`${prefix}-repeat-lead`).value = "0";
+    } else {
+      selectEl(`${prefix}-repeat-freq`).value = rec.frequency;
+      inputEl(`${prefix}-repeat-interval`).value = String(rec.interval || 1);
+      selectEl(`${prefix}-repeat-mode`).value = rec.mode || "schedule";
+      inputEl(`${prefix}-repeat-lead`).value = String(rec.lead_days || 0);
+    }
+    toggleRepeatBox(prefix);
+  }
+
+  // src/household/static/ui/ts/detail-modal.ts
+  var detailScopeTouched = false;
+  function setDetailScopeTouched(val) {
+    detailScopeTouched = val;
+  }
+  function defaultScopeForProject(projectId) {
+    if (projectId) {
+      const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);
+      if (proj && (proj.scope || "").toLowerCase() === getSharedScopeName().toLowerCase()) {
+        return getSharedScopeName();
+      }
+    }
+    return app.activeUser;
+  }
+  function onDetailProjectChange() {
+    syncPriorityInheritLabel();
+    if (detailState.target && detailState.target.mode === "create") {
+      const projId = selectEl("d-project").value;
+      if (!detailScopeTouched) {
+        selectEl("d-scope").value = defaultScopeForProject(projId);
+      }
+      if (detailState.target.kind === "task") {
+        const inList = isListProject(projId);
+        byId("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+        textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+      }
+    }
+  }
+  function setDetailPriority(val) {
+    inputEl("d-priority").value = val || "inherit";
+    syncPriorityInheritLabel();
+  }
+  function syncPriorityInheritLabel() {
+    const projId = selectEl("d-project").value;
+    const cur = inputEl("d-priority").value || "inherit";
+    const projBtn = maybeById("d-prio-project-btn");
+    let projPrio = "medium";
+    if (projId) {
+      const proj = (app.stateCache.projects || []).find((p) => p.id === projId);
+      projPrio = (proj && proj.priority ? proj.priority : "medium").toLowerCase();
+    }
+    if (projBtn) {
+      if (projId) {
+        const shortLabel = projPrio === "high" ? "High" : projPrio === "low" ? "Low" : "Med";
+        projBtn.textContent = `Project (${shortLabel})`;
+        projBtn.style.display = "block";
+        projBtn.classList.remove("prio-low", "prio-medium", "prio-high");
+        projBtn.classList.add(`prio-${projPrio}`);
+      } else {
+        projBtn.style.display = "none";
+      }
+    }
+    const visualVal = !projId && cur === "inherit" ? "medium" : cur;
+    document.querySelectorAll("#d-prio-seg .prio-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.prio === visualVal);
+    });
+  }
+  var notesEditing = true;
+  function toggleNotesEdit(forceEdit = null) {
+    const textarea = textareaEl("d-notes");
+    const preview = byId("d-notes-preview");
+    const btn = byId("d-notes-toggle");
+    const hasNotes = Boolean(textarea.value.trim());
+    notesEditing = forceEdit !== null ? forceEdit : !notesEditing;
+    if (!hasNotes) notesEditing = true;
+    if (notesEditing) {
+      preview.style.display = "none";
+      textarea.style.display = "block";
+      btn.style.display = hasNotes ? "inline-block" : "none";
+      btn.textContent = "Preview";
+    } else {
+      preview.innerHTML = renderMarkdown(textarea.value);
+      preview.style.display = "block";
+      textarea.style.display = "none";
+      btn.style.display = "inline-block";
+      btn.textContent = "Edit";
+    }
+  }
+  function visibleProjectsForUser(includeProjectId = null) {
+    const me = app.activeUser.toLowerCase();
+    return (app.stateCache.projects || []).filter((p) => {
+      const s = (p.scope || "").toLowerCase();
+      return s === me || s === "shared" || Boolean(includeProjectId && p.id === includeProjectId);
+    });
+  }
+  function isListProject(projectId) {
+    if (!projectId) return false;
+    const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);
+    return Boolean(proj && proj.status === "list");
+  }
+  function syncUnifiedKind() {
+    if (!detailState.target || detailState.target.mode !== "create") return;
+    const uiKind = selectEl("d-kind").value;
+    const isProjLike = uiKind === "project" || uiKind === "list";
+    detailState.target.kind = isProjLike ? "project" : "task";
+    if (uiKind === "list") {
+      selectEl("dp-status").value = "list";
+      byId("detail-heading").textContent = "Add List";
+      textareaEl("d-title").placeholder = "List name";
+    } else if (uiKind === "project") {
+      selectEl("dp-status").value = "active";
+      byId("detail-heading").textContent = "Add Project";
+      textareaEl("d-title").placeholder = "Project name";
+    } else {
+      const inList = isListProject(selectEl("d-project").value);
+      byId("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+      textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+    }
+    byId("d-task-quick-props").style.display = isProjLike ? "none" : "block";
+    byId("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
+    byId("dp-status-wrap").style.display = "none";
+    if (isProjLike) setDetailTab("notes");
+  }
+  async function undoLastRepeatCompletion() {
+    if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || !detailState.target.id) {
+      return;
+    }
+    const taskId = detailState.target.id;
+    closeDetailModal();
+    await reopenTask(taskId);
+  }
+  function openAddModal(forcedKind = null, preselectedProjectId = null) {
+    const inferredProjectId = preselectedProjectId || (!forcedKind && app.filterState.projectId ? app.filterState.projectId : null);
+    const inferredTags = !forcedKind && app.filterState.tags.length ? app.filterState.tags.slice() : [];
+    const uiKind = forcedKind || (hasActiveFilter() ? "task" : app.activeTab === "lists" ? "list" : app.activeTab === "projects" ? "project" : "task");
+    const kind = uiKind === "project" || uiKind === "list" ? "project" : "task";
+    detailState.target = { mode: "create", kind, id: null };
+    byId("d-kind-wrap").style.display = "block";
+    selectEl("d-kind").value = uiKind;
+    byId("d-delete-btn").style.display = "none";
+    const dpTasksBtn = maybeById("dp-tasks-btn");
+    if (dpTasksBtn) dpTasksBtn.style.display = "none";
+    byId("detail-heading").textContent = uiKind === "list" ? "Add List" : uiKind === "project" ? "Add Project" : "Add Task";
+    textareaEl("d-title").value = "";
+    textareaEl("d-desc").value = "";
+    textareaEl("d-notes").value = "";
+    toggleNotesEdit(true);
+    const warnBox = byId("d-warnings");
+    warnBox.innerHTML = "";
+    warnBox.classList.remove("visible");
+    selectEl("dp-scope").value = app.activeUser;
+    selectEl("dp-priority").value = "medium";
+    selectEl("dp-status").value = uiKind === "list" ? "list" : "active";
+    byId("dp-status-wrap").style.display = "none";
+    const projSel = selectEl("d-project");
+    projSel.innerHTML = `<option value="">No project</option>` + visibleProjectsForUser(inferredProjectId).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`).join("");
+    projSel.value = inferredProjectId || "";
+    detailScopeTouched = false;
+    selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
+    setDetailPriority("inherit");
+    inputEl("d-defer").value = "";
+    inputEl("d-due").value = "";
+    inputEl("d-remind").value = "";
+    writeRepeatToForm("d", null);
+    const lastDoneRow = maybeById("d-last-done-row");
+    if (lastDoneRow) lastDoneRow.style.display = "none";
+    detailState.pendingBlockers = [];
+    resetBlockerInputs();
+    setBlockerType("task");
+    renderDetailBlockersList(null);
+    detailState.checklist = [];
+    detailState.editingChecklistIdx = null;
+    detailState.checklistOrdered = false;
+    detailState.tags = inferredTags;
+    renderDetailTags();
+    const tagAddInp = maybeInputEl("d-tag-input");
+    if (tagAddInp) tagAddInp.value = "";
+    hideTagSuggestions();
+    inputEl("d-checklist-new").value = "";
+    renderDetailChecklist();
+    setDetailTab("notes");
+    updateDetailTabBadges();
+    syncUnifiedKind();
+    byId("detail-modal").classList.add("open");
+    resizeDetailHeaderFields();
+    setTimeout(() => textareaEl("d-title").focus(), 40);
+  }
+  function openDetailModal(kind, id, opts = {}) {
+    const { projList, nextList, blockedList, doneList } = applyOutboxToView(
+      app.stateCache.projects || [],
+      app.stateCache.nextActions || [],
+      app.stateCache.blockedTasks || [],
+      app.stateCache.completedTasks || []
+    );
+    const foundProject = kind === "project" ? projList.find((p) => p.id === id) : void 0;
+    const foundTask = kind === "task" ? nextList.find((t) => t.id === id) || blockedList.find((t) => t.id === id) || doneList.find((t) => t.id === id) || (app.stateCache.allTasks || []).find((t) => t.id === id) : void 0;
+    const item = kind === "project" ? foundProject : foundTask;
+    if (!item) {
+      toast("Item not found");
+      return;
+    }
+    const isQueuedCreate = Boolean(id && String(id).startsWith("q-"));
+    detailState.target = {
+      mode: "edit",
+      kind,
+      id,
+      isQueuedCreate,
+      loadedUpdatedAt: item.updated_at || null
+    };
+    byId("d-kind-wrap").style.display = "none";
+    byId("d-delete-btn").style.display = "inline-block";
+    const isEditingList = kind === "project" && item.status === "list";
+    const isListTask = kind === "task" && isListProject(item.project_id);
+    byId("detail-heading").innerHTML = `${isEditingList ? "List" : kind === "project" ? "Project" : isListTask ? "Item" : "Task"}${idTag(id)}`;
+    const dTitleEl = textareaEl("d-title");
+    dTitleEl.placeholder = isEditingList ? "List name" : kind === "project" ? "Project name" : isListTask ? "Item name" : "What needs to happen?";
+    dTitleEl.value = item.title || "";
+    textareaEl("d-desc").value = item.description || "";
+    const notesText = item.metadata && item.metadata.notes || "";
+    textareaEl("d-notes").value = notesText;
+    toggleNotesEdit(!notesText.trim());
+    const warnBox = byId("d-warnings");
+    const warnings = kind === "task" ? item.constraint_warnings || [] : [];
+    if (warnings.length) {
+      warnBox.innerHTML = warnings.map((w) => `<div>\u26A0 ${escapeHtml(w)}</div>`).join("");
+      warnBox.classList.add("visible");
+    } else {
+      warnBox.innerHTML = "";
+      warnBox.classList.remove("visible");
+    }
+    const taskQuickProps = byId("d-task-quick-props");
+    const projMetaFields = byId("d-project-meta-fields");
+    const dpTasksBtn = maybeById("dp-tasks-btn");
+    if (kind === "task") {
+      const taskItem = item;
+      if (dpTasksBtn) dpTasksBtn.style.display = "none";
+      taskQuickProps.style.display = "block";
+      projMetaFields.style.display = "none";
+      const projSel = selectEl("d-project");
+      projSel.innerHTML = `<option value="">No project</option>` + visibleProjectsForUser(taskItem.project_id).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`).join("");
+      projSel.value = taskItem.project_id || "";
+      selectEl("d-scope").value = taskItem.scope || app.activeUser;
+      setDetailPriority(taskItem.priority || "inherit");
+      inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
+      inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
+      inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
+      writeRepeatToForm("d", taskItem.recurrence);
+      const lastDoneRow = maybeById("d-last-done-row");
+      const lastDoneText = maybeById("d-last-done-text");
+      const undoRollBtn = maybeById("d-undo-roll-btn");
+      if (lastDoneRow && lastDoneText && undoRollBtn) {
+        if (taskItem.last_completed_at) {
+          lastDoneText.textContent = `Last done: ${taskItem.last_completed_at.slice(0, 10)}`;
+          undoRollBtn.style.display = taskItem.can_undo_roll ? "inline-block" : "none";
+          lastDoneRow.style.display = "flex";
+        } else {
+          lastDoneRow.style.display = "none";
+        }
+      }
+      const queuedEntry = isQueuedCreate ? app.outbox.find((o) => o.id === id && o.kind === "create_task") : null;
+      detailState.pendingBlockers = queuedEntry && Array.isArray(queuedEntry.pendingBlockers) ? queuedEntry.pendingBlockers.map((pb) => ({
+        payload: pb.payload || pb,
+        label: pb.label || ""
+      })) : [];
+      resetBlockerInputs();
+      setBlockerType("task");
+      renderDetailBlockersList(taskItem);
+      if (opts && opts.expandDownstream) {
+        toggleDownstreamPanel(true);
+      }
+      const rawList = taskItem.metadata && Array.isArray(taskItem.metadata.checklist) ? taskItem.metadata.checklist : [];
+      detailState.checklist = rawList.map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) })).filter((i) => i.text);
+      detailState.checklistOrdered = Boolean(taskItem.metadata && taskItem.metadata.checklist_ordered);
+      detailState.tags = getTaskTags(taskItem);
+      renderDetailTags();
+      const tagEditInp = maybeInputEl("d-tag-input");
+      if (tagEditInp) tagEditInp.value = "";
+      hideTagSuggestions();
+      inputEl("d-checklist-new").value = "";
+      renderDetailChecklist();
+      updateDetailTabBadges();
+      const hasDetailedNotes = Boolean(notesText.trim());
+      if (detailState.checklist.length > 0) {
+        setDetailTab("checklist");
+      } else if (!hasDetailedNotes && (taskItem.blockers || []).length > 0) {
+        setDetailTab("blockers");
+      } else {
+        setDetailTab("notes");
+      }
+    } else {
+      const projItem = item;
+      taskQuickProps.style.display = "none";
+      projMetaFields.style.display = "grid";
+      selectEl("dp-scope").value = projItem.scope || app.activeUser;
+      selectEl("dp-priority").value = projItem.priority || "medium";
+      selectEl("dp-status").value = projItem.status || "active";
+      byId("dp-status-wrap").style.display = "block";
+      if (dpTasksBtn) {
+        if (!isQueuedCreate) {
+          const openCount = (app.stateCache.allTasks || []).filter(
+            (t) => t.project_id === projItem.id && (t.status === "todo" || t.status === "in_progress")
+          ).length;
+          dpTasksBtn.textContent = `${projItem.status === "list" ? "Items" : "Tasks"} (${openCount})`;
+          dpTasksBtn.style.display = "inline-block";
+        } else {
+          dpTasksBtn.style.display = "none";
+        }
+      }
+      const downstreamBtn = maybeById("d-downstream-btn");
+      if (downstreamBtn) downstreamBtn.style.display = "none";
+      toggleDownstreamPanel(false);
+      setDetailTab("notes");
+    }
+    byId("detail-modal").classList.add("open");
+    resizeDetailHeaderFields();
+  }
+  function openTasksFromProjectModal() {
+    if (!detailState.target || detailState.target.kind !== "project" || !detailState.target.id) return;
+    const pid = detailState.target.id;
+    closeDetailModal();
+    openProjectTasks(pid);
+  }
+  function closeDetailModal() {
+    byId("detail-modal").classList.remove("open");
+    detailState.target = null;
+  }
+  function openDeleteConfirm() {
+    const target = detailState.target;
+    if (!target) return;
+    const title = textareaEl("d-title").value.trim() || "this item";
+    const isProject = target.kind === "project";
+    detailState.pendingConfirmAction = { type: "delete" };
+    const confirmTitle = byId("confirm-title");
+    confirmTitle.textContent = isProject ? "Move Project to Trash?" : "Move Task to Trash?";
+    confirmTitle.style.color = "var(--danger)";
+    const cascadeWrap = byId("confirm-cascade-wrap");
+    const cascadeBox = inputEl("confirm-cascade");
+    cascadeBox.checked = false;
+    if (isProject) {
+      const taskCount = (app.stateCache.allTasks || []).filter((t) => t.project_id === target.id).length;
+      byId("confirm-message").textContent = taskCount ? `Move "${title}" to Trash? Its ${taskCount} task(s) will be kept as standalone tasks unless you check the box below. You can restore it anytime from Preferences \u2192 Trash.` : `Move the empty project "${title}" to Trash? You can restore it anytime from Preferences \u2192 Trash.`;
+      if (cascadeWrap.lastChild) {
+        cascadeWrap.lastChild.textContent = ` Also move all ${taskCount} task(s) in this project to Trash`;
+      }
+      cascadeWrap.style.display = taskCount > 0 ? "flex" : "none";
+    } else {
+      const downstream = (app.stateCache.allTasks || []).filter(
+        (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).some((b) => b.dep_type === "task" && b.target_task_id === target.id)
+      );
+      if (downstream.length > 0) {
+        const names = downstream.slice(0, 3).map((t) => `"${t.title}"`).join(", ") + (downstream.length > 3 ? ` (+${downstream.length - 3} more)` : "");
+        byId("confirm-message").textContent = `Move "${title}" to Trash? ${downstream.length} open task(s) depend on it (${names}) and will automatically unblock unless you also move them to Trash.`;
+        if (cascadeWrap.lastChild) {
+          cascadeWrap.lastChild.textContent = ` Also move those ${downstream.length} dependent task(s) to Trash`;
+        }
+        cascadeWrap.style.display = "flex";
+      } else {
+        byId("confirm-message").textContent = `Move "${title}" to Trash? You can restore it anytime from Preferences \u2192 Trash.`;
+        cascadeWrap.style.display = "none";
+      }
+    }
+    const btn = document.querySelector("#confirm-modal .danger-solid-btn");
+    if (btn) {
+      btn.textContent = "Move to Trash";
+      btn.style.background = "var(--danger)";
+    }
+    byId("confirm-modal").classList.add("open");
+  }
+  function openClearBlockerConfirm(depId, depType, description) {
+    detailState.pendingConfirmAction = { type: "clear_blocker", depId };
+    const confirmTitle = byId("confirm-title");
+    confirmTitle.textContent = "Clear Blocker?";
+    confirmTitle.style.color = "var(--danger)";
+    byId("confirm-message").textContent = `Are you sure you want to manually clear [${depType}] "${description}"?`;
+    byId("confirm-cascade-wrap").style.display = "none";
+    const btn = document.querySelector("#confirm-modal .danger-solid-btn");
+    if (btn) {
+      btn.textContent = "Yes, Clear";
+      btn.style.background = "var(--danger)";
+    }
+    byId("confirm-modal").classList.add("open");
+  }
+  function closeDeleteConfirm(cancelled = true) {
+    const action = detailState.pendingConfirmAction;
+    if (cancelled && action && action.type === "complete_project" && action.selectEl && action.prevStatus) {
+      action.selectEl.value = action.prevStatus;
+    }
+    byId("confirm-modal").classList.remove("open");
+    detailState.pendingConfirmAction = null;
+  }
+  async function confirmDelete() {
+    const action = detailState.pendingConfirmAction;
+    const checked = inputEl("confirm-cascade").checked;
+    closeDeleteConfirm(false);
+    if (!action) return;
+    if (action.type === "complete_project" && action.projectId) {
+      await updateProjectField(action.projectId, {
+        status: "completed",
+        complete_open_tasks: checked
+      });
+      return;
+    }
+    if (action.type === "complete_project_detail" && action.projectId && action.payload) {
+      await saveProjectPatch(action.projectId, {
+        ...action.payload,
+        complete_open_tasks: checked
+      });
+      return;
+    }
+    if (action.type === "clear_blocker" && action.depId) {
+      await clearBlocker(action.depId);
+      detailState.blockers = detailState.blockers.filter((b) => b.id !== action.depId);
+      renderDetailBlockersRows();
+      return;
+    }
+    if (!detailState.target || !detailState.target.id) return;
+    const { kind, id, isQueuedCreate } = detailState.target;
+    const deleteTasks = checked;
+    if (isQueuedCreate) {
+      app.outbox = app.outbox.filter((o) => o.id !== id);
+      saveOutbox();
+      toast(kind === "project" ? "Removed queued project" : "Removed queued task");
+      closeDetailModal();
+      render();
+      return;
+    }
+    if (kind === "project") {
+      const q = new URLSearchParams({
+        delete_tasks: deleteTasks ? "true" : "false",
+        actor: app.activeUser
+      });
+      try {
+        await api(`/api/projects/${encodeURIComponent(id)}?${q.toString()}`, { method: "DELETE" });
+        toast("Project moved to Trash");
+        closeDetailModal();
+        refresh();
+      } catch (rawErr) {
+        const err = rawErr;
+        if (isConnectivityError(err)) {
+          setOffline(true);
+          enqueueAction({ kind: "delete_project", projectId: id, deleteTasks, actor: app.activeUser });
+          toast("Saved offline \u2014 will delete project when reconnected");
+          closeDetailModal();
+          render();
+        } else {
+          toast(`Error: ${err.message}`);
+        }
+      }
+    } else {
+      const q = new URLSearchParams({
+        delete_downstream: deleteTasks ? "true" : "false",
+        actor: app.activeUser
+      });
+      try {
+        const res = await api(
+          `/api/tasks/${encodeURIComponent(id)}?${q.toString()}`,
+          {
+            method: "DELETE"
+          }
+        );
+        const extra = res && Array.isArray(res.downstream_deleted_ids) && res.downstream_deleted_ids.length ? ` (+${res.downstream_deleted_ids.length} dependent)` : "";
+        toast(`Task moved to Trash${extra}`);
+        closeDetailModal();
+        refresh();
+      } catch (rawErr) {
+        const err = rawErr;
+        if (isConnectivityError(err)) {
+          setOffline(true);
+          enqueueAction({ kind: "delete_task", taskId: id, deleteDownstream: deleteTasks, actor: app.activeUser });
+          toast("Saved offline \u2014 will delete task when reconnected");
+          closeDetailModal();
+          render();
+        } else {
+          toast(`Error: ${err.message}`);
+        }
+      }
+    }
+  }
+  async function saveProjectPatch(id, payload) {
+    const reqPayload = detailState.target && detailState.target.loadedUpdatedAt && !("expected_updated_at" in payload) ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt } : payload;
+    try {
+      await api(`/api/projects/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(reqPayload)
+      });
+      toast("Project saved");
+      closeDetailModal();
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (err && err.status === 409) {
+        const overwrite = confirm(
+          "This project was updated elsewhere since you opened it.\n\nPress OK to overwrite with your changes, or Cancel to reload the latest version."
+        );
+        if (overwrite) {
+          const { expected_updated_at: _ignored, ...forcePayload } = reqPayload;
+          await api(`/api/projects/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify(forcePayload)
+          });
+          toast("Project saved (overwrote newer changes)");
+          closeDetailModal();
+          refresh();
+        } else {
+          await refresh();
+          openDetailModal("project", id);
+          toast("Reloaded latest project");
+        }
+        return;
+      }
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        const { expected_updated_at: _ignored, ...offlinePayload } = reqPayload;
+        enqueueAction({ kind: "update_project", projectId: id, payload: offlinePayload });
+        toast("Saved offline \u2014 will sync when reconnected");
+        closeDetailModal();
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  var isSubmittingDetail = false;
+  async function submitDetailForm(e) {
+    e.preventDefault();
+    if (isSubmittingDetail || !detailState.target) return;
+    const { mode, kind, id } = detailState.target;
+    const title = textareaEl("d-title").value.trim();
+    const description = textareaEl("d-desc").value.trim();
+    const notes = textareaEl("d-notes").value;
+    const saveBtn = maybeButtonEl("d-save-btn");
+    isSubmittingDetail = true;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving\u2026";
+    }
+    try {
+      if (kind === "project") {
+        const scope = selectEl("dp-scope").value;
+        const priority = selectEl("dp-priority").value;
+        if (mode === "create") {
+          const status2 = selectEl("dp-status").value || "active";
+          const payload3 = { title, description, scope, priority, status: status2, metadata: { notes }, actor: app.activeUser };
+          if (app.isOffline) {
+            enqueueAction({ kind: "create_project", payload: payload3 });
+            toast("Project queued offline \u2014 will sync when reconnected");
+            closeDetailModal();
+            render();
+            return;
+          }
+          try {
+            await api("/api/projects", { method: "POST", body: JSON.stringify(payload3) });
+            toast(status2 === "list" ? "List added" : "Project added");
+            closeDetailModal();
+            refresh();
+          } catch (rawErr) {
+            const err = rawErr;
+            if (isConnectivityError(err)) {
+              setOffline(true);
+              enqueueAction({ kind: "create_project", payload: payload3 });
+              toast("Project queued offline \u2014 will sync when reconnected");
+              closeDetailModal();
+              render();
+            } else {
+              toast(`Error: ${err.message}`);
+            }
+          }
+          return;
+        }
+        if (!id) return;
+        if (detailState.target.isQueuedCreate) {
+          const entry = app.outbox.find((o) => o.id === id && o.kind === "create_project");
+          if (entry) {
+            entry.payload = { ...entry.payload, title, description, scope, priority, metadata: { notes } };
+            saveOutbox();
+          }
+          toast("Updated queued project");
+          closeDetailModal();
+          render();
+          return;
+        }
+        const status = selectEl("dp-status").value;
+        const payload2 = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
+        const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
+        if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
+          const openCount = (app.stateCache.allTasks || []).filter(
+            (t) => t.project_id === id && (t.status === "todo" || t.status === "in_progress")
+          ).length;
+          if (openCount > 0) {
+            detailState.pendingConfirmAction = { type: "complete_project_detail", projectId: id, payload: payload2 };
+            const confirmTitle = byId("confirm-title");
+            confirmTitle.textContent = "Complete Project?";
+            confirmTitle.style.color = "var(--text)";
+            byId("confirm-message").textContent = `"${title || id}" still has ${openCount} open task(s).`;
+            const cascadeWrap = byId("confirm-cascade-wrap");
+            const cascadeBox = inputEl("confirm-cascade");
+            cascadeBox.checked = false;
+            if (cascadeWrap.lastChild) {
+              cascadeWrap.lastChild.textContent = ` Also mark its ${openCount} open task(s) Done`;
+            }
+            cascadeWrap.style.display = "flex";
+            const btn = document.querySelector("#confirm-modal .danger-solid-btn");
+            if (btn) {
+              btn.textContent = "Complete Project";
+              btn.style.background = "var(--accent)";
+            }
+            byId("confirm-modal").classList.add("open");
+            return;
+          }
+        }
+        if (app.isOffline) {
+          enqueueAction({ kind: "update_project", projectId: id, payload: payload2 });
+          toast("Saved offline \u2014 will sync when reconnected");
+          closeDetailModal();
+          render();
+          return;
+        }
+        await saveProjectPatch(id, payload2);
+        return;
+      }
+      commitPendingTagInput();
+      const dueVal = inputEl("d-due").value || null;
+      const deferVal = inputEl("d-defer").value || null;
+      const remVal = localInputValueToIso(inputEl("d-remind").value);
+      const projVal = selectEl("d-project").value || null;
+      const recVal = readRepeatFromForm("d");
+      const draftBlocker = buildPendingBlockerPayload();
+      const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
+      if (draftBlocker) stagedBlockers.push(draftBlocker);
+      if (mode === "create") {
+        const payload2 = {
+          title,
+          description,
+          project_id: projVal,
+          scope: selectEl("d-scope").value,
+          priority: inputEl("d-priority").value,
+          due_at: dueVal,
+          defer_until: deferVal,
+          recurrence: recVal,
+          remind_at: remVal,
+          tags: detailState.tags.slice(),
+          metadata: {
+            notes,
+            checklist: detailState.checklist,
+            checklist_ordered: detailState.checklistOrdered
+          },
+          actor: app.activeUser
+        };
+        if (app.isOffline) {
+          enqueueAction({
+            kind: "create_task",
+            payload: payload2,
+            pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) }))
+          });
+          toast("Task queued offline \u2014 will sync when reconnected");
+          closeDetailModal();
+          render();
+          return;
+        }
+        try {
+          const created = await api("/api/tasks", {
+            method: "POST",
+            body: JSON.stringify(payload2)
+          });
+          if (stagedBlockers.length && created && created.id) {
+            for (const bp of stagedBlockers) {
+              await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
+                method: "POST",
+                body: JSON.stringify(bp)
+              });
+            }
+          }
+          toast(stagedBlockers.length ? "Task & blocker(s) added" : "Task added");
+          closeDetailModal();
+          refresh();
+        } catch (rawErr) {
+          const err = rawErr;
+          if (isConnectivityError(err)) {
+            setOffline(true);
+            enqueueAction({
+              kind: "create_task",
+              payload: payload2,
+              pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) }))
+            });
+            toast("Task queued offline \u2014 will sync when reconnected");
+            closeDetailModal();
+            render();
+          } else {
+            toast(`Error: ${err.message}`);
+          }
+        }
+        return;
+      }
+      if (!id) return;
+      if (detailState.target.isQueuedCreate) {
+        const entry = app.outbox.find((o) => o.id === id && o.kind === "create_task");
+        if (entry) {
+          entry.payload = {
+            ...entry.payload,
+            title,
+            description,
+            project_id: projVal,
+            scope: selectEl("d-scope").value,
+            priority: inputEl("d-priority").value,
+            due_at: dueVal,
+            defer_until: deferVal,
+            recurrence: recVal,
+            remind_at: remVal,
+            tags: detailState.tags.slice(),
+            metadata: {
+              ...entry.payload?.metadata || {},
+              notes,
+              checklist: detailState.checklist,
+              checklist_ordered: detailState.checklistOrdered
+            }
+          };
+          entry.pendingBlockers = stagedBlockers.map(
+            (bp, i) => detailState.pendingBlockers[i] ? detailState.pendingBlockers[i] : { payload: bp, label: blockerPreviewLabel(bp) }
+          );
+          saveOutbox();
+        }
+        toast("Updated queued task");
+        closeDetailModal();
+        render();
+        return;
+      }
+      const payload = {
+        title,
+        description,
+        project_id: projVal,
+        clear_project: !projVal,
+        scope: selectEl("d-scope").value,
+        priority: inputEl("d-priority").value,
+        due_at: dueVal,
+        clear_due_at: !dueVal,
+        defer_until: deferVal,
+        clear_defer_until: !deferVal,
+        recurrence: recVal,
+        clear_recurrence: !recVal,
+        remind_at: remVal,
+        clear_remind_at: !remVal,
+        tags: detailState.tags.slice(),
+        metadata: { notes },
+        actor: app.activeUser
+      };
+      if (app.isOffline) {
+        enqueueAction({ kind: "update_task", taskId: id, payload });
+        if (draftBlocker) {
+          enqueueAction({
+            kind: "add_dependency",
+            taskId: id,
+            payload: draftBlocker
+          });
+        }
+        toast("Saved offline \u2014 will sync when reconnected");
+        closeDetailModal();
+        render();
+        return;
+      }
+      const onlinePayload = detailState.target.loadedUpdatedAt ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt } : payload;
+      try {
+        await api(`/api/tasks/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          body: JSON.stringify(onlinePayload)
+        });
+        if (draftBlocker) {
+          await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
+            method: "POST",
+            body: JSON.stringify(draftBlocker)
+          });
+        }
+        toast(draftBlocker ? "Task & blocker saved" : "Task saved");
+        closeDetailModal();
+        refresh();
+      } catch (rawErr) {
+        const err = rawErr;
+        if (err && err.status === 409) {
+          const overwrite = confirm(
+            "This task was updated elsewhere since you opened it.\n\nPress OK to overwrite with your changes, or Cancel to reload the latest version."
+          );
+          if (overwrite) {
+            await api(`/api/tasks/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              body: JSON.stringify(payload)
+            });
+            if (draftBlocker) {
+              await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
+                method: "POST",
+                body: JSON.stringify(draftBlocker)
+              });
+            }
+            toast("Task saved (overwrote newer changes)");
+            closeDetailModal();
+            refresh();
+          } else {
+            await refresh();
+            openDetailModal("task", id);
+            toast("Reloaded latest task");
+          }
+        } else if (isConnectivityError(err)) {
+          setOffline(true);
+          enqueueAction({ kind: "update_task", taskId: id, payload });
+          if (draftBlocker) {
+            enqueueAction({
+              kind: "add_dependency",
+              taskId: id,
+              payload: draftBlocker
+            });
+          }
+          toast("Saved offline \u2014 will sync when reconnected");
+          closeDetailModal();
+          render();
+        } else {
+          toast(`Error: ${err.message}`);
+        }
+      }
+    } finally {
+      isSubmittingDetail = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save";
+      }
+    }
+  }
+
+  // src/household/static/ui/ts/detail-tabs.ts
+  var detailState = {
+    target: null,
+    activeTab: "notes",
+    checklist: [],
+    editingChecklistIdx: null,
+    checklistOrdered: false,
+    tags: [],
+    blockersCount: 0,
+    selectedBlockerTaskId: null,
+    selectedBlockerTaskTitle: "",
+    blockers: [],
+    pendingBlockers: [],
+    pendingConfirmAction: null
+  };
+  function renderDetailTags() {
+    const box = maybeById("d-tag-chips");
+    if (!box) return;
+    box.innerHTML = detailState.tags.map(
+      (slug) => `
+    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" onclick="event.stopPropagation(); removeDetailTag('${escapeHtml(slug)}')" aria-label="Remove tag ${escapeHtml(slug)}">\xD7</button></span>
+  `
+    ).join("");
+  }
+  function addDetailTag(raw) {
+    const parts = String(raw || "").split(/[,\s]+/).map(normalizeTagSlug).filter(Boolean);
+    let changed = false;
+    for (const slug of parts) {
+      if (!detailState.tags.includes(slug)) {
+        detailState.tags.push(slug);
+        changed = true;
+      }
+    }
+    if (changed) renderDetailTags();
+    renderTagSuggestions(true);
+  }
+  function removeDetailTag(slug) {
+    detailState.tags = detailState.tags.filter((t) => t !== slug);
+    renderDetailTags();
+    renderTagSuggestions(false);
+  }
+  function commitPendingTagInput() {
+    const inp = maybeInputEl("d-tag-input");
+    if (!inp) return;
+    const raw = inp.value.trim();
+    if (raw) {
+      addDetailTag(raw);
+      inp.value = "";
+    }
+  }
+  function handleTagInputKeydown(e) {
+    const inp = e.target;
+    if (!inp) return;
+    if (e.key === "Enter" || e.key === "," || e.key === " ") {
+      if (inp.value.trim()) {
+        e.preventDefault();
+        commitPendingTagInput();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+      }
+    } else if (e.key === "Backspace" && !inp.value && detailState.tags.length) {
+      detailState.tags.pop();
+      renderDetailTags();
+      renderTagSuggestions(true);
+    }
+  }
+  function renderTagSuggestions(show = false) {
+    const box = maybeById("d-tag-suggestions");
+    const inp = maybeInputEl("d-tag-input");
+    if (!box || !inp) return;
+    const q = normalizeTagSlug(inp.value);
+    const candidates = collectKnownTags().filter((x) => !detailState.tags.includes(x.tag) && (!q || x.tag.includes(q))).slice(0, 8);
+    if (!candidates.length || !show && !box.classList.contains("open")) {
+      box.classList.remove("open");
+      box.innerHTML = "";
+      return;
+    }
+    box.innerHTML = candidates.map(
+      (x) => `
+    <button type="button" class="tag-sug-btn" onmousedown="event.preventDefault(); addDetailTag('${escapeHtml(x.tag)}'); document.getElementById('d-tag-input').value = ''; document.getElementById('d-tag-input').focus();">#${escapeHtml(x.tag)}</button>
+  `
+    ).join("");
+    box.classList.add("open");
+  }
+  function hideTagSuggestions() {
+    const box = maybeById("d-tag-suggestions");
+    if (box) box.classList.remove("open");
+  }
+  function setDetailTab(tabName) {
+    detailState.activeTab = tabName;
+    document.querySelectorAll("#d-tabs .detail-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.dtab === tabName);
+    });
+    ["notes", "checklist", "blockers", "schedule"].forEach((name) => {
+      const pane = maybeById(`d-pane-${name}`);
+      if (pane) pane.classList.toggle("active", name === tabName);
+    });
+    const body = maybeById("detail-body");
+    if (body) body.scrollTop = 0;
+  }
+  function updateDetailTabBadges() {
+    const notesBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="notes"]');
+    const checkBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="checklist"]');
+    const blockBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="blockers"]');
+    const schedBtn = document.querySelector('#d-tabs .detail-tab[data-dtab="schedule"]');
+    if (notesBtn) {
+      const hasNotes = Boolean((textareaEl("d-notes").value || "").trim());
+      notesBtn.innerHTML = hasNotes ? `Notes<span class="tab-dot"></span>` : "Notes";
+    }
+    if (checkBtn) {
+      if (detailState.checklist.length) {
+        const doneCount = detailState.checklist.filter((i) => i.done).length;
+        checkBtn.textContent = `List ${doneCount}/${detailState.checklist.length}`;
+      } else {
+        checkBtn.textContent = "Checklist";
+      }
+    }
+    if (blockBtn) {
+      blockBtn.textContent = detailState.blockersCount > 0 ? `Blockers (${detailState.blockersCount})` : "Blockers";
+    }
+    if (schedBtn) {
+      const freqVal = maybeById("d-repeat-freq")?.value || "";
+      const hasSched = Boolean(
+        maybeInputEl("d-defer")?.value || maybeInputEl("d-remind")?.value || freqVal && freqVal !== "none"
+      );
+      schedBtn.innerHTML = hasSched ? `Schedule<span class="tab-dot"></span>` : "Schedule";
+    }
+  }
+  function makeChecklistId() {
+    return `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
+  }
+  function syncLocalChecklistCache(taskId, list, ordered = detailState.checklistOrdered) {
+    for (const arr of [
+      app.stateCache.allTasks,
+      app.stateCache.nextActions,
+      app.stateCache.blockedTasks,
+      app.stateCache.completedTasks
+    ]) {
+      if (!Array.isArray(arr)) continue;
+      const found = arr.find((t) => t.id === taskId);
+      if (found) {
+        found.metadata = { ...found.metadata || {}, checklist: list, checklist_ordered: Boolean(ordered) };
+      }
+    }
+    saveCache();
+    render();
+  }
+  async function persistChecklistOps(ops) {
+    if (!ops || !ops.length) return;
+    const target = detailState.target;
+    if (!target || target.mode !== "edit" || target.kind !== "task" || !target.id) {
+      return;
+    }
+    const taskId = target.id;
+    const cleanList = detailState.checklist.map((i) => ({
+      id: i.id || "",
+      text: i.text,
+      done: i.done
+    }));
+    if (target.isQueuedCreate) {
+      const entry = app.outbox.find((o) => o.id === taskId && o.kind === "create_task");
+      if (entry && entry.payload) {
+        entry.payload.metadata = {
+          ...entry.payload.metadata || {},
+          checklist: cleanList,
+          checklist_ordered: detailState.checklistOrdered
+        };
+        saveOutbox();
+        render();
+      }
+      return;
+    }
+    const payload = {
+      ops,
+      actor: app.activeUser
+    };
+    syncLocalChecklistCache(taskId, cleanList, detailState.checklistOrdered);
+    if (app.isOffline) {
+      enqueueAction({ kind: "checklist_ops", taskId, payload });
+      return;
+    }
+    try {
+      const updated = await api(`/api/tasks/${encodeURIComponent(taskId)}/checklist`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      if (updated && updated.metadata) {
+        const serverList = Array.isArray(updated.metadata.checklist) ? updated.metadata.checklist.map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) })).filter((i) => i.text) : cleanList;
+        const serverOrdered = Boolean(updated.metadata.checklist_ordered);
+        if (detailState.target && detailState.target.id === taskId) {
+          detailState.checklist = serverList;
+          detailState.checklistOrdered = serverOrdered;
+          if (updated.updated_at) detailState.target.loadedUpdatedAt = updated.updated_at;
+          renderDetailChecklist();
+        }
+        syncLocalChecklistCache(taskId, serverList, serverOrdered);
+      }
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "checklist_ops", taskId, payload });
+      } else {
+        toast(`Error saving checklist: ${err.message}`);
+      }
+    }
+  }
+  function renderDetailChecklist() {
+    const box = byId("d-checklist-items");
+    const footer = maybeById("d-checklist-footer");
+    const clearBtn = maybeById("d-clear-checked-btn");
+    document.querySelectorAll("#d-checklist-mode-seg .detail-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.cmode === (detailState.checklistOrdered ? "ordered" : "unordered"));
+    });
+    const newInp = maybeInputEl("d-checklist-new");
+    if (newInp) {
+      newInp.placeholder = detailState.checklistOrdered ? "Add step(s), comma-separated..." : "Add item(s), comma-separated...";
+    }
+    const doneCount = detailState.checklist.filter((i) => i.done).length;
+    updateDetailTabBadges();
+    if (footer && clearBtn) {
+      footer.style.display = !detailState.checklistOrdered && doneCount > 0 ? "block" : "none";
+      clearBtn.textContent = `Clear checked (${doneCount})`;
+    }
+    if (!detailState.checklist.length) {
+      box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
+      return;
+    }
+    const indexed = detailState.checklist.map((item, idx) => ({ item, idx }));
+    const renderRowText = (item, idx) => {
+      if (detailState.editingChecklistIdx === idx) {
+        return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" onkeydown="handleChecklistEditKey(event, ${idx})" onblur="commitChecklistEdit(${idx})" />`;
+      }
+      return `<span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
+    };
+    const renderEditBtn = (idx) => detailState.editingChecklistIdx === idx ? "" : `<button type="button" class="mini-btn" style="padding:2px 6px;" onclick="startEditChecklistItem(${idx})" aria-label="Edit item" title="Edit">\u270E</button>`;
+    if (detailState.checklistOrdered) {
+      const lastIdx = detailState.checklist.length - 1;
+      box.innerHTML = indexed.map(
+        ({ item, idx }) => `
+      <div class="checklist-row ${item.done ? "done" : ""}">
+        <div class="checklist-step-num">${idx + 1}.</div>
+        <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+        ${renderRowText(item, idx)}
+        ${renderEditBtn(idx)}
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} onclick="moveChecklistItem(${idx}, -1)" aria-label="Move up" title="Move up">\u2191</button>
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} onclick="moveChecklistItem(${idx}, 1)" aria-label="Move down" title="Move down">\u2193</button>
+        <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
+      </div>
+    `
+      ).join("");
+      return;
+    }
+    const ordered = [...indexed.filter((x) => !x.item.done), ...indexed.filter((x) => x.item.done)];
+    box.innerHTML = ordered.map(
+      ({ item, idx }) => `
+    <div class="checklist-row ${item.done ? "done" : ""}">
+      <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+      ${renderRowText(item, idx)}
+      ${renderEditBtn(idx)}
+      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
+    </div>
+  `
+    ).join("");
+  }
+  function startEditChecklistItem(idx) {
+    if (!detailState.checklist[idx]) return;
+    detailState.editingChecklistIdx = idx;
+    renderDetailChecklist();
+    const inp = maybeInputEl("checklist-edit-input");
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  }
+  function handleChecklistEditKey(event, idx) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitChecklistEdit(idx);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelChecklistEdit();
+    }
+  }
+  function cancelChecklistEdit() {
+    if (detailState.editingChecklistIdx === null) return;
+    detailState.editingChecklistIdx = null;
+    renderDetailChecklist();
+  }
+  function commitChecklistEdit(idx) {
+    if (detailState.editingChecklistIdx !== idx) return;
+    const item = detailState.checklist[idx];
+    const inp = maybeInputEl("checklist-edit-input");
+    const nextText = inp ? inp.value.trim() : "";
+    detailState.editingChecklistIdx = null;
+    if (item && nextText && nextText !== item.text) {
+      const oldText = item.text;
+      item.text = nextText;
+      renderDetailChecklist();
+      persistChecklistOps([{ op: "rename", id: item.id || void 0, text: oldText, new_text: nextText }]);
+    } else {
+      renderDetailChecklist();
+    }
+  }
+  function toggleChecklistOrdered(ordered) {
+    const next = Boolean(ordered);
+    if (next === detailState.checklistOrdered) return;
+    detailState.checklistOrdered = next;
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "set_ordered", ordered: detailState.checklistOrdered }]);
+  }
+  function moveChecklistItem(idx, delta) {
+    const newIdx = idx + delta;
+    if (newIdx < 0 || newIdx >= detailState.checklist.length) return;
+    detailState.editingChecklistIdx = null;
+    const item = detailState.checklist[idx];
+    detailState.checklist.splice(idx, 1);
+    detailState.checklist.splice(newIdx, 0, item);
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "move", id: item.id || void 0, text: item.text, delta }]);
+  }
+  function addChecklistItem() {
+    const inp = inputEl("d-checklist-new");
+    const raw = inp.value.trim();
+    if (!raw) return;
+    const parts = raw.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean);
+    const ops = [];
+    for (const text of parts) {
+      const existing = detailState.checklist.find((i) => i.text.toLowerCase() === text.toLowerCase());
+      if (existing) {
+        if (existing.done) {
+          existing.done = false;
+          ops.push({ op: "add", id: existing.id || void 0, text });
+        }
+      } else {
+        const cid = makeChecklistId();
+        detailState.checklist.push({ id: cid, text, done: false });
+        ops.push({ op: "add", id: cid, text });
+      }
+    }
+    inp.value = "";
+    if (ops.length) {
+      renderDetailChecklist();
+      persistChecklistOps(ops);
+    }
+    inp.focus();
+  }
+  function toggleChecklistItem(idx) {
+    const item = detailState.checklist[idx];
+    if (!item) return;
+    detailState.editingChecklistIdx = null;
+    item.done = !item.done;
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "set_done", id: item.id || void 0, text: item.text, done: item.done }]);
+  }
+  function removeChecklistItem(idx) {
+    const item = detailState.checklist[idx];
+    if (!item) return;
+    detailState.editingChecklistIdx = null;
+    detailState.checklist.splice(idx, 1);
+    renderDetailChecklist();
+    persistChecklistOps([{ op: "remove", id: item.id || void 0, text: item.text }]);
+  }
+  function clearCheckedItems() {
+    const checkedIds = detailState.checklist.filter((i) => i.done && i.id).map((i) => i.id);
+    const before = detailState.checklist.length;
+    detailState.checklist = detailState.checklist.filter((i) => !i.done);
+    if (detailState.checklist.length !== before) {
+      renderDetailChecklist();
+      persistChecklistOps([{ op: "clear_checked", ids: checkedIds.length ? checkedIds : void 0 }]);
+      toast("Cleared checked items");
+    }
+  }
+  function setBlockerType(type) {
+    const t = type || "task";
+    inputEl("b-type").value = t;
+    document.querySelectorAll("#b-type-seg .detail-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.btype === t);
+    });
+    byId("b-task-wrap").style.display = t === "task" ? "block" : "none";
+    byId("b-date-wrap").style.display = t === "date" ? "block" : "none";
+    byId("b-email-wrap").style.display = t === "email" ? "block" : "none";
+  }
+  function resetBlockerInputs() {
+    detailState.selectedBlockerTaskId = null;
+    detailState.selectedBlockerTaskTitle = "";
+    inputEl("b-task-search").value = "";
+    byId("b-task-selected").style.display = "none";
+    byId("b-task-picker").style.display = "none";
+    inputEl("b-date").value = "";
+    inputEl("b-email-desc").value = "";
+    inputEl("b-email-query").value = "";
+    const testBox = maybeById("b-email-test-result");
+    if (testBox) {
+      testBox.style.display = "none";
+      testBox.innerHTML = "";
+    }
+  }
+  async function testEmailBlockerQuery(explicitQuery = null) {
+    const q = (explicitQuery !== null ? explicitQuery : inputEl("b-email-query").value).trim();
+    const box = maybeById("b-email-test-result");
+    if (!q) {
+      toast("Enter a Gmail query to test");
+      return;
+    }
+    if (box) {
+      box.style.display = "block";
+      box.textContent = `Testing Gmail query: ${q} \u2026`;
+    }
+    try {
+      const memberParam = app.activeUser ? `&member=${encodeURIComponent(app.activeUser)}` : "";
+      const res = await api(
+        `/api/gmail/test-query?q=${encodeURIComponent(q)}&max_results=3${memberParam}`,
+        {},
+        15e3
+      );
+      const matches = res.matches || [];
+      if (box) {
+        if (!matches.length) {
+          box.innerHTML = `<strong>0 recent matches</strong> for <code>${escapeHtml(res.effective_query || q)}</code>`;
+        } else {
+          const lines = matches.map(
+            (m) => `<div style="margin-top:3px;">\u2022 <strong>${escapeHtml(m.subject)}</strong> <span style="opacity:0.8;">(${escapeHtml(m.from)})</span></div>`
+          ).join("");
+          box.innerHTML = `<strong>${matches.length} recent match${matches.length === 1 ? "" : "es"}</strong> for <code>${escapeHtml(res.effective_query || q)}</code>${lines}`;
+        }
+      }
+    } catch (rawErr) {
+      const err = rawErr;
+      if (box) {
+        box.innerHTML = `<span style="color:var(--danger);">Test failed: ${escapeHtml(err.message)}</span>`;
+      } else {
+        toast(`Test failed: ${err.message}`);
+      }
+    }
+  }
+  async function editEmailBlockerQuery(depId) {
+    const b = detailState.blockers.find((x) => x.id === depId);
+    if (!b) return;
+    const next = prompt("Edit Gmail query for this email blocker:", b.source_query || "");
+    if (next === null) return;
+    try {
+      const updated = await api(`/api/dependencies/${encodeURIComponent(depId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ source_query: next.trim(), actor: app.activeUser })
+      });
+      b.source_query = updated.source_query || "";
+      renderDetailBlockersRows();
+      refresh();
+      toast("Updated Gmail query");
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Error updating query: ${err.message}`);
+    }
+  }
+  function toggleDownstreamPanel(forceOpen = null) {
+    const panel = maybeById("d-downstream-panel");
+    if (!panel) return;
+    const open = forceOpen !== null ? forceOpen : !panel.classList.contains("open");
+    panel.classList.toggle("open", open);
+  }
+  function renderDetailBlockersRows() {
+    const listEl = byId("d-blockers-list");
+    const total = detailState.blockers.length + detailState.pendingBlockers.length;
+    detailState.blockersCount = total;
+    updateDetailTabBadges();
+    if (!total) {
+      listEl.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No active blockers.</div>`;
+      return;
+    }
+    const savedHtml = detailState.blockers.map((b) => {
+      const isEmail = b.dep_type === "email";
+      const queryLine = isEmail ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">Query: ${b.source_query ? escapeHtml(b.source_query) : "(none)"}</div>` : "";
+      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeHtml(b.source_query).replace(/'/g, "\\'")}')">Test</button>` : "") : "";
+      return `
+      <div class="checklist-row" style="align-items:flex-start;">
+        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
+        <div style="display:flex;gap:4px;flex-shrink:0;">
+          ${emailBtns}
+          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">\xD7</button>` : ""}
+        </div>
+      </div>`;
+    }).join("");
+    const pendingHtml = detailState.pendingBlockers.map(
+      (p, idx) => `
+    <div class="checklist-row">
+      <span>${blockerTypeIcon(p.payload.dep_type)} ${escapeHtml(p.label)}</span>
+      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">\xD7</button>
+    </div>
+  `
+    ).join("");
+    listEl.innerHTML = savedHtml + pendingHtml;
+  }
+  function removePendingBlocker(idx) {
+    detailState.pendingBlockers.splice(idx, 1);
+    if (detailState.target && detailState.target.isQueuedCreate) {
+      const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+      if (entry) {
+        entry.pendingBlockers = detailState.pendingBlockers.slice();
+        saveOutbox();
+      }
+    }
+    renderDetailBlockersRows();
+  }
+  function renderDetailBlockersList(item) {
+    const downstreamBtn = maybeById("d-downstream-btn");
+    const downstreamPanel = maybeById("d-downstream-panel");
+    const unblocksListEl = byId("d-unblocks-list");
+    detailState.blockers = (item && item.blockers || []).slice();
+    const downstream = item && item.id ? (app.stateCache.allTasks || []).filter(
+      (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).some((b) => b.dep_type === "task" && b.target_task_id === item.id)
+    ) : [];
+    renderDetailBlockersRows();
+    if (downstreamPanel) downstreamPanel.classList.remove("open");
+    if (downstream.length) {
+      if (downstreamBtn) {
+        downstreamBtn.textContent = `\u{1F513} ${downstream.length}`;
+        downstreamBtn.title = `Needed by ${downstream.length} task(s) \u2014 tap to view`;
+        downstreamBtn.style.display = "inline-block";
+      }
+      unblocksListEl.innerHTML = downstream.map(
+        (t) => `
+      <div class="blocker-item" style="margin-bottom:6px;">
+        <span onclick="openDetailModal('task', '${escapeHtml(t.id)}')" style="cursor:pointer;color:var(--accent-text);font-weight:600;">\u2192 ${escapeHtml(t.title)}${idTag(t.id)}</span>
+        ${scopeBadge(t.scope)}
+      </div>
+    `
+      ).join("");
+    } else {
+      if (downstreamBtn) downstreamBtn.style.display = "none";
+      unblocksListEl.innerHTML = "";
+    }
+  }
+  function renderBlockerTaskPicker() {
+    const picker = byId("b-task-picker");
+    const raw = (inputEl("b-task-search").value || "").trim();
+    const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+    const { nextList, blockedList } = applyOutboxToView(
+      app.stateCache.projects || [],
+      app.stateCache.nextActions || [],
+      app.stateCache.blockedTasks || [],
+      app.stateCache.completedTasks || []
+    );
+    const me = app.activeUser.toLowerCase();
+    const seen = /* @__PURE__ */ new Set();
+    const candidates = [];
+    for (const t of [...nextList, ...blockedList]) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      if (detailState.target && t.id === detailState.target.id) continue;
+      if (t._queued) continue;
+      const s = (t.scope || "").toLowerCase();
+      if (s !== me && s !== "shared") continue;
+      if (!tokens.length) {
+        candidates.push({ t, score: 1 });
+      } else {
+        const res = scoreItemSearch(tokens, [
+          { text: t.title, weight: 100, isTitle: true },
+          { text: t.project_title || "", weight: 40, isTitle: false }
+        ]);
+        if (res) candidates.push({ t, score: res.score });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    if (!raw && !candidates.length) {
+      picker.style.display = "none";
+      return;
+    }
+    if (!candidates.length) {
+      picker.style.display = "block";
+      picker.innerHTML = `<div class="picker-item" style="color:var(--muted);">No matching open tasks</div>`;
+      return;
+    }
+    picker.style.display = "block";
+    picker.innerHTML = candidates.slice(0, 12).map(
+      ({ t }) => `
+    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeHtml(t.id)}', '${escapeHtml(t.title).replace(/'/g, "\\'")}')">
+      ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
+    </div>
+  `
+    ).join("");
+  }
+  function selectBlockerTask(taskId, title) {
+    detailState.selectedBlockerTaskId = taskId;
+    detailState.selectedBlockerTaskTitle = title;
+    const sel = byId("b-task-selected");
+    sel.textContent = `Selected: ${title}`;
+    sel.style.display = "block";
+    byId("b-task-picker").style.display = "none";
+  }
+  function autoGrow(el, maxPx = 140) {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, maxPx)}px`;
+  }
+  function resizeDetailHeaderFields() {
+    requestAnimationFrame(() => {
+      autoGrow(maybeById("d-title"), 220);
+      autoGrow(maybeById("d-desc"), 180);
+    });
+  }
+  function handleChatKeydown(e, inputId) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendAgentMessage(e, inputId);
+    }
+  }
+  function askOpenClawForEmailBlocker() {
+    if (!detailState.target || detailState.target.kind !== "task") return;
+    const title = textareaEl("d-title").value.trim() || detailState.target.id || "";
+    const taskId = detailState.target.id || "";
+    closeDetailModal();
+    openChatSheet();
+    const chatInput = textareaEl("chat-input");
+    chatInput.value = `Block task "${title}" (${taskId}) until `;
+    autoGrow(chatInput);
+    setTimeout(() => {
+      autoGrow(chatInput);
+      chatInput.focus();
+      chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+    }, 60);
+  }
+  function buildPendingBlockerPayload() {
+    const depType = inputEl("b-type").value;
+    if (!depType) return null;
+    const payload = { dep_type: depType, actor: app.activeUser };
+    if (depType === "task") {
+      if (!detailState.selectedBlockerTaskId) return null;
+      payload.target_task_id = detailState.selectedBlockerTaskId;
+      return payload;
+    }
+    if (depType === "date") {
+      const d = inputEl("b-date").value;
+      if (!d) return null;
+      payload.unlock_at = d;
+      return payload;
+    }
+    if (depType === "email") {
+      const desc = inputEl("b-email-desc").value.trim();
+      const q = inputEl("b-email-query").value.trim();
+      if (!desc && !q) return null;
+      payload.description = desc || `Waiting on email (${q})`;
+      payload.source_query = q;
+      return payload;
+    }
+    return null;
+  }
+  var isSubmittingBlocker = false;
+  function blockerPreviewLabel(payload) {
+    if (payload.dep_type === "task") {
+      return detailState.selectedBlockerTaskTitle || payload.target_task_id || "Task";
+    }
+    if (payload.dep_type === "date") {
+      return `Until ${payload.unlock_at}`;
+    }
+    return payload.description || payload.source_query || "Email";
+  }
+  async function submitAddBlocker() {
+    if (isSubmittingBlocker) return;
+    if (!detailState.target || detailState.target.kind !== "task") return;
+    const depType = inputEl("b-type").value;
+    const payload = buildPendingBlockerPayload();
+    if (!payload) {
+      if (depType === "task") toast("Select a prerequisite task first");
+      else if (depType === "date") toast("Pick a date first");
+      else toast("Enter a description or Gmail query, or tap Ask Agent");
+      return;
+    }
+    const label = blockerPreviewLabel(payload);
+    if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
+      detailState.pendingBlockers.push({ payload, label });
+      if (detailState.target.isQueuedCreate) {
+        const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+        if (entry) {
+          entry.pendingBlockers = detailState.pendingBlockers.slice();
+          saveOutbox();
+        }
+      }
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      return;
+    }
+    const taskId = detailState.target.id;
+    if (app.isOffline) {
+      enqueueAction({
+        kind: "add_dependency",
+        taskId,
+        payload
+      });
+      detailState.pendingBlockers.push({ payload, label: `${label} (queued)` });
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      toast("Blocker queued offline");
+      render();
+      return;
+    }
+    const btn = maybeButtonEl(`b-add-${depType}-btn`);
+    isSubmittingBlocker = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "\u2026";
+    }
+    try {
+      const created = await api(`/api/tasks/${encodeURIComponent(taskId)}/dependencies`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      detailState.blockers.push({
+        id: created && created.id ? created.id : "",
+        task_id: taskId,
+        dep_type: payload.dep_type,
+        description: created && created.description || label,
+        status: "pending"
+      });
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      toast("Blocker added");
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({
+          kind: "add_dependency",
+          taskId,
+          payload
+        });
+        detailState.pendingBlockers.push({ payload, label: `${label} (queued)` });
+        resetBlockerInputs();
+        renderDetailBlockersRows();
+        toast("Blocker queued offline");
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    } finally {
+      isSubmittingBlocker = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "+ Add";
+      }
+    }
+  }
+
+  // src/household/static/ui/ts/agent-live.ts
+  async function sendAgentMessage(e, inputId = "chat-input") {
+    e.preventDefault();
+    const input = byId(inputId);
+    const chatBtn = buttonEl("chat-send");
+    const message = input.value.trim();
+    if (!message) return;
+    const payload = { message, sender: app.activeUser };
+    input.value = "";
+    autoGrow(input);
+    appendChatMessage(app.activeUser, "user", message);
+    openChatSheet();
+    if (app.isOffline || app.agentStatus === "error") {
+      enqueueAgentMessage(payload);
+      appendChatMessage(
+        app.activeUser,
+        "queued",
+        app.isOffline ? "Saved offline \u2014 Agent will reply automatically once reconnected." : `Agent unavailable (${shortAgentError(app.agentLastError)}) \u2014 message queued. Tap Retry when ready.`
+      );
+      toast("Question queued for Agent");
+      return;
+    }
+    chatBtn.disabled = true;
+    chatBtn.textContent = "...";
+    appendChatMessage(app.activeUser, "agent", "Thinking...");
+    const thinkingIdx = (app.chatHistory[app.activeUser] || []).length - 1;
+    try {
+      const res = await api(
+        "/api/agent",
+        { method: "POST", body: JSON.stringify(payload) },
+        12e4
+      );
+      app.agentStatus = "ok";
+      app.agentLastError = "";
+      app.chatHistory[app.activeUser][thinkingIdx] = {
+        role: "agent",
+        text: res.reply,
+        ts: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      saveChatHistory();
+      renderChatMessages();
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (err && err.isNetworkError) {
+        setOffline(true);
+        enqueueAgentMessage(payload);
+        app.chatHistory[app.activeUser][thinkingIdx] = {
+          role: "queued",
+          text: "Connection lost \u2014 saved offline and will send automatically when reconnected.",
+          ts: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      } else {
+        app.agentStatus = "error";
+        app.agentLastError = err.message || "Agent unavailable";
+        enqueueAgentMessage(payload);
+        app.chatHistory[app.activeUser][thinkingIdx] = {
+          role: "queued",
+          text: `Agent unavailable (${shortAgentError(app.agentLastError)}) \u2014 message queued. Tap Retry when ready.`,
+          ts: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      }
+      saveChatHistory();
+      renderChatMessages();
+    } finally {
+      chatBtn.disabled = false;
+      updateConnectionUI();
+    }
+  }
+  function initPullToRefresh() {
+    const scroller = byId("scroll-area");
+    const ptr = byId("ptr-indicator");
+    let startY = 0;
+    let pulling = false;
+    let dist = 0;
+    const THRESHOLD = 68;
+    scroller.addEventListener(
+      "touchstart",
+      (e) => {
+        if (scroller.scrollTop <= 0 && e.touches.length === 1) {
+          startY = e.touches[0].clientY;
+          pulling = true;
+          dist = 0;
+        }
+      },
+      { passive: true }
+    );
+    scroller.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!pulling) return;
+        const dy = e.touches[0].clientY - startY;
+        if (dy > 6 && scroller.scrollTop <= 0) {
+          dist = Math.min(dy * 0.55, 96);
+          ptr.style.transition = "none";
+          ptr.style.height = `${dist}px`;
+          ptr.textContent = dist >= THRESHOLD ? "Release to refresh" : "Pull down to refresh";
+        } else {
+          pulling = false;
+          ptr.style.height = "0px";
+        }
+      },
+      { passive: true }
+    );
+    scroller.addEventListener("touchend", async () => {
+      if (!pulling) return;
+      pulling = false;
+      ptr.style.transition = "height 0.18s ease";
+      if (dist >= THRESHOLD) {
+        ptr.style.height = "40px";
+        ptr.textContent = "Refreshing...";
+        await syncAndRefresh(false);
+        setTimeout(() => {
+          ptr.style.height = "0px";
+        }, 220);
+      } else {
+        ptr.style.height = "0px";
+      }
+      dist = 0;
+    });
+  }
+  var eventSource = null;
+  var isProbing = false;
+  async function probeConnection() {
+    if (isProbing || document.visibilityState === "hidden") return;
+    isProbing = true;
+    try {
+      await api("/api/health", {}, 1500);
+      if (app.isOffline) {
+        setOffline(false);
+        await syncAndRefresh(false);
+        connectLiveUpdates();
+      }
+    } catch (err) {
+      if (isConnectivityError(err)) {
+        setOffline(true);
+      }
+    } finally {
+      isProbing = false;
+    }
+  }
+  function connectLiveUpdates() {
+    if (eventSource || !("EventSource" in window)) return;
+    if (document.visibilityState === "hidden") return;
+    eventSource = new EventSource("/api/events");
+    eventSource.addEventListener("connected", () => {
+      if (app.isOffline) {
+        setOffline(false);
+        syncAndRefresh(false);
+      }
+    });
+    eventSource.addEventListener("update", () => {
+      if (!app.isSyncing) refresh();
+    });
+    eventSource.onerror = () => {
+      if (eventSource && eventSource.readyState === EventSource.CLOSED) {
+        eventSource = null;
+      }
+      if (document.visibilityState === "visible") {
+        probeConnection();
+      }
+    };
+  }
+  function disconnectLiveUpdates() {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  }
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(base64);
+    const out = new Uint8Array(new ArrayBuffer(raw.length));
+    for (let i = 0; i < raw.length; i++) {
+      out[i] = raw.charCodeAt(i);
+    }
+    return out;
+  }
+  async function updateAlertButtonState() {
+    const btn = maybeById("alerts-btn");
+    if (!btn) return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      btn.textContent = "Alerts (PWA)";
+      return;
+    }
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) {
+      btn.textContent = "Alerts On \u2014 Tap to Send Test";
+      btn.classList.add("enabled");
+    } else {
+      btn.textContent = "Enable Alerts";
+      btn.classList.remove("enabled");
+    }
+  }
+  async function handleAlertsClick() {
+    if (app.isOffline) {
+      toast("Cannot configure alerts while offline");
+      return;
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      toast("On iPhone: tap Share \u2192 Add to Home Screen first");
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      let sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await api("/api/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({ scope: app.activeUser, subscription: sub.toJSON() })
+        });
+        const res = await api("/api/push/test", {
+          method: "POST",
+          body: JSON.stringify({ scope: app.activeUser })
+        });
+        if (res.sent > 0) {
+          toast(`Sent test alert to ${app.activeUser} (${res.sent} device)`);
+        } else if (res.errors && res.errors.length) {
+          toast(`Alert failed: ${res.errors[0]}`);
+        } else {
+          toast(`No subscribed devices for ${app.activeUser}`);
+        }
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        toast("Notifications permission denied");
+        return;
+      }
+      const { publicKey } = await api("/api/push/vapid-public-key");
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey)
+      });
+      await api("/api/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify({ scope: app.activeUser, subscription: sub.toJSON() })
+      });
+      await updateAlertButtonState();
+      toast(`iPhone alerts enabled for ${app.activeUser}!`);
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Alerts error: ${err.message}`);
+    }
+  }
+  function isTextInputElement(el) {
+    if (!el) return false;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "INPUT") {
+      const t = el.type;
+      return !["checkbox", "radio", "button", "submit"].includes(t);
+    }
+    return false;
+  }
+  function scrollFocusedInputIntoView() {
+    const active = document.activeElement;
+    if (!active || active.id === "chat-input") return;
+    if (!isTextInputElement(active)) return;
+    try {
+      active.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+    } catch {
+      try {
+        active.scrollIntoView(false);
+      } catch {
+      }
+    }
+  }
+  function syncVisualViewport(scrollActive = false) {
+    const vv = window.visualViewport;
+    const active = document.activeElement;
+    const inputFocused = isTextInputElement(active);
+    if (vv) {
+      const kbOpen = inputFocused || window.innerHeight - vv.height > 120;
+      document.body.classList.toggle("keyboard-open", kbOpen);
+      if (kbOpen) {
+        document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+        document.documentElement.style.setProperty("--vvt", `${vv.offsetTop}px`);
+      } else {
+        document.documentElement.style.setProperty("--vvh", "100dvh");
+        document.documentElement.style.setProperty("--vvt", "0px");
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+      }
+    } else {
+      document.body.classList.toggle("keyboard-open", inputFocused);
+    }
+    if (maybeById("chat-sheet")?.classList.contains("open")) {
+      const box = maybeById("chat-messages");
+      if (box) box.scrollTop = box.scrollHeight;
+    } else if (scrollActive && inputFocused) {
+      requestAnimationFrame(scrollFocusedInputIntoView);
+    }
+  }
+  function boot() {
+    initPullToRefresh();
+    setInterval(async () => {
+      if (document.visibilityState === "hidden") return;
+      if (!app.isOffline && app.outbox.length === 0) return;
+      await probeConnection();
+    }, 15e3);
+    window.addEventListener("offline", () => {
+      setOffline(true);
+    });
+    window.addEventListener("online", () => {
+      probeConnection();
+      connectLiveUpdates();
+      syncAndRefresh(false);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        probeConnection();
+        connectLiveUpdates();
+        syncAndRefresh(false);
+      } else {
+        disconnectLiveUpdates();
+      }
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", () => syncVisualViewport(true));
+      window.visualViewport.addEventListener("scroll", () => syncVisualViewport(false));
+    }
+    document.addEventListener("focusin", () => {
+      setTimeout(() => syncVisualViewport(true), 60);
+      setTimeout(() => syncVisualViewport(true), 320);
+    });
+    document.addEventListener("focusout", () => setTimeout(() => syncVisualViewport(false), 140));
+    syncVisualViewport(false);
+    applyHouseholdConfig();
+    setActiveUser(app.activeUser);
+    applyCompactMode();
+    applyShowIds();
+    updateConnectionUI();
+    render();
+    loadHouseholdConfig();
+    syncAndRefresh(false);
+    connectLiveUpdates();
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").then(updateAlertButtonState).catch(() => {
+      });
+    }
+  }
+
+  // src/household/static/ui/ts/actions.ts
+  async function refresh() {
+    try {
+      const [projects, allTasks] = await Promise.all([api("/api/projects"), api("/api/tasks")]);
+      const nextActions = allTasks.filter((t) => t.is_actionable);
+      const blockedTasks = allTasks.filter(
+        (t) => (t.status === "todo" || t.status === "in_progress") && (t.project_id == null || t.project_status === "active") && (t.blockers || []).length > 0
+      );
+      const completedTasks = allTasks.filter((t) => t.status === "done").sort((a, b) => (b.completed_at || b.updated_at || "").localeCompare(a.completed_at || a.updated_at || ""));
+      app.stateCache = {
+        projects,
+        allTasks,
+        nextActions,
+        blockedTasks,
+        completedTasks,
+        lastSyncedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      saveCache();
+      setOffline(false);
+      if (detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && detailState.target.id) {
+        const targetId = detailState.target.id;
+        const hasPendingChecklistOps = app.outbox.some((o) => o.kind === "checklist_ops" && o.taskId === targetId);
+        const liveTask = (app.stateCache.allTasks || []).find((t) => t.id === targetId);
+        if (!hasPendingChecklistOps && liveTask && liveTask.metadata) {
+          if (Array.isArray(liveTask.metadata.checklist)) {
+            detailState.checklist = liveTask.metadata.checklist.map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) })).filter((i) => i.text);
+          }
+          detailState.checklistOrdered = Boolean(liveTask.metadata.checklist_ordered);
+          renderDetailChecklist();
+        }
+      }
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+    render();
+  }
+  async function syncAndRefresh(showFeedback = false) {
+    if (app.outbox.length > 0) {
+      await flushOutbox();
+    }
+    await refresh();
+    if (!app.isOffline && app.agentOutbox.length > 0 && app.agentStatus !== "error") {
+      flushAgentOutbox();
+    }
+    if (showFeedback) {
+      toast(app.isOffline ? "Still offline \u2014 Mac unreachable" : "Refreshed");
+    }
+  }
+  async function syncSubscriptionScope(user) {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) {
+        await api("/api/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({ scope: user, subscription: sub.toJSON() })
+        });
+      }
+    } catch {
+    }
+  }
+  async function syncDeviceTimezone(user) {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (!tz) return;
+      await api("/api/settings/timezone", {
+        method: "POST",
+        body: JSON.stringify({
+          timezone: tz,
+          scope: user || app.activeUser,
+          set_default_if_unset: true,
+          actor: user || app.activeUser
+        })
+      });
+    } catch {
+    }
+  }
+  function setActiveUser(user) {
+    app.activeUser = user;
+    localStorage.setItem("hh_active_user", user);
+    const hdrUser = maybeById("header-user-label");
+    if (hdrUser) hdrUser.textContent = user || "Household";
+    document.querySelectorAll("#prefs-user-toggle button").forEach((btn) => {
+      btn.classList.toggle("active", (btn.dataset.member || "").toLowerCase() === user.toLowerCase());
+    });
+    syncSubscriptionScope(user);
+    syncDeviceTimezone(user);
+    if (maybeById("prefs-modal")?.classList.contains("open")) {
+      loadDigestPrefs(user);
+    }
+    render();
+  }
+  async function loadDigestPrefs(user = app.activeUser) {
+    const labelEl = maybeById("prefs-digest-user");
+    const cb = maybeInputEl("prefs-digest-enabled");
+    const timeEl = maybeInputEl("prefs-digest-time");
+    if (labelEl) labelEl.textContent = user;
+    if (!cb || !timeEl) return;
+    try {
+      const cfg = await api(
+        `/api/settings/digest?scope=${encodeURIComponent(user)}`
+      );
+      cb.checked = Boolean(cfg.enabled);
+      timeEl.value = cfg.time || "08:00";
+      timeEl.disabled = !cb.checked;
+    } catch {
+    }
+  }
+  async function saveDigestPrefs() {
+    const cb = maybeInputEl("prefs-digest-enabled");
+    const timeEl = maybeInputEl("prefs-digest-time");
+    if (!cb || !timeEl) return;
+    const enabled = Boolean(cb.checked);
+    const time = timeEl.value || "08:00";
+    timeEl.disabled = !enabled;
+    try {
+      const saved = await api("/api/settings/digest", {
+        method: "POST",
+        body: JSON.stringify({ scope: app.activeUser, enabled, time, actor: app.activeUser })
+      });
+      toast(saved.enabled ? `Morning Briefing on (${saved.time})` : "Morning Briefing off");
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Could not save briefing setting: ${err.message}`);
+    }
+  }
+  function openPrefsModal() {
+    updateAlertButtonState();
+    loadDigestPrefs(app.activeUser);
+    const syncInfo = byId("prefs-sync-info");
+    const last = app.stateCache.lastSyncedAt ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Never";
+    const agentStateLabel = app.agentStatus === "error" ? "Unavailable" : app.isOffline ? "Offline" : "Ready";
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    syncInfo.textContent = `Backend: ${app.isOffline ? "Offline" : "Connected"} (${app.outbox.length} queued) \xB7 Agent: ${agentStateLabel} (${app.agentOutbox.length} queued) \xB7 TZ: ${localTz} \xB7 Last sync: ${last}`;
+    byId("prefs-modal").classList.add("open");
+  }
+  function closePrefsModal() {
+    byId("prefs-modal").classList.remove("open");
+  }
+  var activityFilter = "all";
+  var activityRows = [];
+  var activityHasMore = false;
+  var ACTIVITY_PAGE_SIZE = 25;
+  async function openActivitySheet() {
+    closePrefsModal();
+    applyShowIds();
+    byId("activity-sheet").classList.add("open");
+    await loadActivitySheet(false);
+  }
+  function closeActivitySheet() {
+    byId("activity-sheet").classList.remove("open");
+  }
+  function setActivityFilter(filter) {
+    activityFilter = filter;
+    ["all", "auto", "dependency", "task"].forEach((k) => {
+      const btn = maybeById(`act-filter-${k === "dependency" ? "dep" : k}`);
+      if (btn) btn.classList.toggle("active", k === filter);
+    });
+    loadActivitySheet(false);
+  }
+  function formatActivityTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  function formatActivitySummary(ev) {
+    const d = ev.details || {};
+    if (ev.entity_type === "notification") {
+      const parts2 = [];
+      if (d.title || d.body) parts2.push(`${d.title || "Notification"}: ${d.body || ""}`.trim());
+      if (typeof d.sent === "number") parts2.push(`sent ${d.sent}/${d.matched_devices ?? d.sent}`);
+      if (Array.isArray(d.errors) && d.errors.length) parts2.push(`err: ${d.errors[0]}`);
+      return parts2.join(" \xB7 ");
+    }
+    const parts = [];
+    if (d.note) parts.push(String(d.note));
+    if (d.title) parts.push(`"${d.title}"`);
+    if (d.source_query) parts.push(`query: ${d.source_query}`);
+    if (d.error) parts.push(`Error: ${d.error}`);
+    if (d.timezone) parts.push(`TZ: ${d.timezone}`);
+    if (typeof d.ops_count === "number") parts.push(`${d.ops_count} checklist op(s)`);
+    if (d.from_scope && d.to_scope) parts.push(`${d.from_scope} \u2192 ${d.to_scope}`);
+    return parts.join(" \xB7 ");
+  }
+  function renderActivityRows() {
+    const box = byId("activity-content");
+    if (!activityRows.length) {
+      box.innerHTML = `<div class="empty">No matching activity events yet.</div>`;
+      return;
+    }
+    const cards = activityRows.map((ev) => {
+      const when = formatActivityTime(ev.created_at);
+      const summary = formatActivitySummary(ev);
+      const isAuto = ["gmail-monitor", "reminder-monitor", "notifications", "system"].includes(
+        String(ev.actor || "").toLowerCase()
+      );
+      const actorStyle = isAuto ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent-border);" : "";
+      return `
+        <div class="card" style="padding:10px 12px;">
+          <div class="card-main">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:13px;font-weight:700;">
+                ${escapeHtml(ev.entity_type)}:${escapeHtml(ev.entity_id)} \xB7 ${escapeHtml(ev.action)}
+              </div>
+              <span style="font-size:11px;color:var(--muted);">${escapeHtml(when)}</span>
+            </div>
+            ${summary ? `<div style="margin-top:4px;font-size:13px;color:var(--text);word-break:break-word;">${escapeHtml(summary)}</div>` : ""}
+            <div class="meta-row" style="margin-top:5px;">
+              <span class="pill" style="${actorStyle}">${escapeHtml(ev.actor)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+    const moreBtn = activityHasMore ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" onclick="loadActivitySheet(true)">Load older events\u2026</button>` : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${activityRows.length} event${activityRows.length === 1 ? "" : "s"} (end of log)</div>`;
+    box.innerHTML = cards + moreBtn;
+  }
+  async function loadActivitySheet(append = false) {
+    const box = byId("activity-content");
+    if (!append) {
+      activityRows = [];
+      activityHasMore = false;
+      box.innerHTML = `<div class="empty">Loading activity\u2026</div>`;
+    }
+    try {
+      const params = new URLSearchParams({ limit: String(ACTIVITY_PAGE_SIZE) });
+      if (append && activityRows.length) {
+        params.set("before_id", String(activityRows[activityRows.length - 1].id));
+      }
+      if (activityFilter === "auto") {
+        params.set("automations_only", "true");
+      } else if (activityFilter === "dependency" || activityFilter === "task") {
+        params.set("entity_type", activityFilter);
+      }
+      const rows = await api(`/api/activity?${params.toString()}`);
+      activityHasMore = Array.isArray(rows) && rows.length === ACTIVITY_PAGE_SIZE;
+      activityRows = append ? [...activityRows, ...rows || []] : rows || [];
+      renderActivityRows();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (!append) {
+        box.innerHTML = `<div class="empty">Could not load activity: ${escapeHtml(err.message)}</div>`;
+      } else {
+        toast(`Could not load more: ${err.message}`);
+      }
+    }
+  }
+  async function openTrashSheet() {
+    closePrefsModal();
+    byId("trash-sheet").classList.add("open");
+    await loadTrashSheet();
+  }
+  function closeTrashSheet() {
+    byId("trash-sheet").classList.remove("open");
+  }
+  function formatTrashDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+  async function loadTrashSheet() {
+    const box = byId("trash-content");
+    const emptyBtn = maybeById("empty-trash-btn");
+    box.innerHTML = `<div class="empty">Loading Trash...</div>`;
+    try {
+      const data = await api("/api/trash");
+      const projects = data.projects || [];
+      const tasks = data.tasks || [];
+      const total = projects.length + tasks.length;
+      if (emptyBtn) emptyBtn.style.display = total > 0 ? "inline-flex" : "none";
+      if (total === 0) {
+        box.innerHTML = `<div class="empty">Trash is empty.</div>`;
+        return;
+      }
+      const parts = [];
+      if (projects.length) {
+        parts.push(`<div class="section-title">Trashed Projects (${projects.length})</div>`);
+        for (const p of projects) {
+          const when = formatTrashDate(p.deleted_at);
+          parts.push(`
+          <div class="card">
+            <div class="card-main">
+              <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}</div>
+              <div class="meta-row">
+                <span class="pill">${escapeHtml(p.scope)}</span>
+                ${when ? `<span class="pill">Deleted ${escapeHtml(when)}</span>` : ""}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="mini-btn" onclick="restoreFromTrash('project','${escapeHtml(p.id)}')">Restore</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" onclick="purgeFromTrash('project','${escapeHtml(p.id)}')" aria-label="Delete forever">\xD7</button>
+            </div>
+          </div>
+        `);
+        }
+      }
+      if (tasks.length) {
+        parts.push(`<div class="section-title">Trashed Tasks (${tasks.length})</div>`);
+        for (const t of tasks) {
+          const when = formatTrashDate(t.deleted_at);
+          parts.push(`
+          <div class="card">
+            <div class="card-main">
+              <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}</div>
+              <div class="meta-row">
+                <span class="pill">${escapeHtml(t.scope)}</span>
+                ${t.project_title ? `<span class="pill">${escapeHtml(t.project_title)}</span>` : ""}
+                ${when ? `<span class="pill">Deleted ${escapeHtml(when)}</span>` : ""}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="mini-btn" onclick="restoreFromTrash('task','${escapeHtml(t.id)}')">Restore</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" onclick="purgeFromTrash('task','${escapeHtml(t.id)}')" aria-label="Delete forever">\xD7</button>
+            </div>
+          </div>
+        `);
+        }
+      }
+      box.innerHTML = parts.join("");
+    } catch (rawErr) {
+      const err = rawErr;
+      box.innerHTML = `<div class="empty">Could not load Trash: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+  async function restoreFromTrash(kind, id) {
+    try {
+      if (kind === "project") {
+        await api(`/api/projects/${encodeURIComponent(id)}/restore?actor=${encodeURIComponent(app.activeUser)}`, {
+          method: "POST"
+        });
+      } else {
+        await api(`/api/tasks/${encodeURIComponent(id)}/restore`, {
+          method: "POST",
+          body: JSON.stringify({ actor: app.activeUser })
+        });
+      }
+      toast(kind === "project" ? "Project restored" : "Task restored");
+      await loadTrashSheet();
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Error restoring: ${err.message}`);
+    }
+  }
+  async function purgeFromTrash(kind, id) {
+    if (!confirm("Permanently delete this item? This cannot be undone.")) return;
+    try {
+      if (kind === "project") {
+        await api(
+          `/api/projects/${encodeURIComponent(id)}?delete_tasks=true&permanent=true&actor=${encodeURIComponent(app.activeUser)}`,
+          {
+            method: "DELETE"
+          }
+        );
+      } else {
+        await api(`/api/tasks/${encodeURIComponent(id)}?permanent=true&actor=${encodeURIComponent(app.activeUser)}`, {
+          method: "DELETE"
+        });
+      }
+      toast("Permanently deleted");
+      await loadTrashSheet();
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Error deleting: ${err.message}`);
+    }
+  }
+  async function emptyTrashFromUI() {
+    if (!confirm("Permanently delete everything in Trash? This cannot be undone.")) return;
+    try {
+      await api("/api/trash/empty", {
+        method: "POST",
+        body: JSON.stringify({ actor: app.activeUser })
+      });
+      toast("Trash emptied");
+      await loadTrashSheet();
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Error emptying Trash: ${err.message}`);
+    }
+  }
+  function setTab(tab) {
+    app.filterState = defaultFilterState();
+    const inp = maybeInputEl("filter-input");
+    if (inp) inp.value = "";
+    app.activeTab = tab;
+    syncTabHighlights();
+    render();
+    const stale = !app.stateCache.lastSyncedAt || Date.now() - new Date(app.stateCache.lastSyncedAt).getTime() > 3e4;
+    if (!app.isOffline && stale) refresh();
+  }
+  function applyCompactMode() {
+    document.body.classList.toggle("compact", app.compactMode);
+    const det = maybeById("density-detailed");
+    const cmp = maybeById("density-compact");
+    if (det) det.classList.toggle("active", !app.compactMode);
+    if (cmp) cmp.classList.toggle("active", app.compactMode);
+  }
+  function setCompactMode(flag) {
+    app.compactMode = !!flag;
+    localStorage.setItem("hh_compact_mode", app.compactMode ? "true" : "false");
+    applyCompactMode();
+  }
+  function applyShowIds() {
+    document.body.classList.toggle("show-ids", app.showIds);
+    const cb = maybeInputEl("dev-show-ids");
+    if (cb) cb.checked = app.showIds;
+  }
+  function setShowIds(flag) {
+    app.showIds = !!flag;
+    localStorage.setItem("hh_show_ids", app.showIds ? "true" : "false");
+    applyShowIds();
+  }
+  var inFlightCompletions = /* @__PURE__ */ new Set();
+  async function completeTask(taskId, btnEl = null) {
+    if (inFlightCompletions.has(taskId)) return;
+    const existing = (app.stateCache.nextActions || []).find((t) => t.id === taskId) || (app.stateCache.allTasks || []).find((t) => t.id === taskId);
+    const payload = { actor: app.activeUser };
+    if (existing && existing.recurrence) {
+      payload.expected_due_at = existing.due_at || null;
+    }
+    if (app.isOffline) {
+      enqueueAction({ kind: "complete_task", taskId, payload });
+      toast("Saved offline \u2014 will mark done when reconnected");
+      render();
+      return;
+    }
+    inFlightCompletions.add(taskId);
+    if (btnEl) {
+      btnEl.classList.add("is-done");
+      btnEl.setAttribute("aria-pressed", "true");
+    }
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/complete`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      const unblocked = (res.newly_unblocked || []).length;
+      const nxt = res.next_occurrence;
+      const undoOpts = res.already_rolled ? null : { actionLabel: "Undo", duration: 4500, onAction: () => reopenTask(taskId) };
+      if (res.already_rolled) {
+        toast(nxt && nxt.due_at ? `Already completed (next: ${nxt.due_at})` : "Already completed");
+      } else if (nxt && unblocked) {
+        toast(`Done! Next: ${nxt.due_at} \xB7 Unblocked ${unblocked}`, undoOpts);
+      } else if (nxt) {
+        toast(`Done! Next occurrence: ${nxt.due_at}`, undoOpts);
+      } else if (unblocked) {
+        toast(`Done! Unblocked ${unblocked} task(s)`, undoOpts);
+      } else {
+        toast("Marked done", undoOpts);
+      }
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "complete_task", taskId, payload });
+        toast("Saved offline \u2014 will mark done when reconnected");
+        render();
+      } else {
+        if (btnEl) {
+          btnEl.classList.remove("is-done");
+          btnEl.setAttribute("aria-pressed", "false");
+        }
+        toast(`Error: ${err.message}`);
+      }
+    } finally {
+      inFlightCompletions.delete(taskId);
+    }
+  }
+  var quickAddTagCandidates = [];
+  var quickAddTagActiveIdx = -1;
+  function parseQuickAddInput(raw) {
+    const titleParts = [];
+    const tags = [];
+    for (const tok of String(raw || "").trim().split(/\s+/)) {
+      if (!tok) continue;
+      if (tok.startsWith("#")) {
+        const slug = normalizeTagSlug(tok);
+        if (slug) {
+          if (!tags.includes(slug)) tags.push(slug);
+          continue;
+        }
+      }
+      titleParts.push(tok);
+    }
+    return { title: titleParts.join(" "), tags };
+  }
+  function getActiveQuickAddHashToken(inp) {
+    const val = inp.value || "";
+    const pos = typeof inp.selectionStart === "number" ? inp.selectionStart : val.length;
+    const before = val.slice(0, pos);
+    const m = /(?:^|\s)(#[^\s]*)$/.exec(before);
+    if (!m) return null;
+    const token = m[1];
+    return {
+      start: pos - token.length,
+      end: pos,
+      token,
+      query: normalizeTagSlug(token)
+    };
+  }
+  function collectQuickAddTagCandidates(projectId, query, alreadyTags) {
+    const seen = new Set(alreadyTags || []);
+    const ordered = [];
+    const projTasks = projectId ? (app.stateCache.allTasks || []).filter((t) => t.project_id === projectId) : [];
+    for (const entry of collectTagsFromTasks(projTasks)) {
+      if (!seen.has(entry.tag)) {
+        seen.add(entry.tag);
+        ordered.push(entry.tag);
+      }
+    }
+    for (const entry of collectKnownTags()) {
+      if (!seen.has(entry.tag)) {
+        seen.add(entry.tag);
+        ordered.push(entry.tag);
+      }
+    }
+    if (!query) return ordered.slice(0, 10);
+    const prefixMatches = ordered.filter((tag) => tag.startsWith(query));
+    const substrMatches = ordered.filter((tag) => !tag.startsWith(query) && tag.includes(query));
+    return [...prefixMatches, ...substrMatches].slice(0, 10);
+  }
+  function hideQuickAddTagPicker() {
+    const picker = maybeById("quick-add-tag-picker");
+    quickAddTagCandidates = [];
+    quickAddTagActiveIdx = -1;
+    if (picker) {
+      picker.classList.remove("open");
+      picker.innerHTML = "";
+    }
+  }
+  function updateQuickAddTagPickerHighlight() {
+    const picker = maybeById("quick-add-tag-picker");
+    if (!picker) return;
+    const btns = picker.querySelectorAll(".tag-sug-btn");
+    btns.forEach((btn, idx) => {
+      btn.classList.toggle("active", idx === quickAddTagActiveIdx);
+    });
+  }
+  function renderQuickAddTagPicker() {
+    const form = maybeById("inline-quick-add-form");
+    const inp = maybeInputEl("inline-quick-add");
+    const picker = maybeById("quick-add-tag-picker");
+    if (!form || !inp || !picker) return;
+    const active = getActiveQuickAddHashToken(inp);
+    if (!active) {
+      hideQuickAddTagPicker();
+      return;
+    }
+    const otherText = inp.value.slice(0, active.start) + " " + inp.value.slice(active.end);
+    const alreadyTags = parseQuickAddInput(otherText).tags;
+    const candidates = collectQuickAddTagCandidates(form.dataset.projectId || "", active.query, alreadyTags);
+    if (!candidates.length) {
+      hideQuickAddTagPicker();
+      return;
+    }
+    quickAddTagCandidates = candidates;
+    if (quickAddTagActiveIdx >= candidates.length) quickAddTagActiveIdx = -1;
+    picker.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` + candidates.map(
+      (tag, idx) => `<button type="button" class="tag-sug-btn${idx === quickAddTagActiveIdx ? " active" : ""}" role="option" onmousedown="event.preventDefault()" onclick="applyQuickAddTagSuggestion('${escapeHtml(tag)}')">#${escapeHtml(tag)}</button>`
+    ).join("");
+    picker.classList.add("open");
+  }
+  function applyQuickAddTagSuggestion(slug) {
+    const inp = maybeInputEl("inline-quick-add");
+    if (!inp) return;
+    const active = getActiveQuickAddHashToken(inp);
+    if (!active) {
+      hideQuickAddTagPicker();
+      return;
+    }
+    const val = inp.value || "";
+    const before = val.slice(0, active.start);
+    const after = val.slice(active.end);
+    const needsSpace = !after || !/^\s/.test(after);
+    const inserted = `#${slug}${needsSpace ? " " : ""}`;
+    inp.value = before + inserted + after;
+    const nextPos = before.length + inserted.length;
+    inp.focus();
+    if (typeof inp.setSelectionRange === "function") {
+      inp.setSelectionRange(nextPos, nextPos);
+    }
+    hideQuickAddTagPicker();
+  }
+  function handleQuickAddKeydown(e) {
+    const picker = maybeById("quick-add-tag-picker");
+    const open = Boolean(picker && picker.classList.contains("open") && quickAddTagCandidates.length);
+    if (!open) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      quickAddTagActiveIdx = (quickAddTagActiveIdx + 1) % quickAddTagCandidates.length;
+      updateQuickAddTagPickerHighlight();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      quickAddTagActiveIdx = quickAddTagActiveIdx <= 0 ? quickAddTagCandidates.length - 1 : quickAddTagActiveIdx - 1;
+      updateQuickAddTagPickerHighlight();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      const pick = quickAddTagCandidates[quickAddTagActiveIdx >= 0 ? quickAddTagActiveIdx : 0];
+      if (pick) applyQuickAddTagSuggestion(pick);
+    } else if (e.key === "Enter" && quickAddTagActiveIdx >= 0) {
+      e.preventDefault();
+      const pick = quickAddTagCandidates[quickAddTagActiveIdx];
+      if (pick) applyQuickAddTagSuggestion(pick);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      hideQuickAddTagPicker();
+    }
+  }
+  function syncInlineQuickAdd(proj) {
+    const form = maybeById("inline-quick-add-form");
+    const inp = maybeInputEl("inline-quick-add");
+    if (!form || !inp) return;
+    if (proj && !app.filterState.includeDone && !app.filterState.blockedOnly && !proj._queued) {
+      const prevProjId = form.dataset.projectId || "";
+      form.dataset.projectId = proj.id;
+      inp.placeholder = `+ Add ${proj.status === "list" ? "item" : "task"} to ${proj.title} (#tag)...`;
+      if (prevProjId !== proj.id) {
+        inp.value = "";
+        hideQuickAddTagPicker();
+      }
+      form.style.display = "";
+    } else {
+      form.style.display = "none";
+      form.dataset.projectId = "";
+      hideQuickAddTagPicker();
+    }
+  }
+  async function submitInlineQuickAdd() {
+    const form = maybeById("inline-quick-add-form");
+    const inp = maybeInputEl("inline-quick-add");
+    if (!form || !inp) return;
+    const projectId = form.dataset.projectId || "";
+    if (!projectId) return;
+    const parsed = parseQuickAddInput(inp.value);
+    const title = parsed.title;
+    if (!title) {
+      if (parsed.tags.length) toast("Enter a title in addition to #tags");
+      inp.focus();
+      return;
+    }
+    const scope = defaultScopeForProject(projectId);
+    const tags = Array.from(/* @__PURE__ */ new Set([...app.filterState.tags, ...parsed.tags]));
+    const payload = {
+      title,
+      project_id: projectId,
+      scope,
+      priority: "inherit",
+      tags: tags.length ? tags : void 0,
+      actor: app.activeUser
+    };
+    inp.value = "";
+    hideQuickAddTagPicker();
+    inp.focus();
+    if (app.isOffline) {
+      enqueueAction({ kind: "create_task", payload });
+      toast("Queued offline \u2014 will sync when reconnected");
+      render();
+      return;
+    }
+    try {
+      await api("/api/tasks", { method: "POST", body: JSON.stringify(payload) });
+      const tagNote = parsed.tags.length ? ` (${parsed.tags.map((t) => `#${t}`).join(" ")})` : "";
+      toast(`Added "${title}"${tagNote}`);
+      await refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "create_task", payload });
+        toast("Queued offline \u2014 will sync when reconnected");
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  async function reopenTask(taskId, btnEl = null) {
+    const payload = { actor: app.activeUser };
+    if (btnEl) {
+      btnEl.classList.remove("is-done");
+      btnEl.setAttribute("aria-pressed", "false");
+    }
+    try {
+      const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/reopen`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      const removed = (res.removed_spawned_task_ids || []).length;
+      if (res.rolled_back) {
+        toast("Undid last completion \u2014 restored previous dates");
+      } else {
+        toast(removed ? "Reopened (removed next scheduled repeat)" : "Task reopened");
+      }
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "reopen_task", taskId, payload });
+        toast("Saved offline \u2014 will reopen when reconnected");
+        render();
+      } else {
+        if (btnEl) {
+          btnEl.classList.add("is-done");
+          btnEl.setAttribute("aria-pressed", "true");
+        }
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  async function clearBlocker(depId) {
+    const payload = { status: "satisfied", satisfied_by: app.activeUser };
+    try {
+      const res = await api(
+        `/api/dependencies/${encodeURIComponent(depId)}/resolve`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload)
+        }
+      );
+      toast(res.task_now_actionable ? "Blocker cleared \u2014 task is now Next Action!" : "Blocker cleared");
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "resolve_dep", depId, payload });
+        toast("Saved offline \u2014 will clear blocker when reconnected");
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  async function moveProject(projectId, newScope) {
+    const payload = { new_scope: newScope, cascade_tasks: "none", actor: app.activeUser };
+    try {
+      await api(`/api/projects/${encodeURIComponent(projectId)}/move`, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      toast(`Moved project to ${newScope}`);
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "move_project", projectId, payload });
+        toast("Saved offline \u2014 will move project when reconnected");
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  function handleProjectStatusChange(projectId, newStatus, selectEl2) {
+    if (newStatus === "completed") {
+      const openCount = (app.stateCache.allTasks || []).filter(
+        (t) => t.project_id === projectId && (t.status === "todo" || t.status === "in_progress")
+      ).length;
+      if (openCount > 0) {
+        const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);
+        detailState.pendingConfirmAction = {
+          type: "complete_project",
+          projectId,
+          selectEl: selectEl2,
+          prevStatus: proj ? proj.status : "active"
+        };
+        const titleEl = byId("confirm-title");
+        titleEl.textContent = "Complete Project?";
+        titleEl.style.color = "var(--text)";
+        byId("confirm-message").textContent = `"${proj ? proj.title : projectId}" still has ${openCount} open task(s).`;
+        const cascadeWrap = byId("confirm-cascade-wrap");
+        const cascadeBox = inputEl("confirm-cascade");
+        cascadeBox.checked = false;
+        if (cascadeWrap.lastChild) {
+          cascadeWrap.lastChild.textContent = ` Also mark its ${openCount} open task(s) Done`;
+        }
+        cascadeWrap.style.display = "flex";
+        const btn = document.querySelector("#confirm-modal .danger-solid-btn");
+        if (btn) {
+          btn.textContent = "Complete Project";
+          btn.style.background = "var(--accent)";
+        }
+        byId("confirm-modal").classList.add("open");
+        return;
+      }
+    }
+    updateProjectField(projectId, { status: newStatus });
+  }
+  async function updateProjectField(projectId, fields) {
+    const payload = { ...fields, actor: app.activeUser };
+    try {
+      await api(`/api/projects/${encodeURIComponent(projectId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload)
+      });
+      toast("Project updated");
+      refresh();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "update_project", projectId, payload });
+        toast("Saved offline \u2014 will update project when reconnected");
+        render();
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+
+  // src/household/static/ui/ts/main.ts
+  var WINDOW_HANDLERS = {
+    // Navigation, tabs & filters
+    setTab,
+    toggleFilterBar,
+    onFilterInput,
+    handleFilterInputKeydown,
+    toggleFilterBlocked,
+    toggleFilterDone,
+    toggleFilterUpcoming,
+    removeUpcomingFilter,
+    toggleFilterShowLater,
+    toggleFilterIncludeDone,
+    removeProjectFilter,
+    removeTagFilter,
+    clearAllFilters,
+    openProjectTasks,
+    openTagView,
+    toggleTagFilter,
+    // Task & project actions
+    completeTask,
+    reopenTask,
+    quickWaiveBlocker,
+    moveProject,
+    handleProjectStatusChange,
+    openDownstreamFromCard,
+    // Inline quick-add
+    renderQuickAddTagPicker,
+    hideQuickAddTagPicker,
+    applyQuickAddTagSuggestion,
+    handleQuickAddKeydown,
+    submitInlineQuickAdd,
+    // Detail modal & tabs
+    openAddModal,
+    openDetailModal,
+    openTasksFromProjectModal,
+    closeDetailModal,
+    submitDetailForm,
+    syncUnifiedKind,
+    onDetailProjectChange,
+    setDetailPriority,
+    setDetailScopeTouched,
+    setDetailTab,
+    updateDetailTabBadges,
+    toggleNotesEdit,
+    toggleRepeatBox,
+    undoLastRepeatCompletion,
+    openDeleteConfirm,
+    openClearBlockerConfirm,
+    closeDeleteConfirm,
+    confirmDelete,
+    // Tags & checklist & blockers inside detail modal
+    addDetailTag,
+    removeDetailTag,
+    handleTagInputKeydown,
+    renderTagSuggestions,
+    hideTagSuggestions,
+    addChecklistItem,
+    toggleChecklistItem,
+    toggleChecklistOrdered,
+    removeChecklistItem,
+    clearCheckedItems,
+    startEditChecklistItem,
+    handleChecklistEditKey,
+    commitChecklistEdit,
+    moveChecklistItem,
+    setBlockerType,
+    renderBlockerTaskPicker,
+    selectBlockerTask,
+    submitAddBlocker,
+    removePendingBlocker,
+    testEmailBlockerQuery,
+    editEmailBlockerQuery,
+    toggleDownstreamPanel,
+    askOpenClawForEmailBlocker,
+    // Agent chat & sync
+    openChatSheet,
+    closeChatSheet,
+    clearChatDisplay,
+    sendAgentMessage,
+    handleChatKeydown,
+    autoGrow,
+    retryAgentQueue,
+    clearAgentQueue,
+    syncAndRefresh,
+    reloadApp,
+    runToastAction,
+    // Preferences, activity, trash, alerts
+    openPrefsModal,
+    closePrefsModal,
+    setActiveUser,
+    setCompactMode,
+    setShowIds,
+    saveDigestPrefs,
+    handleAlertsClick,
+    openActivitySheet,
+    closeActivitySheet,
+    setActivityFilter,
+    loadActivitySheet,
+    openTrashSheet,
+    closeTrashSheet,
+    restoreFromTrash,
+    purgeFromTrash,
+    emptyTrashFromUI
+  };
+  Object.assign(window, WINDOW_HANDLERS);
+  boot();
+})();

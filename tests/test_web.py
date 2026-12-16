@@ -655,6 +655,57 @@ def test_ui_assembly_etag_and_cli_build(tmp_path: Path) -> None:
     assert out_file.read_text(encoding="utf-8") == html
 
 
+def test_ui_inline_handlers_exposed_on_window() -> None:
+    """Every inline on* handler referenced in body.html or TS templates must be exposed on window."""
+    import re
+
+    from household.ui import UI_DIR
+
+    main_ts = (UI_DIR / "ts" / "main.ts").read_text(encoding="utf-8")
+    match = re.search(r"const WINDOW_HANDLERS\s*=\s*\{(.*?)\};", main_ts, re.S)
+    assert match is not None, "WINDOW_HANDLERS map not found in main.ts"
+    exposed = set(re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\b", match.group(1)))
+
+    builtin_or_dom = {
+        "event",
+        "document",
+        "window",
+        "if",
+        "setTimeout",
+        "console",
+        "encodeURIComponent",
+        "escapeHtml",
+        "preventDefault",
+        "stopPropagation",
+        "focus",
+        "closest",
+        "getElementById",
+        "replace",
+    }
+    handler_attr_re = re.compile(
+        r'\bon(?:click|change|input|keydown|keyup|submit|blur|focus|mousedown)="([^"]+)"'
+    )
+    fn_call_re = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(")
+    settimeout_ref_re = re.compile(r"setTimeout\(\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*,")
+
+    referenced: set[str] = set()
+    sources = [UI_DIR / "body.html", *sorted((UI_DIR / "ts").glob("*.ts"))]
+    for src_path in sources:
+        text = src_path.read_text(encoding="utf-8")
+        for m in handler_attr_re.finditer(text):
+            expr = m.group(1)
+            for fn in fn_call_re.findall(expr):
+                if fn not in builtin_or_dom:
+                    referenced.add(fn)
+            for fn in settimeout_ref_re.findall(expr):
+                if fn not in builtin_or_dom:
+                    referenced.add(fn)
+
+    missing = sorted(referenced - exposed)
+    assert not missing, f"Inline HTML handlers missing from WINDOW_HANDLERS in main.ts: {missing}"
+
+
+
 
 
 

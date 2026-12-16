@@ -1,0 +1,13 @@
+{
+  "name": "household-ui",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/household/static/ui/ts/main.ts --bundle --format=iife --target=es2020 --outfile=src/household/static/ui/dist/app.js",
+    "check": "npm run typecheck && npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

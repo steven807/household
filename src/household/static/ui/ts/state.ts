@@ -1,0 +1,329 @@
+/** Application state store, household config, chat history, and toast helpers. */
+
+import { maybeById, maybeSelectEl } from "./dom";
+import { escapeHtml, renderMarkdown } from "./format";
+import { render } from "./render";
+import { api, updateConnectionUI } from "./sync";
+import type {
+  ActiveTab,
+  AgentOutboxItem,
+  AgentStatus,
+  ApiError,
+  ChatMessage,
+  FilterState,
+  HouseholdConfig,
+  OutboxItem,
+  StateCache,
+  ToastOptions,
+} from "./types";
+
+export const CACHE_KEY = "hh_cache_v1";
+export const OUTBOX_KEY = "hh_outbox_v1";
+export const AGENT_OUTBOX_KEY = "hh_agent_outbox_v1";
+export const CONFIG_KEY = "hh_config_v1";
+
+export function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function defaultFilterState(): FilterState {
+  return {
+    open: false,
+    projectId: null,
+    tags: [],
+    query: "",
+    includeDone: false,
+    blockedOnly: false,
+    upcoming: false,
+    showLater: false,
+  };
+}
+
+const initialConfig = loadJson<HouseholdConfig>(CONFIG_KEY, {
+  members: [],
+  shared_scope: "Shared",
+  scopes: ["Shared"],
+  admin: "",
+});
+
+let initialOutbox = loadJson<OutboxItem[]>(OUTBOX_KEY, []);
+let initialAgentOutbox = loadJson<AgentOutboxItem[]>(AGENT_OUTBOX_KEY, []);
+
+// One-time migration: move any legacy agent_message entries out of the task outbox
+if (initialOutbox.some((item) => item && item.kind === "agent_message")) {
+  const legacyAgent = initialOutbox.filter(
+    (item): item is OutboxItem & { kind: "agent_message" } => Boolean(item && item.kind === "agent_message")
+  );
+  initialOutbox = initialOutbox.filter((item) => !item || item.kind !== "agent_message");
+  initialAgentOutbox = [...initialAgentOutbox, ...(legacyAgent as unknown as AgentOutboxItem[])];
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(initialOutbox));
+    localStorage.setItem(AGENT_OUTBOX_KEY, JSON.stringify(initialAgentOutbox));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export const app = {
+  householdConfig: initialConfig,
+  activeUser:
+    localStorage.getItem("hh_active_user") ||
+    (Array.isArray(initialConfig.members) && initialConfig.members[0]) ||
+    "",
+  activeTab: "next" as ActiveTab,
+  compactMode: localStorage.getItem("hh_compact_mode") === "true",
+  showIds: localStorage.getItem("hh_show_ids") === "true",
+  filterState: defaultFilterState(),
+  isOffline: false,
+  isSyncing: false,
+  isAgentSyncing: false,
+  agentStatus: "ok" as AgentStatus,
+  agentLastError: "",
+  stateCache: loadJson<StateCache>(CACHE_KEY, {
+    projects: [],
+    allTasks: [],
+    nextActions: [],
+    blockedTasks: [],
+    completedTasks: [],
+    lastSyncedAt: null,
+  }),
+  outbox: initialOutbox,
+  agentOutbox: initialAgentOutbox,
+  chatHistory: loadJson<Record<string, ChatMessage[]>>("hh_chat_v1", {}),
+};
+
+export function getConfiguredMembers(): string[] {
+  return Array.isArray(app.householdConfig.members) ? app.householdConfig.members : [];
+}
+
+export function getConfiguredScopes(): string[] {
+  return Array.isArray(app.householdConfig.scopes) && app.householdConfig.scopes.length
+    ? app.householdConfig.scopes
+    : [...getConfiguredMembers(), "Shared"];
+}
+
+export function getSharedScopeName(): string {
+  return "Shared";
+}
+
+export function scopeOptionsHtml(selectedScope: string): string {
+  const scopes = getConfiguredScopes().slice();
+  if (selectedScope && !scopes.some((s) => s.toLowerCase() === selectedScope.toLowerCase())) {
+    scopes.push(selectedScope);
+  }
+  return scopes
+    .map(
+      (s) =>
+        `<option value="${escapeHtml(s)}" ${
+          selectedScope && s.toLowerCase() === selectedScope.toLowerCase() ? "selected" : ""
+        }>${escapeHtml(s)}</option>`
+    )
+    .join("");
+}
+
+export function applyHouseholdConfig(): void {
+  const members = getConfiguredMembers();
+  if (!members.length) return;
+  const userField = maybeById("prefs-user-field");
+  const userToggle = maybeById("prefs-user-toggle");
+  if (userField) userField.style.display = members.length > 1 ? "block" : "none";
+  if (userToggle) {
+    userToggle.innerHTML = members
+      .map(
+        (m) =>
+          `<button type="button" data-member="${escapeHtml(m)}" style="flex:1;padding:9px;" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
+      )
+      .join("");
+  }
+  const dScope = maybeSelectEl("d-scope");
+  if (dScope) {
+    const cur = dScope.value;
+    dScope.innerHTML = scopeOptionsHtml(cur || app.activeUser);
+  }
+  const dpScope = maybeSelectEl("dp-scope");
+  if (dpScope) {
+    const cur = dpScope.value;
+    dpScope.innerHTML = scopeOptionsHtml(cur || app.activeUser);
+  }
+  if (!members.some((m) => m.toLowerCase() === (app.activeUser || "").toLowerCase())) {
+    app.activeUser = members[0];
+    localStorage.setItem("hh_active_user", app.activeUser);
+  }
+  document.querySelectorAll<HTMLButtonElement>("#prefs-user-toggle button").forEach((btn) => {
+    btn.classList.toggle("active", (btn.dataset.member || "").toLowerCase() === app.activeUser.toLowerCase());
+  });
+  const hdrUser = maybeById("header-user-label");
+  if (hdrUser) hdrUser.textContent = app.activeUser || "Household";
+}
+
+export async function loadHouseholdConfig(): Promise<void> {
+  try {
+    const cfg = await api<HouseholdConfig>("/api/config");
+    if (cfg && Array.isArray(cfg.members) && cfg.members.length) {
+      app.householdConfig = cfg;
+      localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg));
+      applyHouseholdConfig();
+      render();
+    }
+  } catch {
+    // ignore offline config fetch errors
+  }
+}
+
+export function hasActiveFilter(): boolean {
+  return Boolean(
+    app.filterState.projectId ||
+      app.filterState.tags.length ||
+      app.filterState.query.trim() ||
+      app.filterState.upcoming ||
+      app.filterState.blockedOnly ||
+      app.filterState.includeDone
+  );
+}
+
+export function saveChatHistory(): void {
+  try {
+    localStorage.setItem("hh_chat_v1", JSON.stringify(app.chatHistory));
+  } catch {
+    // ignore
+  }
+}
+
+export function appendChatMessage(user: string, role: ChatMessage["role"], text: string): void {
+  if (!app.chatHistory[user]) app.chatHistory[user] = [];
+  app.chatHistory[user].push({ role, text, ts: new Date().toISOString() });
+  if (app.chatHistory[user].length > 60) app.chatHistory[user] = app.chatHistory[user].slice(-60);
+  saveChatHistory();
+  renderChatMessages();
+}
+
+export function renderChatMessages(): void {
+  const box = maybeById("chat-messages");
+  if (!box) return;
+  const msgs = app.chatHistory[app.activeUser] || [];
+  const label = maybeById("chat-session-label");
+  if (label) label.textContent = `${app.activeUser}'s session`;
+  if (!msgs.length) {
+    box.innerHTML = `<div class="empty">Start a conversation with the Agent as ${escapeHtml(app.activeUser)}.<br/>Your session stays active even when you close this screen.</div>`;
+    return;
+  }
+  box.innerHTML = msgs
+    .map((m) => {
+      if (m.role === "agent") {
+        return `<div class="chat-bubble agent md-content">${renderMarkdown(m.text)}</div>`;
+      }
+      return `<div class="chat-bubble ${escapeHtml(m.role)}">${escapeHtml(m.text)}</div>`;
+    })
+    .join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+export function openChatSheet(): void {
+  renderChatMessages();
+  maybeById("chat-sheet")?.classList.add("open");
+  const inp = maybeById<HTMLTextAreaElement>("chat-input");
+  if (inp) inp.focus();
+  setTimeout(() => {
+    const box = maybeById("chat-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+    if (inp) inp.focus();
+  }, 30);
+}
+
+export function closeChatSheet(): void {
+  maybeById("chat-sheet")?.classList.remove("open");
+}
+
+export async function clearChatDisplay(): Promise<void> {
+  app.chatHistory[app.activeUser] = [];
+  saveChatHistory();
+  renderChatMessages();
+  try {
+    await api(
+      "/api/agent/reset",
+      {
+        method: "POST",
+        body: JSON.stringify({ sender: app.activeUser }),
+      },
+      15000
+    );
+    toast(`Cleared chat & reset ${app.activeUser}'s Agent session`);
+  } catch (rawErr) {
+    const err = rawErr as ApiError;
+    if (err && err.isNetworkError) {
+      toast("Cleared local chat (offline — session will reset when online)");
+    } else {
+      toast(`Cleared local chat (session reset warning: ${err?.message || "unknown error"})`);
+    }
+  }
+}
+
+export function saveCache(): void {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(app.stateCache));
+  } catch {
+    // ignore
+  }
+}
+
+export function saveOutbox(): void {
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(app.outbox));
+  } catch {
+    // ignore
+  }
+  updateConnectionUI();
+}
+
+export function saveAgentOutbox(): void {
+  try {
+    localStorage.setItem(AGENT_OUTBOX_KEY, JSON.stringify(app.agentOutbox));
+  } catch {
+    // ignore
+  }
+  updateConnectionUI();
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastActionHandler: (() => void) | null = null;
+
+export function runToastAction(): void {
+  const fn = toastActionHandler;
+  toastActionHandler = null;
+  const el = maybeById("toast");
+  if (el) el.classList.remove("show", "has-action");
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  if (typeof fn === "function") fn();
+}
+
+export function toast(msg: string, opts: ToastOptions | null = null): void {
+  const el = maybeById("toast");
+  if (!el) return;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  toastActionHandler = opts && typeof opts.onAction === "function" ? opts.onAction : null;
+  if (opts && opts.actionLabel && toastActionHandler) {
+    el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" onclick="runToastAction()">${escapeHtml(opts.actionLabel)}</button>`;
+    el.classList.add("has-action");
+  } else {
+    el.textContent = msg;
+    el.classList.remove("has-action");
+  }
+  el.classList.add("show");
+  const dur = (opts && opts.duration) || (toastActionHandler ? 4500 : 2800);
+  toastTimer = setTimeout(() => {
+    el.classList.remove("show", "has-action");
+    toastActionHandler = null;
+    toastTimer = null;
+  }, dur);
+}
