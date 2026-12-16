@@ -36,7 +36,8 @@ This file gives AI coding sessions repository-specific context, code invariants,
 - `src/household/mcp_server.py` — `hh-mcp` stdio MCP server (`mcp` v2 `MCPServer`) registered in OpenClaw as `household`.
 - `src/household/types.py` — shared `TypedDict` domain models (`TaskDict`, `ProjectDict`, `DependencyDict`, `ChecklistItem`, `RecurrenceDict`, etc.).
 - `src/household/notifications.py` — VAPID key management, cross-user push helpers, and Apple/browser Web Push delivery (logged to `activity_log`).
-- `src/household/web.py` + `src/household/static/` — `hh-web` FastAPI server and zero-CDN PWA (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`).
+- `src/household/ui.py` — PWA HTML assembler (stitches `src/household/static/ui/` in memory with mtime caching + `ETag`; CLI `python -m household.ui --check [--output ...]`).
+- `src/household/web.py` + `src/household/static/` — `hh-web` FastAPI server and zero-CDN PWA (`ui/` modular HTML/CSS/JS parts, `manifest.webmanifest`, `sw.js`, `icon.svg`).
 - `src/household/gmail_client.py` — strictly read-only Gmail API client + query policy + prompt-injection framing.
 - `src/household/monitor.py` — automated email blocker checker, task reminders, and per-member Morning Briefing push digest.
 - `deploy/` — `com.household.web.plist` (macOS LaunchAgent template), `household-web.service` (Linux systemd user unit template), `household_config.example.json`.

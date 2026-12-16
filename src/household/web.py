@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from household.config import get_household_config, get_members, resolve_member
@@ -26,6 +26,7 @@ from household.notifications import (
     notify_tasks_unblocked_by_completion,
     update_vapid_subject,
 )
+from household.ui import get_cached_index_html
 from household.types import (
     ActivityEntry,
     CascadeMode,
@@ -322,8 +323,14 @@ def create_app(
     # --- Static & PWA routes ---
 
     @app.get("/", include_in_schema=False)
-    async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+    async def index(request: Request) -> Response:
+        html, etag = get_cached_index_html()
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "no-cache"})
+        return HTMLResponse(
+            content=html,
+            headers={"ETag": etag, "Cache-Control": "no-cache"},
+        )
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
     async def manifest() -> FileResponse:

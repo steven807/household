@@ -628,6 +628,34 @@ def test_send_push_truncates_oversized_payload_for_apns(
     assert payload["body"].endswith("…")
 
 
+def test_ui_assembly_etag_and_cli_build(tmp_path: Path) -> None:
+    from household.ui import assemble_index_html, check_ui_syntax, main as ui_main
+
+    # Validate assembly and JS syntax (runs `node --check` when node is available)
+    check_ui_syntax()
+    html = assemble_index_html()
+    assert "<!DOCTYPE html>" in html
+    assert "{{STYLES}}" not in html
+    assert "{{BODY}}" not in html
+    assert "{{SCRIPTS}}" not in html
+
+    # Verify ETag + 304 Not Modified on GET /
+    client = _make_client(tmp_path)
+    r1 = client.get("/")
+    assert r1.status_code == 200
+    assert r1.text == html
+    etag = r1.headers.get("etag")
+    assert etag
+    r2 = client.get("/", headers={"If-None-Match": etag})
+    assert r2.status_code == 304
+
+    # Verify mechanized CLI build (`python -m household.ui --check --output ...`)
+    out_file = tmp_path / "built_index.html"
+    assert ui_main(["--check", "--output", str(out_file)]) == 0
+    assert out_file.read_text(encoding="utf-8") == html
+
+
+
 
 
 
