@@ -210,6 +210,49 @@ class NotificationService:
             "errors": errors,
         }
 
+    def list_notifications(
+        self,
+        *,
+        scope: str | None = None,
+        limit: int = 30,
+        before_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return past push notifications (newest first), optionally scoped to a member + Shared."""
+        capped = max(1, min(int(limit), 200))
+        shared = get_shared_scope()
+        clauses = ["LOWER(entity_type) = 'notification'"]
+        params: list[Any] = []
+        if before_id is not None:
+            clauses.append("id < ?")
+            params.append(int(before_id))
+        if scope and scope.strip().lower() != "all":
+            clauses.append("LOWER(entity_id) IN (LOWER(?), LOWER(?))")
+            params.extend([scope.strip(), shared])
+        sql = f"SELECT * FROM activity_log WHERE {' AND '.join(clauses)} ORDER BY id DESC LIMIT ?"
+        params.append(capped)
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, params).fetchall()
+        results: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                details = json.loads(r["details"]) if r["details"] else {}
+            except (TypeError, ValueError):
+                details = {}
+            results.append(
+                {
+                    "id": r["id"],
+                    "title": str(details.get("title") or "Household"),
+                    "body": str(details.get("body") or ""),
+                    "scope": str(details.get("scope") or r["entity_id"] or shared),
+                    "action": str(r["action"] or ""),
+                    "sent": int(details.get("sent") or 0),
+                    "matched_devices": int(details.get("matched_devices") or 0),
+                    "errors": details.get("errors") if isinstance(details.get("errors"), list) else [],
+                    "created_at": str(r["created_at"] or ""),
+                }
+            )
+        return results
+
 
 def other_member_scopes(actor: str | None) -> list[str]:
     """Return all configured household members other than `actor`."""

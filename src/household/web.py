@@ -714,6 +714,18 @@ def create_app(
             automations_only=automations_only,
         )
 
+    @app.get("/api/notifications")
+    async def api_list_notifications(
+        scope: str | None = Query(default=None),
+        limit: int = Query(default=30, ge=1, le=200),
+        before_id: int | None = Query(default=None),
+    ) -> list[dict[str, Any]]:
+        return get_notifier().list_notifications(
+            scope=scope,
+            limit=limit,
+            before_id=before_id,
+        )
+
     # --- Settings (Timezone) ---
 
     @app.get("/api/settings/timezone")

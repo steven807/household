@@ -137,6 +137,18 @@ export interface ActivityEntry {
   created_at: string;
 }
 
+export interface NotificationEntry {
+  id: number;
+  title: string;
+  body: string;
+  scope: string;
+  action: string;
+  sent: number;
+  matched_devices: number;
+  errors: string[];
+  created_at: string;
+}
+
 export interface HouseholdConfig {
   members: string[];
   shared_scope: string;

@@ -3857,6 +3857,75 @@
   function closePrefsModal() {
     byId("prefs-modal").classList.remove("open");
   }
+  var notificationRows = [];
+  var notificationsHasMore = false;
+  var NOTIFICATIONS_PAGE_SIZE = 30;
+  async function openNotificationsSheet() {
+    closePrefsModal();
+    byId("notifications-sheet").classList.add("open");
+    await loadNotificationsSheet(false);
+  }
+  function closeNotificationsSheet() {
+    byId("notifications-sheet").classList.remove("open");
+  }
+  function renderNotificationRows() {
+    const box = byId("notifications-content");
+    if (!notificationRows.length) {
+      box.innerHTML = `<div class="empty">No past notifications yet.</div>`;
+      return;
+    }
+    const cards = notificationRows.map((n) => {
+      const when = formatActivityTime(n.created_at);
+      const deliveryNote = n.action === "push_failed" ? `<span class="badge badge-warn">Delivery failed</span>` : n.action === "push_no_devices" ? `<span class="badge badge-neutral">No subscribed devices</span>` : "";
+      const errHtml = Array.isArray(n.errors) && n.errors.length ? `<div style="margin-top:6px;font-size:12px;color:var(--danger);word-break:break-word;">${escapeHtml(n.errors[0])}</div>` : "";
+      return `
+        <div class="card" style="padding:12px 14px;">
+          <div class="card-main" style="width:100%;">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:15px;font-weight:700;color:var(--text);">${escapeHtml(n.title)}</div>
+              <span style="font-size:12px;color:var(--muted);white-space:nowrap;">${escapeHtml(when)}</span>
+            </div>
+            ${n.body ? `<div style="margin-top:6px;font-size:14px;line-height:1.45;color:var(--text);white-space:pre-wrap;word-break:break-word;">${escapeHtml(n.body)}</div>` : ""}
+            ${errHtml}
+            <div class="meta-row" style="margin-top:8px;">
+              ${scopeBadge(n.scope)}
+              ${deliveryNote}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+    const moreBtn = notificationsHasMore ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" onclick="loadNotificationsSheet(true)">Load older notifications\u2026</button>` : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${notificationRows.length} notification${notificationRows.length === 1 ? "" : "s"}</div>`;
+    box.innerHTML = cards + moreBtn;
+  }
+  async function loadNotificationsSheet(append = false) {
+    const box = byId("notifications-content");
+    if (!append) {
+      notificationRows = [];
+      notificationsHasMore = false;
+      box.innerHTML = `<div class="empty">Loading notifications\u2026</div>`;
+    }
+    try {
+      const params = new URLSearchParams({ limit: String(NOTIFICATIONS_PAGE_SIZE) });
+      if (app.activeUser) {
+        params.set("scope", app.activeUser);
+      }
+      if (append && notificationRows.length) {
+        params.set("before_id", String(notificationRows[notificationRows.length - 1].id));
+      }
+      const rows = await api(`/api/notifications?${params.toString()}`);
+      notificationsHasMore = Array.isArray(rows) && rows.length === NOTIFICATIONS_PAGE_SIZE;
+      notificationRows = append ? [...notificationRows, ...rows || []] : rows || [];
+      renderNotificationRows();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (!append) {
+        box.innerHTML = `<div class="empty">Could not load notifications: ${escapeHtml(err.message)}</div>`;
+      } else {
+        toast(`Could not load more: ${err.message}`);
+      }
+    }
+  }
   var activityFilter = "all";
   var activityRows = [];
   var activityHasMore = false;
@@ -4631,6 +4700,9 @@
     closeActivitySheet,
     setActivityFilter,
     loadActivitySheet,
+    openNotificationsSheet,
+    closeNotificationsSheet,
+    loadNotificationsSheet,
     openTrashSheet,
     closeTrashSheet,
     restoreFromTrash,

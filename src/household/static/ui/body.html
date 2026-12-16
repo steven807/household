@@ -121,7 +121,10 @@
       </div>
       <div class="field">
         <label>Push Alerts (this device)</label>
-        <button id="alerts-btn" class="icon-btn" type="button" style="width:100%;padding:10px;" onclick="handleAlertsClick()">Enable Alerts</button>
+        <div style="display:flex;gap:8px;">
+          <button id="alerts-btn" class="icon-btn" type="button" style="flex:1;padding:10px;" onclick="handleAlertsClick()">Enable Alerts</button>
+          <button type="button" class="icon-btn" style="padding:10px 12px;white-space:nowrap;" onclick="openNotificationsSheet()">Past Alerts</button>
+        </div>
       </div>
       <div class="field">
         <label>Morning Briefing (<span id="prefs-digest-user">...</span>)</label>
@@ -141,6 +144,20 @@
         <button type="button" class="mini-btn" onclick="reloadApp()">Reload App</button>
         <button type="button" class="primary-btn" onclick="closePrefsModal()">Done</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Closeable Past Notifications Sheet -->
+  <div id="notifications-sheet" class="chat-sheet" role="dialog" aria-label="Notifications">
+    <div class="chat-header">
+      <h2 style="margin:0;font-size:17px;">Notifications</h2>
+      <div style="display:flex;gap:8px;">
+        <button class="mini-btn" type="button" onclick="loadNotificationsSheet(false)">Refresh</button>
+        <button class="primary-btn" type="button" onclick="closeNotificationsSheet()">Close</button>
+      </div>
+    </div>
+    <div class="scroll-area" style="flex:1;">
+      <div id="notifications-content" class="card-list" style="max-width:760px;margin:0 auto;padding:14px 16px calc(32px + env(safe-area-inset-bottom));"></div>
     </div>
   </div>
 

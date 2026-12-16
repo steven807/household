@@ -705,6 +705,41 @@ def test_ui_inline_handlers_exposed_on_window() -> None:
     assert not missing, f"Inline HTML handlers missing from WINDOW_HANDLERS in main.ts: {missing}"
 
 
+def test_notifications_history_endpoint_scoping_and_pagination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from household.notifications import NotificationService
+
+    monkeypatch.setattr("household.notifications.webpush", lambda **kwargs: None)
+    db_path = tmp_path / "web_test.db"
+    vapid_path = tmp_path / "vapid_keys.json"
+    client = _make_client(tmp_path)
+
+    svc = NotificationService(db_path=db_path, keys_path=vapid_path)
+    long_body = "Line 1: Full briefing details\n" + ("x" * 1500)
+    svc.send_push("Morning Briefing", long_body, scope="Alice")
+    svc.send_push("Bob Private Reminder", "Only for Bob", scope="Bob")
+    svc.send_push("Shared Alert", "Unblocked shared task", scope="Shared")
+
+    # Alice sees Alice + Shared (newest first), with full untruncated body
+    alice_rows = client.get("/api/notifications?scope=Alice").json()
+    assert [r["title"] for r in alice_rows] == ["Shared Alert", "Morning Briefing"]
+    assert alice_rows[1]["body"] == long_body
+
+    # Bob sees Bob + Shared (not Alice's private briefing)
+    bob_rows = client.get("/api/notifications?scope=Bob").json()
+    assert [r["title"] for r in bob_rows] == ["Shared Alert", "Bob Private Reminder"]
+
+    # Cursor pagination with limit + before_id
+    page1 = client.get("/api/notifications?scope=Alice&limit=1").json()
+    assert len(page1) == 1
+    assert page1[0]["title"] == "Shared Alert"
+    page2 = client.get(f"/api/notifications?scope=Alice&limit=1&before_id={page1[0]['id']}").json()
+    assert len(page2) == 1
+    assert page2[0]["title"] == "Morning Briefing"
+
+
+
 
 
 
