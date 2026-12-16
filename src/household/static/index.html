@@ -51,6 +51,9 @@
       --success-bg: #f0fdf4;
       --success-border: #bbf7d0;
       --success-hover: #dcfce7;
+      --check-border: #cbd5e1;
+      --check-done-bg: #16a34a;
+      --check-done-fg: #ffffff;
       --warn-bg: #fff7ed;
       --warn-border: #fdba74;
       --warn-text: #9a3412;
@@ -101,6 +104,9 @@
         --success-bg: #143321;
         --success-border: #166534;
         --success-hover: #1a472a;
+        --check-border: #475569;
+        --check-done-bg: #4ade80;
+        --check-done-fg: #052e16;
         --warn-bg: #431f0a;
         --warn-border: #9a3412;
         --warn-text: #fdba74;
@@ -550,8 +556,8 @@
     body.compact .card-desc,
     body.compact .meta-row,
     body.compact .proj-extra-controls { display: none; }
-    body.compact .done-btn,
-    body.compact .reopen-btn { padding: 6px 10px; font-size: 12px; }
+    body.compact .check-btn { width: 32px; height: 32px; }
+    body.compact .check-btn svg { width: 15px; height: 15px; }
 
     .card-body { flex: 1; min-width: 0; cursor: pointer; }
 
@@ -827,28 +833,59 @@
       background: var(--surface);
     }
 
-    .done-btn {
-      border: 1px solid var(--success-border);
-      background: var(--success-bg);
-      color: var(--success);
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 13px;
-      font-weight: 700;
+    .check-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      border: 2px solid var(--check-border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 0;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       cursor: pointer;
-      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
     }
 
-    .reopen-btn {
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      border-radius: 10px;
-      padding: 7px 11px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
+    .check-btn svg {
+      opacity: 0.38;
+      transition: opacity 0.15s ease;
+    }
+
+    .check-btn:hover,
+    .check-btn:focus-visible {
+      border-color: var(--success);
+      background: var(--success-bg);
+      color: var(--success);
+    }
+
+    .check-btn:hover svg,
+    .check-btn:focus-visible svg {
+      opacity: 1;
+    }
+
+    .check-btn:active {
+      transform: scale(0.92);
+    }
+
+    .check-btn.is-done {
+      border-color: var(--check-done-bg);
+      background: var(--check-done-bg);
+      color: var(--check-done-fg);
+    }
+
+    .check-btn.is-done svg {
+      opacity: 1;
+    }
+
+    .check-btn.is-done:hover,
+    .check-btn.is-done:focus-visible {
+      border-color: var(--check-done-bg);
+      background: var(--check-done-bg);
+      color: var(--check-done-fg);
+      opacity: 0.85;
     }
 
     /* Full-screen Sheets (Agent, Search, Project Tasks) */
@@ -1128,8 +1165,6 @@
       border-top: 1px dashed var(--border);
     }
     .filter-tag-picker.open { display: flex; }
-
-    .done-btn:hover { background: var(--success-hover); }
 
     .blocker-list {
       margin-top: 8px;
@@ -3365,7 +3400,7 @@
                   ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
                 </div>
               </div>
-              ${t._queued ? "" : `<button class="reopen-btn" onclick="reopenTask('${escapeHtml(t.id)}')">Reopen</button>`}
+              ${t._queued ? "" : `<button type="button" class="check-btn is-done" onclick="reopenTask('${escapeHtml(t.id)}', this)" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
             </div>
           `;
         }
@@ -3417,7 +3452,7 @@
                 ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
               </div>
             </div>
-            ${t._queued ? "" : `<button class="done-btn" onclick="completeTask('${escapeHtml(t.id)}')">Done</button>`}
+            ${t._queued ? "" : `<button type="button" class="check-btn" onclick="completeTask('${escapeHtml(t.id)}', this)" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
           </div>
         `;
       }
@@ -4487,7 +4522,7 @@
 
     const inFlightCompletions = new Set();
 
-    async function completeTask(taskId) {
+    async function completeTask(taskId, btnEl = null) {
       if (inFlightCompletions.has(taskId)) return;
       const existing =
         (stateCache.nextActions || []).find((t) => t.id === taskId) ||
@@ -4503,6 +4538,10 @@
         return;
       }
       inFlightCompletions.add(taskId);
+      if (btnEl) {
+        btnEl.classList.add("is-done");
+        btnEl.setAttribute("aria-pressed", "true");
+      }
       try {
         const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/complete`, {
           method: "POST",
@@ -4532,6 +4571,10 @@
           toast("Saved offline — will mark done when reconnected");
           render();
         } else {
+          if (btnEl) {
+            btnEl.classList.remove("is-done");
+            btnEl.setAttribute("aria-pressed", "false");
+          }
           toast(`Error: ${err.message}`);
         }
       } finally {
@@ -4761,8 +4804,12 @@
       }
     }
 
-    async function reopenTask(taskId) {
+    async function reopenTask(taskId, btnEl = null) {
       const payload = { actor: activeUser };
+      if (btnEl) {
+        btnEl.classList.remove("is-done");
+        btnEl.setAttribute("aria-pressed", "false");
+      }
       try {
         const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/reopen`, {
           method: "POST",
@@ -4782,6 +4829,10 @@
           toast("Saved offline — will reopen when reconnected");
           render();
         } else {
+          if (btnEl) {
+            btnEl.classList.add("is-done");
+            btnEl.setAttribute("aria-pressed", "true");
+          }
           toast(`Error: ${err.message}`);
         }
       }
