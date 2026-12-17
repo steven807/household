@@ -138,8 +138,11 @@
         <div style="font-size:11px;color:var(--muted);margin-top:4px;">Due today, newly visible, high-priority &amp; due tomorrow (replaces 24h due-soon alerts when on).</div>
       </div>
       <div class="field">
-        <label>Connect another phone</label>
-        <button type="button" class="icon-btn" style="width:100%;padding:10px;" onclick="openQrModal()">Show QR Code &amp; App Link</button>
+        <label>Connect &amp; Help</label>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="icon-btn" style="flex:1;padding:10px;" onclick="openQrModal()">QR Code &amp; Link</button>
+          <button type="button" class="icon-btn" style="flex:1;padding:10px;" onclick="openHelpSheet('walkthroughs')">Help &amp; Guides</button>
+        </div>
       </div>
       <div class="field" id="prefs-sync-info" style="font-size:12px;color:var(--muted);"></div>
       <div class="modal-actions">
@@ -149,6 +152,25 @@
         <button type="button" class="mini-btn" onclick="reloadApp()">Reload App</button>
         <button type="button" class="primary-btn" onclick="closePrefsModal()">Done</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Closeable Help & Guides Sheet -->
+  <div id="help-sheet" class="chat-sheet" role="dialog" aria-label="Help and Guides">
+    <div class="chat-header">
+      <h2 style="margin:0;font-size:17px;">Help &amp; Guides</h2>
+      <div style="display:flex;gap:8px;">
+        <button class="primary-btn" type="button" onclick="closeHelpSheet()">Close</button>
+      </div>
+    </div>
+    <div class="controls-bar" style="padding:9px 16px;">
+      <div class="controls-inner" style="display:flex;align-items:center;gap:6px;">
+        <button id="help-tab-walkthroughs" type="button" class="pill active" onclick="setHelpTab('walkthroughs')">Walkthroughs</button>
+        <button id="help-tab-user-guide" type="button" class="pill" onclick="setHelpTab('user-guide')">User Guide</button>
+      </div>
+    </div>
+    <div class="scroll-area" style="flex:1;">
+      <div id="help-content" style="max-width:760px;margin:0 auto;padding:14px 16px calc(32px + env(safe-area-inset-bottom));"></div>
     </div>
   </div>
 

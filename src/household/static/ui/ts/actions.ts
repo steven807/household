@@ -6,7 +6,15 @@ import { updateAlertButtonState } from "./agent-live";
 import { defaultScopeForProject } from "./detail-modal";
 import { detailState, renderDetailChecklist } from "./detail-tabs";
 import { byId, inputEl, maybeById, maybeInputEl } from "./dom";
-import { collectKnownTags, collectTagsFromTasks, escapeHtml, idTag, normalizeTagSlug, scopeBadge } from "./format";
+import {
+  collectKnownTags,
+  collectTagsFromTasks,
+  escapeHtml,
+  idTag,
+  normalizeTagSlug,
+  renderGuideDocument,
+  scopeBadge,
+} from "./format";
 import { render, syncTabHighlights } from "./render";
 import { app, defaultFilterState, saveCache, toast } from "./state";
 import { api, enqueueAction, flushAgentOutbox, flushOutbox, isConnectivityError, setOffline } from "./sync";
@@ -229,6 +237,45 @@ export async function copyQrUrl(): Promise<void> {
     // Fall back below
   }
   toast(url);
+}
+
+type HelpDocSlug = "walkthroughs" | "user-guide";
+const helpDocCache: Partial<Record<HelpDocSlug, string>> = {};
+let activeHelpTab: HelpDocSlug = "walkthroughs";
+
+export function openHelpSheet(tab: HelpDocSlug = "walkthroughs"): void {
+  closePrefsModal();
+  byId("help-sheet").classList.add("open");
+  setHelpTab(tab);
+}
+
+export function closeHelpSheet(): void {
+  maybeById("help-sheet")?.classList.remove("open");
+}
+
+export async function setHelpTab(tab: HelpDocSlug): Promise<void> {
+  activeHelpTab = tab;
+  maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
+  maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
+  const container = maybeById("help-content");
+  if (!container) return;
+  const cached = helpDocCache[tab];
+  if (cached) {
+    container.innerHTML = renderGuideDocument(cached, tab === "walkthroughs");
+    return;
+  }
+  container.innerHTML = `<div class="empty">Loading guide…</div>`;
+  try {
+    const res = await api<{ markdown: string }>(`/api/docs/${tab}`, {}, 5000);
+    helpDocCache[tab] = res.markdown || "";
+    if (activeHelpTab === tab) {
+      container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", tab === "walkthroughs");
+    }
+  } catch {
+    if (activeHelpTab === tab) {
+      container.innerHTML = `<div class="empty">Unable to load guide right now. Reconnect to your Household server and try again.</div>`;
+    }
+  }
 }
 
 let notificationRows: NotificationEntry[] = [];

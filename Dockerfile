@@ -24,6 +24,7 @@ RUN python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproj
 FROM core-base AS core
 
 COPY README.md ./
+COPY docs/ ./docs/
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
@@ -59,6 +60,7 @@ RUN chmod +x /usr/local/bin/docker-entrypoint-full.sh
 FROM full-base AS full
 
 COPY README.md ./
+COPY docs/ ./docs/
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 

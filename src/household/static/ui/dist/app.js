@@ -2849,10 +2849,16 @@
     }
     syncInlineQuickAdd(null);
     if (app.activeTab === "next") {
-      content.innerHTML = renderGroupedTaskList({
-        next: nextList.filter(matchScope),
-        emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now."
-      });
+      const nextVisible = nextList.filter(matchScope);
+      const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
+      if (!nextVisible.length && isBrandNew) {
+        content.innerHTML = `<div class="empty">No tasks yet \u2014 tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough \u2192</button></div></div>`;
+      } else {
+        content.innerHTML = renderGroupedTaskList({
+          next: nextVisible,
+          emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now."
+        });
+      }
     } else {
       const items = projList.filter(matchScope);
       if (!items.length) {
@@ -3321,6 +3327,18 @@
         closeList();
         continue;
       }
+      if (/^-{3,}$/.test(trimmed)) {
+        flushPara();
+        closeList();
+        continue;
+      }
+      const bqMatch = trimmed.match(/^>\s+(.+)$/);
+      if (bqMatch) {
+        flushPara();
+        closeList();
+        out.push(`<blockquote class="md-quote">${renderInlineMarkdown(bqMatch[1])}</blockquote>`);
+        continue;
+      }
       const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
       if (hMatch) {
         flushPara();
@@ -3357,6 +3375,35 @@
     flushPara();
     closeList();
     return out.join("");
+  }
+  function rewriteGuideDocLinks(html) {
+    return html.replace(
+      /<a\s+href="USER_GUIDE\.md"[^>]*>(.*?)<\/a>/gi,
+      `<a href="#user-guide" onclick="event.preventDefault(); setHelpTab('user-guide')">$1</a>`
+    ).replace(
+      /<a\s+href="WALKTHROUGHS\.md"[^>]*>(.*?)<\/a>/gi,
+      `<a href="#walkthroughs" onclick="event.preventDefault(); setHelpTab('walkthroughs')">$1</a>`
+    ).replace(/<a\s+href="AGENT\.md"[^>]*>(.*?)<\/a>/gi, "<strong>$1</strong>");
+  }
+  function renderGuideDocument(markdown, openFirst = true) {
+    const cleaned = String(markdown || "").replace(/\r\n?/g, "\n").replace(/^#\s+[^\n]+\n+/, "");
+    const parts = cleaned.split(/^##\s+/m);
+    const introRaw = (parts[0] || "").trim();
+    const sections = parts.slice(1);
+    const chunks = [];
+    if (introRaw) {
+      chunks.push(`<div class="guide-intro md-content">${rewriteGuideDocLinks(renderMarkdown(introRaw))}</div>`);
+    }
+    sections.forEach((sec, idx) => {
+      const nlIdx = sec.indexOf("\n");
+      const heading = (nlIdx >= 0 ? sec.slice(0, nlIdx) : sec).trim();
+      const body = (nlIdx >= 0 ? sec.slice(nlIdx + 1) : "").trim();
+      const openAttr = openFirst && idx === 0 ? " open" : "";
+      chunks.push(
+        `<details class="guide-section"${openAttr}><summary>${renderInlineMarkdown(heading)}</summary><div class="guide-body md-content">${rewriteGuideDocLinks(renderMarkdown(body))}</div></details>`
+      );
+    });
+    return chunks.join("");
   }
   function notesPreviewLine(notes, fallbackDesc) {
     const raw = (notes || fallbackDesc || "").trim();
@@ -5478,6 +5525,7 @@
       { id: "detail-modal", close: () => closeDetailModal() },
       { id: "prefs-modal", close: () => closePrefsModal() },
       { id: "chat-sheet", close: () => closeChatSheet() },
+      { id: "help-sheet", close: () => closeHelpSheet() },
       { id: "notifications-sheet", close: () => closeNotificationsSheet() },
       { id: "activity-sheet", close: () => closeActivitySheet() },
       { id: "trash-sheet", close: () => closeTrashSheet() }
@@ -5747,6 +5795,40 @@
     } catch {
     }
     toast(url);
+  }
+  var helpDocCache = {};
+  var activeHelpTab = "walkthroughs";
+  function openHelpSheet(tab = "walkthroughs") {
+    closePrefsModal();
+    byId("help-sheet").classList.add("open");
+    setHelpTab(tab);
+  }
+  function closeHelpSheet() {
+    maybeById("help-sheet")?.classList.remove("open");
+  }
+  async function setHelpTab(tab) {
+    activeHelpTab = tab;
+    maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
+    maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
+    const container = maybeById("help-content");
+    if (!container) return;
+    const cached = helpDocCache[tab];
+    if (cached) {
+      container.innerHTML = renderGuideDocument(cached, tab === "walkthroughs");
+      return;
+    }
+    container.innerHTML = `<div class="empty">Loading guide\u2026</div>`;
+    try {
+      const res = await api(`/api/docs/${tab}`, {}, 5e3);
+      helpDocCache[tab] = res.markdown || "";
+      if (activeHelpTab === tab) {
+        container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", tab === "walkthroughs");
+      }
+    } catch {
+      if (activeHelpTab === tab) {
+        container.innerHTML = `<div class="empty">Unable to load guide right now. Reconnect to your Household server and try again.</div>`;
+      }
+    }
   }
   var notificationRows = [];
   var notificationsHasMore = false;
@@ -6588,6 +6670,9 @@
     openQrModal,
     closeQrModal,
     copyQrUrl,
+    openHelpSheet,
+    closeHelpSheet,
+    setHelpTab,
     setActiveUser,
     setCompactMode,
     setShowIds,

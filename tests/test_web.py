@@ -907,6 +907,28 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
     assert client.get("/api/tasks").status_code == 200
 
 
+def test_in_app_help_docs_endpoint(tmp_path: Path) -> None:
+    app = create_app(db_path=tmp_path / "docs.db", vapid_keys_path=tmp_path / "vapid.json")
+    client = TestClient(app)
+
+    r_wt = client.get("/api/docs/walkthroughs")
+    assert r_wt.status_code == 200
+    wt = r_wt.json()
+    assert wt["slug"] == "walkthroughs"
+    assert "Your First 5 Minutes" in wt["markdown"]
+
+    r_ug = client.get("/api/docs/user-guide")
+    assert r_ug.status_code == 200
+    ug = r_ug.json()
+    assert ug["slug"] == "user-guide"
+    assert "Task Details Sheet" in ug["markdown"]
+
+    # Unknown or traversal slugs must be rejected with 404
+    assert client.get("/api/docs/unknown").status_code == 404
+    assert client.get("/api/docs/..%2FREADME").status_code == 404
+
+
+
 
 
 

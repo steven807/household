@@ -115,7 +115,9 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
 - **Push Alerts (this device):** Tap **Enable Alerts** to subscribe this phone or browser to Web Push notifications (once enabled, tap again anytime to send a test alert).
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
-- **Connect another phone (`Show QR Code & App Link`):** Displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
+- **Connect & Help (`QR Code & Link` / `Help & Guides`):**
+  - **QR Code & Link** displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
+  - **Help & Guides** opens the built-in **Walkthroughs** and **User Guide** right inside the app.
 - **Developer:**
   - **Show IDs:** Displays subtle `t-N`, `p-N`, and `d-N` IDs on cards (handy if you also use the `hh` CLI).
   - **Events:** Filterable audit log (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which monitor — changed it.

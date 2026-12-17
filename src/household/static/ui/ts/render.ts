@@ -463,10 +463,16 @@ export function render(): void {
   syncInlineQuickAdd(null);
 
   if (app.activeTab === "next") {
-    content.innerHTML = renderGroupedTaskList({
-      next: nextList.filter(matchScope),
-      emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now.",
-    });
+    const nextVisible = nextList.filter(matchScope);
+    const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
+    if (!nextVisible.length && isBrandNew) {
+      content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough →</button></div></div>`;
+    } else {
+      content.innerHTML = renderGroupedTaskList({
+        next: nextVisible,
+        emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now.",
+      });
+    }
   } else {
     const items = projList.filter(matchScope);
     if (!items.length) {

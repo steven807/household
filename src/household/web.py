@@ -56,6 +56,23 @@ from household.types import (
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+IN_APP_DOCS: dict[str, tuple[str, str]] = {
+    "walkthroughs": ("Walkthroughs", "WALKTHROUGHS.md"),
+    "user-guide": ("User Guide", "USER_GUIDE.md"),
+}
+
+
+def _find_doc_file(filename: str) -> Path | None:
+    candidates = [
+        Path("/app/docs") / filename,
+        Path(__file__).resolve().parents[2] / "docs" / filename,
+        Path.cwd() / "docs" / filename,
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
 OpenClawRunner = Callable[[str, str], Awaitable[str]]
 OpenClawResetter = Callable[[str], Awaitable[dict[str, Any]]]
 
@@ -469,6 +486,21 @@ def create_app(
             secure=_is_secure_request(request),
         )
         return resp
+
+    @app.get("/api/docs/{slug}")
+    def api_get_doc(slug: str) -> dict[str, Any]:
+        entry = IN_APP_DOCS.get(slug)
+        if not entry:
+            raise HTTPException(status_code=404, detail=f"Unknown guide: {slug}")
+        title, filename = entry
+        doc_path = _find_doc_file(filename)
+        if not doc_path:
+            raise HTTPException(status_code=404, detail=f"Guide file not found: {filename}")
+        return {
+            "slug": slug,
+            "title": title,
+            "markdown": doc_path.read_text(encoding="utf-8"),
+        }
 
     # --- Static & PWA routes ---
 

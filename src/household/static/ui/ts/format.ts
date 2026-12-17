@@ -176,6 +176,18 @@ export function renderMarkdown(raw: unknown): string {
       closeList();
       continue;
     }
+    if (/^-{3,}$/.test(trimmed)) {
+      flushPara();
+      closeList();
+      continue;
+    }
+    const bqMatch = trimmed.match(/^>\s+(.+)$/);
+    if (bqMatch) {
+      flushPara();
+      closeList();
+      out.push(`<blockquote class="md-quote">${renderInlineMarkdown(bqMatch[1])}</blockquote>`);
+      continue;
+    }
     const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
     if (hMatch) {
       flushPara();
@@ -212,6 +224,45 @@ export function renderMarkdown(raw: unknown): string {
   flushPara();
   closeList();
   return out.join("");
+}
+
+function rewriteGuideDocLinks(html: string): string {
+  return html
+    .replace(
+      /<a\s+href="USER_GUIDE\.md"[^>]*>(.*?)<\/a>/gi,
+      `<a href="#user-guide" onclick="event.preventDefault(); setHelpTab('user-guide')">$1</a>`
+    )
+    .replace(
+      /<a\s+href="WALKTHROUGHS\.md"[^>]*>(.*?)<\/a>/gi,
+      `<a href="#walkthroughs" onclick="event.preventDefault(); setHelpTab('walkthroughs')">$1</a>`
+    )
+    .replace(/<a\s+href="AGENT\.md"[^>]*>(.*?)<\/a>/gi, "<strong>$1</strong>");
+}
+
+export function renderGuideDocument(markdown: string, openFirst = true): string {
+  const cleaned = String(markdown || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/^#\s+[^\n]+\n+/, "");
+  const parts = cleaned.split(/^##\s+/m);
+  const introRaw = (parts[0] || "").trim();
+  const sections = parts.slice(1);
+  const chunks: string[] = [];
+  if (introRaw) {
+    chunks.push(`<div class="guide-intro md-content">${rewriteGuideDocLinks(renderMarkdown(introRaw))}</div>`);
+  }
+  sections.forEach((sec, idx) => {
+    const nlIdx = sec.indexOf("\n");
+    const heading = (nlIdx >= 0 ? sec.slice(0, nlIdx) : sec).trim();
+    const body = (nlIdx >= 0 ? sec.slice(nlIdx + 1) : "").trim();
+    const openAttr = openFirst && idx === 0 ? " open" : "";
+    chunks.push(
+      `<details class="guide-section"${openAttr}>` +
+        `<summary>${renderInlineMarkdown(heading)}</summary>` +
+        `<div class="guide-body md-content">${rewriteGuideDocLinks(renderMarkdown(body))}</div>` +
+        `</details>`
+    );
+  });
+  return chunks.join("");
 }
 
 export function notesPreviewLine(notes?: string | null, fallbackDesc?: string | null): string {

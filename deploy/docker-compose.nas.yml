@@ -44,6 +44,7 @@ services:
       - ../nas-data:/data
       - ../openclaw-state:/home/household/.openclaw
       - ../src/household/static:/usr/local/lib/python3.13/site-packages/household/static:ro
+      - ../docs:/app/docs:ro
     mem_limit: 1024m
     restart: unless-stopped
 
