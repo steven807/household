@@ -7,13 +7,13 @@ Welcome to **Household**. If you've just opened the app for the first time, the 
 ## Your First 5 Minutes (Walkthrough)
 
 1. **Tell the app who you are**
-   - Tap **⚙** in the top-right corner to open **Preferences** and select your name. Household remembers you on this device so new tasks default to your scope, and push alerts know who to notify.
+   - Tap **⚙** in the top-right corner to open **Preferences** and select your name. Household remembers you on this device so new tasks default to you, and push alerts know who to notify.
    - *(Optional)* While you're there, tap **Enable Alerts** if you'd like push notifications on this device.
 
 2. **Create your first project**
    - Tap **+ Add** in the top bar.
    - At the top of the sheet, switch the type dropdown from **Task** to **Project**.
-   - Give it a name (for example, *Weekend Yard Work*), choose **Scope** (just you, or `Shared` for the whole household), and tap **Save**.
+   - Give it a name (for example, *Weekend Yard Work*), choose **Who** (just you, or `Shared` for the whole household), and tap **Save**.
 
 3. **Add a couple of tasks — two ways**
    - **Full form (great when you want a due date or notes):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project**, pick a **Due by** date or add a tag like `#errands`, and tap **Save**.
@@ -40,11 +40,22 @@ Welcome to **Household**. If you've just opened the app for the first time, the 
 
 ---
 
+## Why Use Projects (and Lists)?
+
+Tasks work completely fine on their own with no project at all — you never have to assign a task to a project. Creating a **Project** is useful whenever you want any of four things:
+
+- **Grouping & shared context:** Keeps related tasks together under one card (with open-task counts, inline quick-add, and project-level **Notes**) and lets you filter down to just that effort.
+- **Default Who & inherited priority:** Tasks added inside a `Shared` project automatically default to `Shared` under **Who** (and you can reassign a project and its tasks together). Tasks can also inherit their project's priority (`Project (High/Med/Low)`), so raising or lowering a project automatically shifts its tasks in **Next**.
+- **Lifecycle control (`Active`, `On Hold`, `Completed`, `Archived`):** Setting a project to **On Hold** immediately pauses all of its tasks out of **Next** without deleting them — and flags any tasks in *other* projects that are blocked on it (`project on hold`).
+- **Non-todo `List` mode:** Switching a project's status to **List** moves it into the **Lists** tab so reference collections (*Movies to Watch*, *Restaurants*, *Gift Ideas*) stay out of **Next**, **Blocked**, and **Morning Briefings**.
+
+---
+
 ## Navigation & Core Views
 
 ### Bottom Tabs
 - **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
-- **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, scope, priority, status, or notes.
+- **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, **Who**, priority, status, or notes.
 - **Lists:** Appears automatically once you have at least one **List** (a project with status set to `List`). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**.
 
 ### Top Bar
@@ -60,7 +71,7 @@ Welcome to **Household**. If you've just opened the app for the first time, the 
 
 - **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Filter → Done** and tap a green checkmark to reopen it anytime.
 - **Inline Quick-Add:** Inside any open project or list, type directly into the quick-add row at the top to add items rapidly. Type `#` to autocomplete existing `#tags` right inside the title.
-- **Scopes (`1..N` Members + `Shared`):** Every task and project belongs either to a specific household member or to `Shared`. New tasks default to your personal scope — or `Shared` when added inside a `Shared` project. You can move a project and its tasks between scopes from the project edit sheet.
+- **Who (`1..N` Members + `Shared`):** Every task and project is assigned to a specific household member or to `Shared` via the **Who** field. New tasks default to you — or `Shared` when added inside a `Shared` project. You can reassign a project and its tasks together from the project edit sheet.
 
 ---
 
@@ -78,7 +89,7 @@ Tap **Filter** in the top bar to combine any of the following at once:
 
 ## Task Details Sheet
 
-Tap any task card to open its detail sheet. The top section holds **Title**, **Summary**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Scope**, **Due by**, **Project**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
+Tap any task card to open its detail sheet. The top section holds **Title**, **Summary**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Due by**, **Project**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
 
 Below the quick properties are four tabs:
 
@@ -110,7 +121,7 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
 
 ## Preferences (`⚙`)
 
-- **Who is using this device?** Sets your active member identity (remembered on this device) for default scoping, push alerts, Morning Briefing, and Agent sessions.
+- **Who is using this device?** Sets your active member identity (remembered on this device) for default **Who** assignment, push alerts, Morning Briefing, and Agent sessions.
 - **List density (`Detailed` / `Compact`):**
   - **Detailed** *(default)* shows task summaries, project/due/blocker metadata pills, and full-size cards.
   - **Compact** hides summaries and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.

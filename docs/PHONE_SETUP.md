@@ -48,7 +48,7 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 - **Next:** Shows only tasks that are ready right now (high-priority and due-soon items highlighted at the top).
 - **Projects & Lists:** Tap any project or list card to open its items; tap the pencil icon to edit the project or list itself. Tap any task to view or edit its notes, checklist, tags, due date, repeat schedule, or blockers.
 - **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done — an **Undo** banner appears briefly if you tapped by mistake, or you can view and tap a green checkmark under **Filter → Done** to reopen it anytime.
-- **+ Add & Quick-Add:** Tap **+ Add** in the top bar to add a task, project, or list (or use the quick-add row at the top of any open project or list). New items default to your personal scope, or `Shared` when added inside a `Shared` project.
+- **+ Add & Quick-Add:** Tap **+ Add** in the top bar to add a task, project, or list (or use the quick-add row at the top of any open project or list). New items default to you under **Who**, or `Shared` when added inside a `Shared` project.
 - **Filter:** Tap **Filter** in the top bar to search, filter by project or `#tag`, or switch to **Upcoming**, **Blocked**, or **Done** views.
 - **Past Alerts:** Open **⚙ Preferences → Past Alerts** anytime to read full, untruncated past notifications and Morning Briefings.
 - **Agent:** Tap **Agent** in the top bar to ask or instruct the AI assistant in plain English. Examples:
