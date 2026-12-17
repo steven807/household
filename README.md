@@ -51,7 +51,8 @@ tailscale serve --bg 8787
 - **[User Guide](docs/USER_GUIDE.md)** — full reference to the web and mobile app (Next/Projects/Lists, Filters, Notes, Checklists, Blockers, Schedules, Compact density, Past Alerts, Trash, and offline sync).
 - **[CLI Guide (`hh`)](docs/CLI.md)** — everyday task/project/dependency commands, Docker/Synology invocation, backups, and monitors.
 - **[Administration & Ops Guide](docs/ADMIN.md)** — backups & safe restore, upgrades, managing members/timezones, logs, key rotation, and host migration.
-- **[AI Agents Guide](docs/AGENT.md)** — how Household's MCP + OpenClaw agent works, using non-Gemini models (Claude, OpenAI, Ollama, or direct MCP), suggested uses, and safety/cost guardrails.
+- **[AI Agent Guide](docs/AGENT.md)** — everyday uses, zero-LLM vs. AI automation, and privacy/safety tips (also browsable in-app).
+- **[AI Agent Installation & Configuration](docs/AGENT_INSTALL.md)** — connecting an existing OpenClaw install, using non-Gemini models (Claude, OpenAI, Ollama, or direct MCP), and customizing tool profiles.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 
 ## License

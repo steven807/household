@@ -139,7 +139,7 @@ To check or turn off Funnel:
 - **Return to private Tailscale Serve:** run `tailscale funnel off` on native (or remove `TS_SERVE_CONFIG_FILE` from `.env` and recreate `tailscale` on Docker/NAS), then optionally run `hh web auth disable`.
 
 ### Rotating Your LLM API Key
-- **Docker:** Update `GEMINI_API_KEY` (or your chosen provider key — see [AGENT.md](AGENT.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)) in `.env` (`chmod 600 .env`) and restart `household`:
+- **Docker:** Update `GEMINI_API_KEY` (or your chosen provider key — see [AGENT_INSTALL.md](AGENT_INSTALL.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)) in `.env` (`chmod 600 .env`) and restart `household`:
   ```sh
   docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --force-recreate household
   ```
