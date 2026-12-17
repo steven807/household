@@ -212,7 +212,7 @@
       dot.title = "Backend offline";
       banner.classList.add("visible");
       const suffix = qCount ? ` (${qCount} task change${qCount === 1 ? "" : "s"} queued)` : "";
-      bannerText.textContent = `Offline \u2014 Mac unreachable${suffix}. Changes are saved locally and will sync automatically when reconnected.`;
+      bannerText.textContent = `Offline \u2014 server unreachable${suffix}. Changes are saved locally and will sync automatically when reconnected.`;
     } else {
       dot.title = "Backend connected";
       if (qCount > 0) {
@@ -3983,7 +3983,7 @@
       flushAgentOutbox();
     }
     if (showFeedback) {
-      toast(app.isOffline ? "Still offline \u2014 Mac unreachable" : "Refreshed");
+      toast(app.isOffline ? "Still offline \u2014 server unreachable" : "Refreshed");
     }
   }
   async function syncSubscriptionScope(user) {

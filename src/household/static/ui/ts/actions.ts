@@ -82,7 +82,7 @@ export async function syncAndRefresh(showFeedback = false): Promise<void> {
     flushAgentOutbox();
   }
   if (showFeedback) {
-    toast(app.isOffline ? "Still offline — Mac unreachable" : "Refreshed");
+    toast(app.isOffline ? "Still offline — server unreachable" : "Refreshed");
   }
 }
 
