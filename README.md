@@ -54,6 +54,7 @@ tailscale serve --bg 8787
 - **[AI Agent Guide](docs/AGENT.md)** — everyday uses, zero-LLM vs. AI automation, and privacy/safety tips (also browsable in-app).
 - **[AI Agent Installation & Configuration](docs/AGENT_INSTALL.md)** — connecting an existing OpenClaw install, using non-Gemini models (Claude, OpenAI, Ollama, or direct MCP), and customizing tool profiles.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
+- **[Contributing](CONTRIBUTING.md)** — local dev setup, tests, and pull request guidelines.
 
 ## License
 
