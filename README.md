@@ -48,6 +48,7 @@ tailscale serve --bg 8787
 - **[Walkthroughs](docs/WALKTHROUGHS.md)** — hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*).
 - **[User Guide](docs/USER_GUIDE.md)** — full reference to the web and mobile app (Next/Projects/Lists, Filters, Notes, Checklists, Blockers, Schedules, Compact density, Past Alerts, Trash, and offline sync).
 - **[CLI Guide (`hh`)](docs/CLI.md)** — everyday task/project/dependency commands, Docker/Synology invocation, backups, and monitors.
+- **[Administration & Ops Guide](docs/ADMIN.md)** — backups & safe restore, upgrades, managing members/timezones, logs, key rotation, and host migration.
 - **[AI Agents Guide](docs/AGENT.md)** — how Household's MCP + OpenClaw agent works, using non-Gemini models (Claude, OpenAI, Ollama, or direct MCP), suggested uses, and safety/cost guardrails.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 

@@ -6,7 +6,7 @@
 > - **Each phone (iOS or Android):** ~2 minutes — install Tailscale, add to Home Screen, tap **Enable Alerts**.
 > - **Optional read-only Gmail:** +5–10 minutes one-time Google Cloud OAuth setup.
 
-Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requirements. Choose whichever installation method fits your setup, then follow the shared phone, Gmail, and production-guardrail sections below.
+Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requirements. Choose whichever installation method fits your setup, then follow the shared phone, Gmail, and production-guardrail sections below. *(For ongoing day-2 maintenance — backups, restores, upgrades, logs, and host migration — see [ADMIN.md](ADMIN.md).)*
 
 ## Choose Your Installation Path
 
