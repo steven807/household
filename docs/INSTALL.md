@@ -6,14 +6,35 @@
 > - **Each phone (iOS or Android):** ~2 minutes — install Tailscale, add to Home Screen, tap **Enable Alerts**.
 > - **Optional read-only Gmail:** +5–10 minutes one-time Google Cloud OAuth setup.
 
-Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requirements. Choose whichever installation method fits your setup, then follow the shared phone, Gmail, and production-guardrail sections below. *(For ongoing day-2 maintenance — backups, restores, upgrades, logs, and host migration — see [ADMIN.md](ADMIN.md).)*
+Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requirements. *(For ongoing day-2 maintenance — backups, restores, upgrades, logs, and host migration — see [ADMIN.md](ADMIN.md).)*
 
-## Choose Your Installation Path
+## How the Install Guides Fit Together
+
+This page is the **starting hub** for shared setup, and branches briefly to your platform-specific guide in Step 2:
+
+```mermaid
+flowchart TD
+    S0["Start here (INSTALL.md)"] --> Q{"Just trying locally?"}
+    Q -- "Yes (~2 min)" --> QT["INSTALL-DOCKER.md: Option 1 Quick Try"]
+    QT --> DONE1["Open http://localhost:8787"]
+    Q -- "No (full server)" --> TS["Step 1 (this page): Set up free Tailscale HTTPS"]
+    TS --> PATH{"Step 2: Choose platform"}
+    PATH -- "Docker / NAS" --> DOCK["INSTALL-DOCKER.md: Option 2 Full Stack"]
+    PATH -- "Native Linux / macOS" --> NAT["INSTALL-NATIVE.md"]
+    DOCK --> BACK["Step 3 (back here): Add phones & push alerts"]
+    NAT --> BACK
+    BACK --> OPT["Optional (this page): Work-phone Funnel auth or Read-only Gmail"]
+```
+
+1. **Step 1 (this page):** Set up [Private HTTPS with Tailscale](#private-https-with-tailscale-free-personal-plan) *(skip if you only want the 2-minute local Docker Quick Try)*.
+2. **Step 2 (branch to one guide below):** Install and start your Household server using **either** Docker or Native Linux/macOS:
 
 | Method | Best For | Guide |
 | --- | --- | --- |
 | **Docker / Docker Compose** | Fastest 1-command trial, Synology / QNAP NAS, or headless Linux servers (includes an optional bundled Tailscale HTTPS container, built-in scheduler, and optional OpenClaw AI agent) | **[INSTALL-DOCKER.md](INSTALL-DOCKER.md)** |
 | **Native Host (Linux / macOS)** | Direct install via the `uv` Python package manager, `hh init`, and `systemd` (Linux) / `LaunchAgent` (macOS) background services | **[INSTALL-NATIVE.md](INSTALL-NATIVE.md)** |
+
+3. **Step 3 (come back to this page):** Finish with [Phone App (PWA) & Push Alerts](#phone-app-pwa--push-alerts-ios--android) (and optionally [VPN-free work-phone auth](#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth) or [Read-Only Gmail](#strictly-read-only-gmail-integration-optional)).
 
 ---
 
