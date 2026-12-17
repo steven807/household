@@ -1,0 +1,14 @@
+.git/
+.jj/
+.venv/
+.pytest_cache/
+.mypy_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+node_modules/
+data/
+ops/
+exports/
+tests/
+.DS_Store

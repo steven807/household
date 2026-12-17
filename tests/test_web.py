@@ -740,6 +740,42 @@ def test_notifications_history_endpoint_scoping_and_pagination(
     assert page2[0]["title"] == "Morning Briefing"
 
 
+def test_bootstrap_config_from_env_and_missing_openclaw_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from household.config import bootstrap_config_from_env, get_household_config
+
+    cfg_path = tmp_path / "container_config.json"
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("HOUSEHOLD_MEMBERS", "  Maya , Shared, Liam, maya ")
+    monkeypatch.setenv("HOUSEHOLD_ADMIN", "liam")
+
+    assert bootstrap_config_from_env() is True
+    assert cfg_path.is_file()
+    cfg = get_household_config()
+    assert cfg["members"] == ["Maya", "Liam"]
+    assert cfg["admin"] == "Liam"
+
+    # Never overwrites an existing config file
+    monkeypatch.setenv("HOUSEHOLD_MEMBERS", "SomeoneElse")
+    assert bootstrap_config_from_env() is False
+    assert json.loads(cfg_path.read_text(encoding="utf-8"))["members"] == ["Maya", "Liam"]
+
+    # Missing OpenClaw binary returns a friendly 502 error instead of raw FileNotFoundError
+    monkeypatch.setenv("OPENCLAW_BIN", str(tmp_path / "nonexistent-openclaw-bin"))
+    app = create_app(
+        db_path=tmp_path / "no_agent.db",
+        vapid_keys_path=tmp_path / "vapid_keys.json",
+    )
+    client = TestClient(app)
+    res = client.post("/api/agent", json={"message": "hello", "sender": "Maya"})
+    assert res.status_code == 502
+    assert "not enabled" in res.json()["detail"].lower()
+
+
+
 
 
 

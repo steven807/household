@@ -126,3 +126,40 @@ def get_export_dir() -> Path:
     if env_export:
         return Path(env_export).expanduser().resolve()
     return get_project_root() / "exports"
+
+
+def bootstrap_config_from_env() -> bool:
+    """Create ``data/household_config.json`` from ``HOUSEHOLD_MEMBERS`` if no config exists yet.
+
+    Intended for zero-friction container startup (e.g. ``HOUSEHOLD_MEMBERS=Alice,Bob``).
+    Never overwrites an existing config file. Returns True if a new config file was written.
+    """
+    path = get_config_path()
+    if path.exists():
+        return False
+    raw_members = os.environ.get("HOUSEHOLD_MEMBERS", "").strip()
+    if not raw_members:
+        return False
+    seen: set[str] = set()
+    members: list[str] = []
+    for part in raw_members.split(","):
+        name = part.strip()
+        if not name or name.lower() == SHARED_SCOPE.lower():
+            continue
+        low = name.lower()
+        if low not in seen:
+            seen.add(low)
+            members.append(name)
+    if not members:
+        return False
+    raw_admin = os.environ.get("HOUSEHOLD_ADMIN", "").strip()
+    admin = members[0]
+    if raw_admin:
+        for m in members:
+            if m.lower() == raw_admin.lower():
+                admin = m
+                break
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"members": members, "admin": admin}
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return True

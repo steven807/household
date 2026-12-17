@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from household.config import get_household_config, get_members, resolve_member
+from household.config import bootstrap_config_from_env, get_household_config, get_members, resolve_member
 from household.engine import ConflictError, HouseholdEngine
 from household.gmail_client import ReadOnlyGmailClient, build_effective_query
 from household.notifications import (
@@ -251,19 +251,24 @@ async def default_openclaw_runner(message: str, sender: str) -> str:
     prompt = f"[Sender: {sender_clean}{tz_ctx}] {message}"
     openclaw_bin = os.environ.get("OPENCLAW_BIN", "openclaw")
 
-    proc = await asyncio.create_subprocess_exec(
-        openclaw_bin,
-        "agent",
-        "--agent",
-        "main",
-        "--session-key",
-        session_key,
-        "--json",
-        "--message",
-        prompt,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            openclaw_bin,
+            "agent",
+            "--agent",
+            "main",
+            "--session-key",
+            session_key,
+            "--json",
+            "--message",
+            prompt,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "AI Agent is not enabled in this environment (OpenClaw CLI not installed)."
+        ) from exc
     stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120.0)
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip() or stdout.decode(
@@ -279,15 +284,20 @@ async def default_openclaw_resetter(sender: str) -> dict[str, Any]:
     session_key = f"agent:main:web-{sender_clean.lower()}"
     openclaw_bin = os.environ.get("OPENCLAW_BIN", "openclaw")
 
-    proc = await asyncio.create_subprocess_exec(
-        openclaw_bin,
-        "sessions",
-        "delete",
-        session_key,
-        "--yes",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            openclaw_bin,
+            "sessions",
+            "delete",
+            session_key,
+            "--yes",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "AI Agent is not enabled in this environment (OpenClaw CLI not installed)."
+        ) from exc
     stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30.0)
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip() or stdout.decode(
@@ -310,6 +320,7 @@ def create_app(
     openclaw_runner: OpenClawRunner | None = None,
     openclaw_resetter: OpenClawResetter | None = None,
 ) -> FastAPI:
+    bootstrap_config_from_env()
     app = FastAPI(title="Household Next Actions", version="0.1.0")
     runner = openclaw_runner or default_openclaw_runner
     resetter = openclaw_resetter or default_openclaw_resetter
@@ -922,6 +933,7 @@ app = create_app()
 
 
 def main() -> None:
+    bootstrap_config_from_env()
     host = os.environ.get("HOUSEHOLD_WEB_HOST", "127.0.0.1")
     port = int(os.environ.get("HOUSEHOLD_WEB_PORT", "8787"))
     uvicorn.run(

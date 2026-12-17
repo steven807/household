@@ -6,6 +6,26 @@ This guide covers a clean installation of **Household** on macOS (Apple Silicon 
 
 ---
 
+## Quick Try with Docker (Core Web & PWA)
+
+To try Household's task, project, dependency, and PWA experience without installing Python, Node, or OpenClaw on your host:
+
+```zsh
+git clone <repo-url> household
+cd household
+HOUSEHOLD_MEMBERS="Alice,Bob" docker compose up --build
+```
+
+Then open **`http://localhost:8787`** in your browser. State is persisted in the `household-data` Docker volume (`/data`), and `HOUSEHOLD_MEMBERS` auto-creates `household_config.json` on first boot (it never overwrites an existing config). You can also run CLI commands inside the container:
+
+```zsh
+docker compose exec household hh next
+```
+
+*(The base container runs Household Core without the optional OpenClaw AI Agent, Gmail monitor, or host HTTPS — for phone PWA install and Web Push, put it behind `tailscale serve 8787` or a TLS reverse proxy, or follow the full host installation below.)*
+
+---
+
 ## 1. Prerequisites
 
 - **macOS** (Apple Silicon or Intel, macOS 15 Sequoia or newer)

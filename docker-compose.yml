@@ -1,0 +1,19 @@
+services:
+  household:
+    build: .
+    ports:
+      - "${HOUSEHOLD_WEB_PORT:-8787}:8787"
+    environment:
+      # Comma-separated household member names (auto-initializes on first start; ignored once config exists)
+      HOUSEHOLD_MEMBERS: "${HOUSEHOLD_MEMBERS:-Alice,Bob}"
+      # Optional admin member name (defaults to the first member)
+      HOUSEHOLD_ADMIN: "${HOUSEHOLD_ADMIN:-}"
+      HOUSEHOLD_HOME: /data
+      HOUSEHOLD_WEB_HOST: 0.0.0.0
+      HOUSEHOLD_WEB_PORT: 8787
+    volumes:
+      - household-data:/data
+    restart: unless-stopped
+
+volumes:
+  household-data:
