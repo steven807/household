@@ -49,7 +49,7 @@ Setting **Who** to `Shared` makes a List visible and editable by everyone in the
 
 ### When to Use a List vs. a Task with a Checklist
 - Use a **List** when each entry is its own distinct thing that might need its own `#tags`, **Notes**, or links (e.g., *Movies to Watch*, *Restaurants to Try*, *Gift Ideas*).
-- Use a **Task with a Checklist** when you have one recurring errand or procedure with simple checkable items inside it (e.g., a `Shared` *Costco Run* task using **• List** mode with **Clear checked**, or a *Pre-Trip Checklist* using **1. Steps**).
+- Use a **Task with a Checklist** when you have a single task or procedure with smaller checkable sub-items inside it — either items you can check off in any order (**• List**, with **Clear checked**) or numbered steps to follow in sequence (**1. Steps**).
 
 ---
 
@@ -86,10 +86,10 @@ Below the quick properties are four tabs:
 
 ### 2. Checklist
 - Switch each checklist between two modes:
-  - **• List** *(unordered — great for groceries or packing)*: Checked items sink to the bottom, and a **Clear checked** button cleans them up in one tap.
-  - **1. Steps** *(ordered — great for procedures)*: Items stay numbered in sequence when checked, with **↑ / ↓** buttons to reorder.
-- Add multiple items at once by separating them with commas (e.g., `milk, eggs, olive oil`), and tap any item to rename it inline.
-- Checklist edits are applied atomically per item, so two people checking off groceries at the same time won't overwrite each other.
+  - **• List** *(any order)*: For items that don't need a fixed sequence — checked items sink to the bottom out of your way, and **Clear checked** cleans them up in one tap.
+  - **1. Steps** *(in sequence)*: For step-by-step procedures — items stay numbered in order as you check them off, with **↑ / ↓** buttons to reorder.
+- Add multiple items at once by separating them with commas (e.g., `paper towels, olive oil, eggs`), and tap any item to rename it inline.
+- Checklist edits are applied atomically per item, so two people checking off items at the same time won't overwrite each other.
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:

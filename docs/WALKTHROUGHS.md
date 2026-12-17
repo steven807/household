@@ -34,19 +34,19 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
 
 ---
 
-## 2. Shared Checklists (Groceries & Step-by-Step Procedures)
+## 2. Shared Checklists (Any Order vs. Step-by-Step)
 
-Checklists live *inside* a task and are built for two everyday household patterns: **shopping/packing lists** and **ordered procedures**.
+Checklists live *inside* a task and come in two modes: **• List** when items can be done in any order, and **1. Steps** when the sequence matters.
 
-### Try an unordered shopping checklist (`• List`)
+### Try a checklist in any order (`• List`)
 1. Tap **+ Add**, title the task *Costco Run*, and set **Who** to `Shared`.
 2. Switch to the **Checklist** tab (leave it on **• List**).
 3. Type several items separated by commas — for example, `paper towels, olive oil, coffee beans, eggs` — and tap **+ Add**. Household splits them into individual checkable items.
 4. Tap **Save**.
-5. Next time you're at the store, open *Costco Run* (it opens straight to the **Checklist** tab automatically). Check off items as you grab them — checked items sink to the bottom, and if two household members are shopping at the same time, their checkmarks sync live without overwriting each other.
-6. When you're done, tap **Clear checked** to wipe finished items while keeping anything you couldn't find for next time.
+5. When you open *Costco Run* again, it opens straight to the **Checklist** tab automatically. Check off items in whatever order you get to them — checked items sink to the bottom out of your way, and if two household members are checking things off at the same time, their updates sync live without overwriting each other.
+6. When you're done, tap **Clear checked** to wipe finished items while keeping anything left over for next time.
 
-### Try an ordered procedure (`1. Steps`)
+### Try numbered steps (`1. Steps`)
 1. Create a task like *Close Up House Before a Trip* and open its **Checklist** tab.
 2. Switch the mode from **• List** to **1. Steps**.
 3. Add steps in sequence (e.g., *Lock back patio door*, *Set thermostat to away*, *Turn off water main*, *Take out trash*).
