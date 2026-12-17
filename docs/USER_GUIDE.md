@@ -1,20 +1,56 @@
 # Household User Guide
 
-> **TL;DR:** Household organizes work into **Next** (only tasks you can act on right now), **Projects** (active goals), and **Lists** (non-todo collections like movies or restaurants). Use **Filter** to search, slice by `#tag`, or switch to **Upcoming / Blocked / Done**; tap any task to manage its **Notes**, **Checklist**, **Blockers**, and **Schedule**; and open **⚙ Preferences** to switch **Detailed / Compact** density, read **Past Alerts**, configure your **Morning Briefing**, or recover items from **Trash**.
+Welcome to **Household**. If you've just opened the app for the first time, the short walkthrough below will take you through the everyday flow in a couple of minutes. After that, the reference sections cover every view, tab, and preference in detail.
+
+---
+
+## Your First 5 Minutes (Walkthrough)
+
+1. **Tell the app who you are**
+   - Tap **⚙** in the top-right corner to open **Preferences** and select your name. Household remembers you on this device so new tasks default to your scope, and push alerts know who to notify.
+   - *(Optional)* While you're there, tap **Enable Alerts** if you'd like push notifications on this device.
+
+2. **Create your first project**
+   - Tap **+ Add** in the top bar.
+   - At the top of the sheet, switch the type dropdown from **Task** to **Project**.
+   - Give it a name (for example, *Weekend Yard Work*), choose **Scope** (just you, or `Shared` for the whole household), and tap **Save**.
+
+3. **Add a couple of tasks — two ways**
+   - **Full form (great when you want a due date or notes):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project**, pick a **Due by** date or add a tag like `#errands`, and tap **Save**.
+   - **Inline quick-add (great for rapid capture):** Tap **Projects** in the bottom bar, tap your *Weekend Yard Work* card to open it, and type directly into the quick-add box at the top — for example, `Spread mulch around front beds #yard`. Typing `#` pops up existing tags so you can reuse them with a tap. Hit **Add**.
+
+4. **Link a blocker (or add a checklist)**
+   - Tap *Spread mulch around front beds* to open its **Task Details** sheet.
+   - Tap the **Blockers** tab, leave it on **Task**, search for *Buy mulch*, and tap **+ Add**, then **Save**.
+   - Switch to the **Next** tab at the bottom: you'll see *Buy mulch* ready to go, while *Spread mulch* stays out of your way until you actually have the mulch.
+
+5. **Search and filter**
+   - Tap **Filter** in the top bar.
+   - Type `mulch` to find both tasks, or tap a `#tag` chip to narrow by tag.
+   - Tap **Blocked** under **Views** to see *Spread mulch* waiting on *Buy mulch*, or **Upcoming** to see tasks grouped by due date. Tap **×** to clear the filter when you're done.
+
+6. **Finish a task (and watch it unblock the next one)**
+   - Back on **Next**, tap the circular **checkmark** on the right side of *Buy mulch*.
+   - It turns green and slides off your **Next** list — a brief **Undo** banner appears at the bottom in case you tapped by mistake.
+   - Immediately, *Spread mulch around front beds* unblocks and appears in **Next**.
+   - Want to reopen something you finished earlier? Tap **Filter → Done** and tap its green checkmark.
+
+7. **Try the Agent *(optional)***
+   - If your server has the AI Agent enabled, tap **Agent** in the top bar and try a plain-English request like *"Add milk, eggs, and olive oil to a shared Costco task"* or *"What's due this week?"*. See [AGENT.md](AGENT.md) for more ideas.
 
 ---
 
 ## Navigation & Core Views
 
 ### Bottom Tabs
-- **Next:** Shows only tasks that are actionable right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
-- **Projects:** Shows your projects with open-task counts. Tap a project card to view its tasks (with an inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, scope, priority, status, or notes.
-- **Lists:** Appears automatically when you have at least one **List** (a project with status set to `List`). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they never clutter **Next**, **Blocked**, or your **Morning Briefing**.
+- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
+- **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, scope, priority, status, or notes.
+- **Lists:** Appears automatically once you have at least one **List** (a project with status set to `List`). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**.
 
 ### Top Bar
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
 - **Filter:** Opens the unified search, chip-filter, and view bar.
-- **Agent:** Opens the optional conversational AI assistant (see [AGENT.md](AGENT.md)).
+- **Agent:** Opens the optional conversational AI assistant.
 - **+ Add:** Creates a new **Task**, **Project**, or **List** from anywhere.
 - **⚙ Preferences:** Device member identity, list density, push alerts, Morning Briefing, Developer tools, and Trash.
 
