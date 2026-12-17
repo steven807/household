@@ -45,6 +45,7 @@ tailscale serve --bg 8787
 - **[Architecture](docs/ARCHITECTURE.md)** — system diagram, SQLite schema, security/privacy model, and background monitors.
 - **[Installation Hub & Gotchas](docs/INSTALL.md)** — choose between **[Docker / NAS](docs/INSTALL-DOCKER.md)** and **[Native Linux / macOS](docs/INSTALL-NATIVE.md)**, plus shared phone PWA, read-only Gmail, and production guardrails.
 - **[Phone Setup Guide (iOS & Android)](docs/PHONE_SETUP.md)** — 2-minute Home Screen PWA + Tailscale + push notification guide for household members.
+- **[CLI Guide (`hh`)](docs/CLI.md)** — everyday task/project/dependency commands, Docker/Synology invocation, backups, and monitors.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 
 ## License

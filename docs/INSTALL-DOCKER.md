@@ -88,3 +88,4 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
   ```sh
   docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next
   ```
+  *(On Synology DSM, `/var/run/docker.sock` is root-owned, so prefix with `sudo /usr/local/bin/docker`, e.g. `sudo /usr/local/bin/docker exec deploy-household-1 hh next`, or add `alias hh='sudo /usr/local/bin/docker exec -i deploy-household-1 hh'` to `~/.profile`. See [CLI.md](CLI.md) for the full command guide.)*
