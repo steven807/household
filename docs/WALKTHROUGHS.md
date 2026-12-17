@@ -1,6 +1,6 @@
 # Household Walkthroughs
 
-Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore the two things that make Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists** and **Projects & Shared Lists**. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
+Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, and **Using the AI Agent**. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
 
 ---
 
@@ -110,3 +110,28 @@ Household separates **Projects** (work you want to finish) from **Lists** (ongoi
 1. Open **Projects** in the bottom bar and tap the **pencil icon** on a project card.
 2. Under **Status**, switch it to **On Hold** and tap **Save** — all of its tasks immediately leave **Next** until you're ready to resume, without losing any history.
 3. Need to turn a brainstorming **List** into an active **Project** (or vice versa)? Open its edit sheet and switch **Type** between **Project** and **List**.
+
+---
+
+## 6. Using the AI Agent *(Optional)*
+
+If your Household server has the optional AI Agent enabled, tap **Agent** in the top bar to manage projects, tasks, checklists, and blockers in plain English. Because the Agent talks directly to your Household database, every change appears live in the app as it works.
+
+### 1. Start with quick capture & status questions
+Try a couple of everyday one-liners:
+- *"Add a shared task to schedule the roof inspection next Friday, high priority."*
+- *"What's due in the next 7 days that isn't blocked?"*
+- *"Add 'Past Lives' to our Movies to Watch list tagged #drama."*
+
+### 2. Ask the Agent to plan a multi-step goal from scratch
+You don't have to spell out every task yourself — you can describe a goal and let the Agent build a full project with dependencies, blockers, and checklists:
+- *"We're taking a 10-day trip to Japan in October. Create a shared project to get us ready — include the main tasks with realistic dependencies (like checking passports before booking flights, and arranging a pet sitter once dates are locked in), plus checklists where they make sense, like a packing checklist and a step-by-step checklist for closing up the house before we leave."*
+
+Close the **Agent** sheet and open **Projects** to inspect what it built: you'll see a `Shared` project with tasks already wired up with prerequisite blockers (so only the first steps show up in **Next**), an unordered **• List** checklist for packing, and an ordered **1. Steps** checklist for closing up the house.
+
+### 3. Refine in conversation (and pull in read-only email)
+Follow up naturally in the same chat:
+- *"Assign the pet-sitter task to Bob, and set a reminder for me to check passport expiration dates this Saturday at 10am."*
+- *"Make 'Confirm pet sitter' wait on an email from sarah@example.com."* *(When read-only Gmail is connected, the Agent can set up the Gmail blocker query for you — or search recent emails for confirmation numbers and save them into your project's **Notes**.)*
+
+> **Tip:** Tap **Clear** in the top-right of the **Agent** sheet when you move on to an unrelated topic. It starts a fresh conversation without touching any of your tasks, keeping responses fast and token usage low. See [AGENT.md](AGENT.md) for more examples and model/privacy details.

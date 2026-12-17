@@ -1,6 +1,6 @@
 # Household User Guide
 
-This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[WALKTHROUGHS.md](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, and *Projects & Shared Lists*).
+This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[WALKTHROUGHS.md](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, and *Using the AI Agent*).
 
 ---
 
