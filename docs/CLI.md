@@ -134,6 +134,12 @@ hh backup restore data/backups/household-2026-12-16T000000Z.db
 # Native background web server (Linux systemd / macOS launchd)
 hh web status | start | stop | restart | logs
 
+# Optional lightweight web authentication (for Tailscale Funnel / non-VPN phones)
+hh web auth status
+hh web auth enable [--passphrase PASS] [--trust-tailnet]
+hh web auth rotate [--passphrase PASS] [--trust-tailnet|--no-trust-tailnet]
+hh web auth disable
+
 # Complete, always-current command & Python API reference
 hh skill
 hh skill --api

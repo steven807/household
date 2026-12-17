@@ -130,6 +130,10 @@ def build_skill_data() -> dict[str, Any]:
                 "stop": "hh web stop",
                 "restart": "hh web restart",
                 "logs": "hh web logs [-n LINES]",
+                "auth_enable": "hh web auth enable [--passphrase PASS] [--trust-tailnet]",
+                "auth_rotate": "hh web auth rotate [--passphrase PASS] [--trust-tailnet|--no-trust-tailnet]",
+                "auth_disable": "hh web auth disable",
+                "auth_status": "hh web auth status",
             },
         },
         "init": {

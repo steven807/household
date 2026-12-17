@@ -20,3 +20,5 @@ def pytest_configure() -> None:
             encoding="utf-8",
         )
         os.environ["HOUSEHOLD_CONFIG_PATH"] = str(cfg_path)
+    if not os.environ.get("HOUSEHOLD_AUTH_PATH") and _TEST_CONFIG_DIR is not None:
+        os.environ["HOUSEHOLD_AUTH_PATH"] = str(Path(_TEST_CONFIG_DIR.name) / "web_auth.json")

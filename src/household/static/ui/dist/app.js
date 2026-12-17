@@ -34,6 +34,146 @@
   }
 
   // src/household/static/ui/ts/sync.ts
+  var authEnabled = false;
+  var authViaTailnet = false;
+  function updateSignOutButton() {
+    const btn = maybeById("prefs-signout-btn");
+    if (btn) {
+      btn.style.display = authEnabled && !authViaTailnet ? "inline-block" : "none";
+    }
+  }
+  function openAuthModal(message = "Enter your household passphrase to continue.") {
+    const modal = maybeById("auth-modal");
+    if (!modal) return;
+    const msgEl = maybeById("auth-message");
+    if (msgEl) msgEl.textContent = message;
+    const errEl = maybeById("auth-error");
+    if (errEl) {
+      errEl.style.display = "none";
+      errEl.textContent = "";
+    }
+    modal.classList.add("open");
+    setTimeout(() => maybeInputEl("auth-passphrase")?.focus(), 40);
+  }
+  function closeAuthModal() {
+    maybeById("auth-modal")?.classList.remove("open");
+    const inp = maybeInputEl("auth-passphrase");
+    if (inp) inp.value = "";
+  }
+  function extractAndStripUrlToken() {
+    try {
+      let token = null;
+      const url = new URL(window.location.href);
+      if (url.hash) {
+        const hashParams = new URLSearchParams(url.hash.replace(/^#/, ""));
+        const ht = hashParams.get("token");
+        if (ht) {
+          token = ht.trim();
+          hashParams.delete("token");
+          const nextHash = hashParams.toString();
+          url.hash = nextHash ? `#${nextHash}` : "";
+        }
+      }
+      if (!token && url.searchParams.has("token")) {
+        const qt = url.searchParams.get("token");
+        if (qt) token = qt.trim();
+        url.searchParams.delete("token");
+      }
+      if (token) {
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
+      return token;
+    } catch {
+      return null;
+    }
+  }
+  async function checkAndConsumeAuthBootstrap() {
+    const urlToken = extractAndStripUrlToken();
+    if (urlToken) {
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passphrase: urlToken })
+        });
+        if (res.ok) {
+          authEnabled = true;
+          authViaTailnet = false;
+          updateSignOutButton();
+          closeAuthModal();
+          toast("Signed in");
+          return true;
+        }
+      } catch {
+      }
+    }
+    try {
+      const res = await fetch("/api/auth/status", { cache: "no-store" });
+      if (!res.ok) return true;
+      const data = await res.json();
+      authEnabled = Boolean(data.enabled);
+      authViaTailnet = Boolean(data.via_tailnet);
+      updateSignOutButton();
+      if (authEnabled && !data.authenticated) {
+        openAuthModal("Enter your household passphrase to continue.");
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  async function submitAuthLogin(e) {
+    e.preventDefault();
+    const inp = inputEl("auth-passphrase");
+    const errEl = byId("auth-error");
+    const btn = maybeButtonEl("auth-submit-btn");
+    const passphrase = inp.value.trim();
+    if (!passphrase) return;
+    errEl.style.display = "none";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Signing in\u2026";
+    }
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase })
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.textContent = body.detail || "Invalid passphrase";
+        errEl.style.display = "block";
+        return;
+      }
+      authEnabled = true;
+      authViaTailnet = false;
+      updateSignOutButton();
+      closeAuthModal();
+      toast("Signed in");
+      loadHouseholdConfig();
+      syncAndRefresh(false);
+      connectLiveUpdates();
+    } catch {
+      errEl.textContent = "Server unreachable \u2014 try again when online.";
+      errEl.style.display = "block";
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Sign In";
+      }
+    }
+  }
+  async function logoutAuth() {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+    }
+    closePrefsModal();
+    disconnectLiveUpdates();
+    openAuthModal("Signed out. Enter your household passphrase to sign back in.");
+  }
   function isConnectivityError(err) {
     if (!err || typeof err !== "object") return false;
     const e = err;
@@ -158,6 +298,12 @@
         const errBody = await res.json().catch(() => ({ detail: res.statusText }));
         const err = new Error(errBody.detail || `HTTP ${res.status}`);
         err.status = res.status;
+        if (res.status === 401 && !path.startsWith("/api/auth/")) {
+          authEnabled = true;
+          authViaTailnet = false;
+          updateSignOutButton();
+          openAuthModal("Session expired \u2014 sign in to sync.");
+        }
         throw err;
       }
       return await res.json();
@@ -238,6 +384,10 @@
         sentAny = true;
       } catch (rawErr) {
         const err = rawErr;
+        if (err && err.status === 401) {
+          openAuthModal("Session expired \u2014 sign in to sync your queued messages.");
+          break;
+        }
         if (err && err.isNetworkError) {
           app.isOffline = true;
           break;
@@ -363,6 +513,10 @@
         saveOutbox();
         syncedAny = true;
       } catch (err) {
+        if (err?.status === 401) {
+          openAuthModal("Session expired \u2014 sign in to sync your queued changes.");
+          break;
+        }
         if (isConnectivityError(err)) {
           app.isOffline = true;
           break;
@@ -3767,9 +3921,12 @@
     applyShowIds();
     updateConnectionUI();
     render();
-    loadHouseholdConfig();
-    syncAndRefresh(false);
-    connectLiveUpdates();
+    checkAndConsumeAuthBootstrap().then((authed) => {
+      if (!authed) return;
+      loadHouseholdConfig();
+      syncAndRefresh(false);
+      connectLiveUpdates();
+    });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").then(updateAlertButtonState).catch(() => {
       });
@@ -4742,6 +4899,8 @@
     toggleDownstreamPanel,
     askOpenClawForEmailBlocker,
     // Agent chat & sync
+    submitAuthLogin,
+    logoutAuth,
     openChatSheet,
     closeChatSheet,
     clearChatDisplay,

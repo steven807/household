@@ -17,6 +17,18 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from household.auth import (
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    LoginRateLimiter,
+    create_session_token,
+    extract_client_ip,
+    is_auth_enabled,
+    is_trusted_tailnet_request,
+    load_auth_config,
+    verify_passphrase,
+    verify_session_token,
+)
 from household.config import bootstrap_config_from_env, get_household_config, get_members, resolve_member
 from household.engine import ConflictError, HouseholdEngine
 from household.gmail_client import ReadOnlyGmailClient, build_effective_query
@@ -51,6 +63,11 @@ OpenClawResetter = Callable[[str], Awaitable[dict[str, Any]]]
 # ------------------------------------------------------------------
 # Request schemas
 # ------------------------------------------------------------------
+
+
+class AuthLogin(BaseModel):
+    passphrase: str = ""
+    token: str = ""
 
 
 class ProjectCreate(BaseModel):
@@ -317,6 +334,7 @@ def create_app(
     *,
     db_path: Path | str | None = None,
     vapid_keys_path: Path | None = None,
+    auth_path: Path | None = None,
     openclaw_runner: OpenClawRunner | None = None,
     openclaw_resetter: OpenClawResetter | None = None,
 ) -> FastAPI:
@@ -331,12 +349,126 @@ def create_app(
     app = FastAPI(title="Household Next Actions", version="0.1.0")
     runner = openclaw_runner or default_openclaw_runner
     resetter = openclaw_resetter or default_openclaw_resetter
+    rate_limiter = LoginRateLimiter()
+
+    def _is_secure_request(request: Request) -> bool:
+        if request.url.scheme == "https":
+            return True
+        xfp = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        return xfp == "https"
+
+    def _set_session_cookie(response: Response, token: str, request: Request) -> None:
+        response.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=token,
+            max_age=SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="lax",
+            secure=_is_secure_request(request),
+            path="/",
+        )
+
+    @app.middleware("http")
+    async def auth_middleware(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        path = request.url.path
+        if (
+            not path.startswith("/api/")
+            or path == "/api/health"
+            or path.startswith("/api/auth/")
+            or path == "/api/auth"
+        ):
+            return await call_next(request)
+        if not is_auth_enabled(auth_path):
+            return await call_next(request)
+        cfg = load_auth_config(auth_path)
+        if cfg is None:
+            return await call_next(request)
+        if is_trusted_tailnet_request(cfg, request.headers):
+            return await call_next(request)
+        cookie = request.cookies.get(SESSION_COOKIE_NAME)
+        valid, should_renew = verify_session_token(cfg, cookie)
+        if not valid:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Authentication required"},
+            )
+        response = await call_next(request)
+        if should_renew:
+            _set_session_cookie(response, create_session_token(cfg), request)
+        return response
 
     def get_engine() -> HouseholdEngine:
         return HouseholdEngine(db_path=db_path)
 
     def get_notifier() -> NotificationService:
         return NotificationService(db_path=db_path, keys_path=vapid_keys_path)
+
+    # --- Optional Auth routes ---
+
+    @app.get("/api/auth/status")
+    def api_auth_status(request: Request) -> dict[str, Any]:
+        enabled = is_auth_enabled(auth_path)
+        if not enabled:
+            return {
+                "enabled": False,
+                "authenticated": True,
+                "via_tailnet": False,
+                "trust_tailnet": False,
+            }
+        cfg = load_auth_config(auth_path) or {}
+        via_tailnet = is_trusted_tailnet_request(cfg, request.headers)
+        if via_tailnet:
+            authenticated = True
+        else:
+            valid, _ = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
+            authenticated = valid
+        return {
+            "enabled": True,
+            "authenticated": authenticated,
+            "via_tailnet": via_tailnet,
+            "trust_tailnet": bool(cfg.get("trust_tailnet", False)),
+        }
+
+    @app.post("/api/auth/login")
+    def api_auth_login(body: AuthLogin, request: Request) -> Response:
+        if not is_auth_enabled(auth_path):
+            return JSONResponse({"enabled": False, "authenticated": True})
+        cfg = load_auth_config(auth_path) or {}
+        client_host = request.client.host if request.client else None
+        client_ip = extract_client_ip(request.headers, client_host)
+        allowed, retry_after = rate_limiter.check_allowed(client_ip)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": f"Too many login attempts. Try again in {retry_after}s."},
+                headers={"Retry-After": str(retry_after)},
+            )
+        candidate = (body.passphrase or body.token or "").strip()
+        if not verify_passphrase(cfg, candidate):
+            rate_limiter.record_failure(client_ip)
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid passphrase"},
+            )
+        rate_limiter.record_success(client_ip)
+        resp = JSONResponse({"enabled": True, "authenticated": True})
+        _set_session_cookie(resp, create_session_token(cfg), request)
+        return resp
+
+    @app.post("/api/auth/logout")
+    def api_auth_logout(request: Request) -> Response:
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(
+            key=SESSION_COOKIE_NAME,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=_is_secure_request(request),
+        )
+        return resp
 
     # --- Static & PWA routes ---
 

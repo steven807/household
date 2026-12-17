@@ -34,6 +34,26 @@ The easiest way to do this is **[Tailscale](https://tailscale.com/)** (a free pe
 
 *(Tailscale is recommended, not mandatory: you can try Household locally at `http://localhost:8787` without Tailscale, or front port `8787` with any other HTTPS reverse proxy such as Caddy or Nginx.)*
 
+### Optional: Reaching Household Without a VPN (`tailscale funnel` + Lightweight Auth)
+
+If a device cannot install Tailscale or a VPN (for example, a managed work phone), you can expose Household over **Tailscale Funnel** — still with **zero router port-forwarding** — protected by Household's optional lightweight passphrase auth (disabled by default):
+
+1. **Enable web auth *before* turning on Funnel:**
+   ```sh
+   # Native (or prefix with `docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household`)
+   hh web auth enable --trust-tailnet
+   ```
+   - Auto-generates a high-entropy household passphrase (or pass `--passphrase "..."`) and stores only its salted `scrypt` hash in gitignored `data/web_auth.json` (`0600`). Takes effect immediately with no restart.
+   - **`--trust-tailnet`** (recommended with Tailscale Funnel): devices already on your private Tailscale tailnet skip the login screen automatically, while non-Tailscale Funnel devices sign in once. *(Omit `--trust-tailnet` if you want every device to sign in once, or if using a non-Tailscale reverse proxy like Cloudflare Tunnel / Caddy.)*
+2. **Enable Funnel on Tailscale:**
+   - Enable **Funnel** once in the [Tailscale Admin Console → Access Controls](https://login.tailscale.com/admin/acls) if not already enabled.
+   - **Native host:** run `tailscale funnel --bg 8787`.
+   - **Docker / NAS full stack:** set `TS_SERVE_CONFIG_FILE=./tailscale-funnel.json` in `.env` and recreate the `tailscale` container (`docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d tailscale`).
+3. **Sign in once on the non-VPN phone:**
+   - Open `https://<your-host>.<your-tailnet>.ts.net` (or paste the one-tap `#token=<passphrase>` link printed by `hh web auth enable`) and enter the household passphrase.
+   - The passphrase itself is **never stored on the phone** — `hh-web` sets an `HttpOnly; SameSite=Lax; Secure` HMAC-signed session cookie (30-day TTL with automatic sliding renewal) and rate-limits failed login attempts.
+   - If a phone is ever lost, run `hh web auth rotate` to immediately sign out all active sessions.
+
 ---
 
 ## Phone PWA & Push Alerts (iOS & Android)

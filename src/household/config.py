@@ -34,6 +34,14 @@ def get_config_path() -> Path:
     return get_project_root() / "data" / "household_config.json"
 
 
+def get_auth_path() -> Path:
+    """Return the optional web auth config path (data/web_auth.json)."""
+    env_auth = os.environ.get("HOUSEHOLD_AUTH_PATH")
+    if env_auth:
+        return Path(env_auth).expanduser().resolve()
+    return get_project_root() / "data" / "web_auth.json"
+
+
 def _load_file_config() -> dict[str, Any]:
     path = get_config_path()
     if not path.exists():

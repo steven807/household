@@ -12,6 +12,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from household.auth import (
+    disable_web_auth,
+    enable_web_auth,
+    get_web_auth_status,
+    rotate_web_auth,
+)
 from household.backup import DEFAULT_KEEP, list_backups, restore_backup, run_backup
 from household.config import SHARED_SCOPE, get_members, get_project_root
 from household.engine import HouseholdEngine
@@ -398,6 +404,32 @@ def build_parser() -> argparse.ArgumentParser:
     web_sub.add_parser("status", help="Show hh-web service and health status")
     p_web_logs = web_sub.add_parser("logs", help="Show recent hh-web logs")
     p_web_logs.add_argument("-n", "--lines", type=int, default=40)
+    p_web_auth = web_sub.add_parser("auth", help="Manage optional lightweight web authentication")
+    web_auth_sub = p_web_auth.add_subparsers(dest="auth_action", required=True)
+    p_auth_en = web_auth_sub.add_parser("enable", help="Enable web auth (generates a strong passphrase if omitted)")
+    p_auth_en.add_argument("--passphrase", default=None, help="Custom passphrase (>= 8 chars); auto-generated if omitted")
+    p_auth_en.add_argument(
+        "--trust-tailnet",
+        action="store_true",
+        help="Allow verified Tailscale tailnet peers (non-Funnel) to bypass the passphrase prompt",
+    )
+    p_auth_rot = web_auth_sub.add_parser("rotate", help="Rotate passphrase & invalidate all existing sessions")
+    p_auth_rot.add_argument("--passphrase", default=None, help="Custom passphrase (>= 8 chars); auto-generated if omitted")
+    p_auth_rot.add_argument(
+        "--trust-tailnet",
+        dest="trust_tailnet",
+        action="store_true",
+        default=None,
+        help="Allow verified Tailscale tailnet peers to bypass auth",
+    )
+    p_auth_rot.add_argument(
+        "--no-trust-tailnet",
+        dest="trust_tailnet",
+        action="store_false",
+        help="Require passphrase even for Tailscale tailnet peers",
+    )
+    web_auth_sub.add_parser("disable", help="Disable web auth")
+    web_auth_sub.add_parser("status", help="Show web auth status")
 
     # hh skill
     p_skill = sub.add_parser("skill", help="Print agent skill guide for using hh (Markdown, or JSON with --json)")
@@ -482,7 +514,67 @@ def _handle_web_systemd(args: argparse.Namespace) -> int:
     return 1
 
 
+def _handle_web_auth(args: argparse.Namespace) -> int:
+    action = args.auth_action
+    if action == "status":
+        status = get_web_auth_status()
+        if args.json:
+            _print_output(status, as_json=True)
+        else:
+            state = "enabled" if status["enabled"] else "disabled"
+            trust = "yes (Tailscale peers skip login)" if status["trust_tailnet"] else "no"
+            print(f"Web auth: {state}")
+            print(f"Trust tailnet: {trust}")
+            print(f"Config: {status['path']}")
+        return 0
+
+    if action == "enable":
+        status, plain = enable_web_auth(
+            passphrase=args.passphrase,
+            trust_tailnet=bool(args.trust_tailnet),
+        )
+        if args.json:
+            _print_output({**status, "passphrase": plain}, as_json=True)
+        else:
+            print("Web auth enabled (takes effect immediately — no restart needed).")
+            print(f"Passphrase: {plain}")
+            print(f"One-tap link fragment: #token={plain}")
+            print(
+                f"Trust tailnet: {'yes (Tailscale devices skip login)' if status['trust_tailnet'] else 'no (all devices sign in once)'}"
+            )
+            print("Save this passphrase — only its salted scrypt hash is stored on disk.")
+        return 0
+
+    if action == "rotate":
+        status, plain = rotate_web_auth(
+            passphrase=args.passphrase,
+            trust_tailnet=args.trust_tailnet,
+        )
+        if args.json:
+            _print_output({**status, "passphrase": plain}, as_json=True)
+        else:
+            print("Web auth rotated — all existing browser/phone sessions have been signed out.")
+            print(f"New passphrase: {plain}")
+            print(f"One-tap link fragment: #token={plain}")
+            print(
+                f"Trust tailnet: {'yes (Tailscale devices skip login)' if status['trust_tailnet'] else 'no (all devices sign in once)'}"
+            )
+        return 0
+
+    if action == "disable":
+        status = disable_web_auth()
+        if args.json:
+            _print_output(status, as_json=True)
+        else:
+            print("Web auth disabled (takes effect immediately).")
+        return 0
+
+    return 1
+
+
 def _handle_web_command(args: argparse.Namespace) -> int:
+    if args.subcommand == "auth":
+        return _handle_web_auth(args)
     if sys.platform.startswith("linux"):
         return _handle_web_systemd(args)
     if sys.platform != "darwin":

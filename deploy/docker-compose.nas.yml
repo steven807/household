@@ -18,7 +18,7 @@ services:
       TS_USERSPACE: "true"
     volumes:
       - ../tailscale-state:/var/lib/tailscale
-      - ./tailscale-serve.json:/config/tailscale-serve.json:ro
+      - ${TS_SERVE_CONFIG_FILE:-./tailscale-serve.json}:/config/tailscale-serve.json:ro
     mem_limit: 128m
     restart: unless-stopped
 

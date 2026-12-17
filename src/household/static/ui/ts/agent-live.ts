@@ -26,7 +26,15 @@ import {
   saveChatHistory,
   toast,
 } from "./state";
-import { api, enqueueAgentMessage, isConnectivityError, setOffline, shortAgentError, updateConnectionUI } from "./sync";
+import {
+  api,
+  checkAndConsumeAuthBootstrap,
+  enqueueAgentMessage,
+  isConnectivityError,
+  setOffline,
+  shortAgentError,
+  updateConnectionUI,
+} from "./sync";
 import type { ApiError } from "./types";
 
 export async function sendAgentMessage(e: Event, inputId = "chat-input"): Promise<void> {
@@ -437,16 +445,19 @@ export function boot(): void {
   document.addEventListener("focusout", () => setTimeout(() => syncVisualViewport(false), 140));
   syncVisualViewport(false);
 
-  // Boot: render cached view immediately, then sync + fetch fresh data + live SSE
+  // Boot: render cached view immediately, then check auth + sync + fetch fresh data + live SSE
   applyHouseholdConfig();
   setActiveUser(app.activeUser);
   applyCompactMode();
   applyShowIds();
   updateConnectionUI();
   render();
-  loadHouseholdConfig();
-  syncAndRefresh(false);
-  connectLiveUpdates();
+  checkAndConsumeAuthBootstrap().then((authed) => {
+    if (!authed) return;
+    loadHouseholdConfig();
+    syncAndRefresh(false);
+    connectLiveUpdates();
+  });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").then(updateAlertButtonState).catch(() => {});
   }

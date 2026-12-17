@@ -377,6 +377,39 @@ def test_cli_skill_markdown_json_and_uninitialized_config(
     assert {"create_project", "create_task", "update_task", "complete_task"}.issubset(method_names)
 
 
+def test_cli_web_auth_enable_rotate_disable_status(
+    tmp_path: Path, capsys: object, monkeypatch: object
+) -> None:
+    auth_file = tmp_path / "web_auth.json"
+    monkeypatch.setenv("HOUSEHOLD_AUTH_PATH", str(auth_file))  # type: ignore[attr-defined]
+
+    # Initially disabled
+    assert main(["--json", "web", "auth", "status"]) == 0
+    st0 = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert st0["enabled"] is False
+
+    # Enable with --trust-tailnet
+    assert main(["--json", "web", "auth", "enable", "--trust-tailnet"]) == 0
+    en = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert en["enabled"] is True
+    assert en["trust_tailnet"] is True
+    assert len(en["passphrase"]) >= 16
+    assert auth_file.exists()
+
+    # Rotate with custom passphrase and --no-trust-tailnet
+    assert main(["--json", "web", "auth", "rotate", "--passphrase", "my-new-secret-99", "--no-trust-tailnet"]) == 0
+    rot = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert rot["enabled"] is True
+    assert rot["trust_tailnet"] is False
+    assert rot["passphrase"] == "my-new-secret-99"
+
+    # Disable
+    assert main(["--json", "web", "auth", "disable"]) == 0
+    dis = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert dis["enabled"] is False
+
+
+
 
 
 

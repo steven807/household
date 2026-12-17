@@ -17,6 +17,8 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 - Open **Tailscale**, sign in with your invited account, and accept the prompt to join the household tailnet.
 - Allow the VPN configuration prompt when asked, and confirm Tailscale is **Active / On**. *(It only routes private household traffic — your normal internet browsing stays untouched.)*
 
+> **Can't install Tailscale on a work phone?** If your household admin enabled [Tailscale Funnel + Lightweight Auth](INSTALL.md#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth), skip Step 1 — go straight to Step 2 and enter your household passphrase once when prompted (or open the one-tap `#token=...` link from your admin).
+
 ---
 
 ## Step 2: Add Household to Your Home Screen

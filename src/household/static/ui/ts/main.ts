@@ -102,7 +102,7 @@ import {
   toggleFilterUpcoming,
 } from "./render";
 import { clearChatDisplay, closeChatSheet, openChatSheet, runToastAction } from "./state";
-import { clearAgentQueue, reloadApp, retryAgentQueue } from "./sync";
+import { clearAgentQueue, logoutAuth, reloadApp, retryAgentQueue, submitAuthLogin } from "./sync";
 
 const WINDOW_HANDLERS = {
   // Navigation, tabs & filters
@@ -185,6 +185,8 @@ const WINDOW_HANDLERS = {
   askOpenClawForEmailBlocker,
 
   // Agent chat & sync
+  submitAuthLogin,
+  logoutAuth,
   openChatSheet,
   closeChatSheet,
   clearChatDisplay,

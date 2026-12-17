@@ -780,6 +780,134 @@ def test_bootstrap_config_from_env_and_missing_openclaw_message(
     assert "not enabled" in res.json()["detail"].lower()
 
 
+def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
+    tmp_path: Path,
+) -> None:
+    from household.auth import (
+        SESSION_COOKIE_NAME,
+        disable_web_auth,
+        enable_web_auth,
+        rotate_web_auth,
+    )
+
+    auth_file = tmp_path / "web_auth.json"
+    app = create_app(
+        db_path=tmp_path / "auth.db",
+        vapid_keys_path=tmp_path / "vapid.json",
+        auth_path=auth_file,
+    )
+    client = TestClient(app)
+
+    # 1. Disabled by default: zero friction
+    assert client.get("/api/auth/status").json() == {
+        "enabled": False,
+        "authenticated": True,
+        "via_tailnet": False,
+        "trust_tailnet": False,
+    }
+    assert client.get("/api/tasks").status_code == 200
+
+    # 2. Enable auth -> /api/* locked with clean JSON 401, PWA shell & /api/health stay open
+    status, passphrase = enable_web_auth(trust_tailnet=True, path=auth_file)
+    assert status["enabled"] is True
+    assert status["trust_tailnet"] is True
+    assert len(passphrase) >= 16
+
+    for open_path in ("/", "/manifest.webmanifest", "/sw.js", "/icon.svg", "/badge-96.png", "/api/health"):
+        assert client.get(open_path).status_code == 200, f"{open_path} must remain accessible"
+
+    auth_st = client.get("/api/auth/status").json()
+    assert auth_st == {
+        "enabled": True,
+        "authenticated": False,
+        "via_tailnet": False,
+        "trust_tailnet": True,
+    }
+    for protected_path in ("/api/tasks", "/api/config", "/api/events"):
+        r = client.get(protected_path)
+        assert r.status_code == 401
+        assert r.json() == {"detail": "Authentication required"}
+    assert client.post("/api/agent", json={"message": "hi", "sender": "Alice"}).status_code == 401
+    assert client.post("/api/gmail/test-query", json={"query": "in:inbox"}).status_code == 401
+
+    # 3. Trusted Tailscale tailnet peer (no Funnel header) bypasses auth automatically
+    r_ts = client.get("/api/tasks", headers={"Tailscale-User-Login": "alice@example.com"})
+    assert r_ts.status_code == 200
+    assert client.get("/api/auth/status", headers={"Tailscale-User-Login": "alice@example.com"}).json()["via_tailnet"] is True
+
+    # Public Funnel traffic NEVER bypasses auth (even if headers are present)
+    r_funnel = client.get(
+        "/api/tasks",
+        headers={
+            "Tailscale-User-Login": "alice@example.com",
+            "Tailscale-Funnel-Request": "?1",
+        },
+    )
+    assert r_funnel.status_code == 401
+
+    # 4. Rate limiting on bad logins per X-Forwarded-For IP
+    for _ in range(5):
+        bad = client.post(
+            "/api/auth/login",
+            json={"passphrase": "wrong-password"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        )
+        assert bad.status_code == 401
+    blocked = client.post(
+        "/api/auth/login",
+        json={"passphrase": passphrase},
+        headers={"X-Forwarded-For": "203.0.113.10"},
+    )
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
+
+    # 5. Valid login with X-Forwarded-Proto: https sets HttpOnly SameSite=Lax Secure cookie
+    ok_https = client.post(
+        "/api/auth/login",
+        json={"passphrase": passphrase},
+        headers={"X-Forwarded-For": "203.0.113.11", "X-Forwarded-Proto": "https"},
+    )
+    assert ok_https.status_code == 200
+    set_cookie = ok_https.headers.get("set-cookie", "")
+    assert f"{SESSION_COOKIE_NAME}=" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=lax" in set_cookie or "samesite=lax" in set_cookie.lower()
+    assert "Secure" in set_cookie
+
+    # Valid login over local HTTP (TestClient default) persists cookie and unlocks /api/tasks
+    ok = client.post(
+        "/api/auth/login",
+        json={"passphrase": passphrase},
+        headers={"X-Forwarded-For": "203.0.113.11"},
+    )
+    assert ok.status_code == 200
+    assert client.get("/api/tasks").status_code == 200
+    assert client.get("/api/auth/status").json()["authenticated"] is True
+
+    # 6. Rotating passphrase invalidates existing cookie immediately
+    _, new_pass = rotate_web_auth(path=auth_file)
+    assert new_pass != passphrase
+    assert client.get("/api/tasks").status_code == 401
+
+    # Login with new passphrase works, logout re-locks
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"passphrase": new_pass},
+            headers={"X-Forwarded-For": "203.0.113.12"},
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/tasks").status_code == 200
+    assert client.post("/api/auth/logout").status_code == 200
+    assert client.get("/api/tasks").status_code == 401
+
+    # 7. Disabling auth restores open access immediately
+    disable_web_auth(path=auth_file)
+    assert client.get("/api/tasks").status_code == 200
+
+
+
 
 
 
