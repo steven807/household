@@ -765,11 +765,16 @@ def test_bootstrap_config_from_env_and_missing_openclaw_message(
 
     # Missing OpenClaw binary returns a friendly 502 error instead of raw FileNotFoundError
     monkeypatch.setenv("OPENCLAW_BIN", str(tmp_path / "nonexistent-openclaw-bin"))
+    cfg_path2 = tmp_path / "container_config2.json"
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_path2))
+    monkeypatch.setenv("HOUSEHOLD_MEMBERS", "Maya")
+    monkeypatch.setenv("TZ", "America/New_York")
     app = create_app(
         db_path=tmp_path / "no_agent.db",
         vapid_keys_path=tmp_path / "vapid_keys.json",
     )
     client = TestClient(app)
+    assert client.get("/api/settings/timezone").json()["default"] == "America/New_York"
     res = client.post("/api/agent", json={"message": "hello", "sender": "Maya"})
     assert res.status_code == 502
     assert "not enabled" in res.json()["detail"].lower()

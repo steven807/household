@@ -24,16 +24,14 @@ docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household h
 - **Synology DSM:** `/var/run/docker.sock` is owned by `root`, so prefix with `sudo /usr/local/bin/docker`:
   ```sh
   sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next
-  # Or directly by container name from any directory:
-  sudo /usr/local/bin/docker exec deploy-household-1 hh next
   ```
 - **Handy shell alias** (add to `~/.bashrc`, `~/.zshrc`, or `~/.profile`):
   ```sh
   # Linux / macOS Docker:
   alias hh='docker compose --env-file ~/household/.env -f ~/household/deploy/docker-compose.nas.yml exec household hh'
 
-  # Synology DSM:
-  alias hh='sudo /usr/local/bin/docker exec -i deploy-household-1 hh'
+  # Synology DSM (replace <container> with the household container name from `sudo /usr/local/bin/docker ps`):
+  alias hh='sudo /usr/local/bin/docker exec -i <container> hh'
   ```
 
 *(Inside Docker, `HOUSEHOLD_HOME=/data` is already configured, so `hh` automatically uses the live database at `/data/data/household.db` without needing `--db`.)*

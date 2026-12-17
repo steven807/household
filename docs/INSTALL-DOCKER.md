@@ -52,7 +52,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
 ### Setup Steps
 
 0. **Tailscale prerequisite:** New to Tailscale? Follow the 3-minute [Private HTTPS with Tailscale](INSTALL.md#private-https-with-tailscale-free-personal-plan) setup in [INSTALL.md](INSTALL.md) (ensuring **MagicDNS** and **HTTPS Certificates** are enabled in the Tailscale Admin Console).
-1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite WAL requires local locking). Because the `household` and `scheduler` containers run as non-root UID `1000`, make the mounted data directories writable by UID `1000`:
+1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite WAL requires local locking). [Dockerfile](../Dockerfile) creates a dedicated non-root `household` user with UID `1000`, so make the mounted data directories writable by UID `1000` (even if your host account uses a different UID, such as `1026` on Synology DSM):
    ```sh
    git clone https://github.com/steven807/household.git
    cd household
@@ -66,7 +66,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
 2. **Edit `.env`** (`chmod 600 .env`):
    - `TS_AUTHKEY` — generate a non-ephemeral auth key in **Tailscale Admin Console → Settings → Keys**. Once the container enrolls on first boot, its credentials persist in `tailscale-state/`.
    - `TS_HOSTNAME` — the private Tailscale hostname for this instance (e.g. `household`).
-   - `HOUSEHOLD_MEMBERS` / `HOUSEHOLD_ADMIN` — comma-separated member names (ignored if `nas-data/data/household_config.json` already exists).
+   - `HOUSEHOLD_MEMBERS` / `HOUSEHOLD_ADMIN` / `TZ` — comma-separated member names and default IANA timezone (e.g. `America/Los_Angeles`), auto-initialized on first boot so you don't need to run interactive `hh init` inside Docker (ignored once `nas-data/data/household_config.json` exists).
    - `GEMINI_API_KEY` — optional Google AI Studio key (Tier 1 paid project with a monthly spend cap at `https://ai.studio/spend` recommended). Leave blank to run without the conversational Agent.
    - `HOUSEHOLD_INBOX_SCAN_MEMBER` — optional member name for the daily pre-filtered Gmail inbox scan.
 3. **Optional — Read-Only Gmail Integration:**
@@ -88,4 +88,4 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
   ```sh
   docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next
   ```
-  *(On Synology DSM, `/var/run/docker.sock` is root-owned, so prefix with `sudo /usr/local/bin/docker`, e.g. `sudo /usr/local/bin/docker exec deploy-household-1 hh next`, or add `alias hh='sudo /usr/local/bin/docker exec -i deploy-household-1 hh'` to `~/.profile`. See [CLI.md](CLI.md) for the full command guide.)*
+  *(On Synology DSM, `/var/run/docker.sock` is root-owned, so prefix with `sudo /usr/local/bin/docker`. See [CLI.md](CLI.md) for the full command guide and shell alias examples.)*

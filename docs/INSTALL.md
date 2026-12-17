@@ -90,13 +90,15 @@ Each connected member can optionally run a daily pre-filtered Gmail scan (`hh mo
 
 Real issues hit in production and how to avoid them:
 
-### OpenClaw `tools.profile = "coding"` token bloat & MCP wildcard syntax
+### OpenClaw `tools.profile = "coding"` token bloat & MCP wildcard syntax *(Native installs only)*
+- **Note:** The Docker `full` entrypoint sets this automatically; only native installs need manual configuration.
 - **Symptom:** Every single LLM call sends ~38,000+ input tokens even on a brand-new empty session (`effective session tool catalog contains 81 tools`), burning budget fast.
 - **Cause:** OpenClaw defaults to `tools.profile = "coding"`, which loads ~60 unused shell/filesystem/git/browser tools on top of Household's ~22 MCP tools.
-- **Fix:** Set `tools.profile` to `"minimal"` and `tools.alsoAllow` to `["household__*", "web_search"]` *(the Docker `full` entrypoint configures this automatically)*.
+- **Fix:** Set `tools.profile` to `"minimal"` and `tools.alsoAllow` to `["household__*", "web_search"]`.
 - **Gotcha:** Passing `"household"` in `tools.alsoAllow` does **not** expose the MCP server's tools (`mcp: 0 loaded`). You **must** use the double-underscore wildcard **`"household__*"`**. This cuts per-call input tokens by ~70% and removes shell/filesystem access from the Household agent.
 
-### OpenClaw `Proactive check (main)` cron silently burns millions of tokens
+### OpenClaw `Proactive check (main)` cron silently burns millions of tokens *(Native installs only)*
+- **Note:** Fresh Docker `full` containers do not enable this cron; check it on native or pre-existing OpenClaw installs.
 - **Symptom:** Millions of input tokens consumed overnight with no user chat activity.
 - **Cause:** OpenClaw's built-in `Proactive check (main)` cron fires every 30 minutes against `agent:main:main`. Because 30 minutes exceeds Gemini's ~5-minute implicit prompt-cache TTL, every run is a 100% cache miss re-sending the entire transcript.
 - **Fix:** Always disable `Proactive check (main)` (`openclaw cron list --all` → `openclaw cron disable <id>`).

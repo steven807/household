@@ -320,7 +320,14 @@ def create_app(
     openclaw_runner: OpenClawRunner | None = None,
     openclaw_resetter: OpenClawResetter | None = None,
 ) -> FastAPI:
-    bootstrap_config_from_env()
+    created_cfg = bootstrap_config_from_env()
+    if created_cfg:
+        env_tz = (os.environ.get("HOUSEHOLD_TIMEZONE") or os.environ.get("TZ") or "").strip()
+        if env_tz:
+            try:
+                HouseholdEngine(db_path=db_path).set_timezone(env_tz, actor="bootstrap")
+            except ValueError:
+                pass
     app = FastAPI(title="Household Next Actions", version="0.1.0")
     runner = openclaw_runner or default_openclaw_runner
     resetter = openclaw_resetter or default_openclaw_resetter

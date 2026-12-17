@@ -48,7 +48,7 @@ uv sync --extra dev
    curl -s http://127.0.0.1:8787/api/health
    # -> {"status":"ok"}
    ```
-   *(On Linux, run `loginctl enable-linger "$USER"` once so the user service stays up after logout. On other OSes, run `.venv/bin/hh-web` directly.)*
+   *(On Linux, run `loginctl enable-linger "$USER"` once so the user service stays up after logout. If you install OpenClaw via `nvm` or another non-standard path, add `Environment=OPENCLAW_BIN=/path/to/openclaw` to `~/.config/systemd/user/household-web.service`. On other OSes, run `.venv/bin/hh-web` directly.)*
 2. Expose `127.0.0.1:8787` over HTTPS **only** to your private Tailscale tailnet:
    ```sh
    tailscale serve --bg 8787
