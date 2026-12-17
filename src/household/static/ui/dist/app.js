@@ -5414,19 +5414,45 @@
   }
   async function updateAlertButtonState() {
     const btn = maybeById("alerts-btn");
+    const disableBtn = maybeById("alerts-disable-btn");
     if (!btn) return;
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      btn.textContent = "Alerts (PWA)";
+      btn.textContent = "Alerts (Home Screen App)";
+      if (disableBtn) disableBtn.style.display = "none";
       return;
     }
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub) {
-      btn.textContent = "Alerts On \u2014 Tap to Send Test";
+      btn.textContent = "Alerts On \xB7 Test";
       btn.classList.add("enabled");
+      if (disableBtn) disableBtn.style.display = "inline-block";
     } else {
       btn.textContent = "Enable Alerts";
       btn.classList.remove("enabled");
+      if (disableBtn) disableBtn.style.display = "none";
+    }
+  }
+  async function disableAlerts() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) {
+        try {
+          await api("/api/push/unsubscribe", {
+            method: "POST",
+            body: JSON.stringify({ endpoint: sub.endpoint })
+          });
+        } catch {
+        }
+        await sub.unsubscribe();
+      }
+      await updateAlertButtonState();
+      toast("Push alerts disabled on this device");
+    } catch (rawErr) {
+      const err = rawErr;
+      toast(`Could not disable alerts: ${err.message}`);
     }
   }
   async function handleAlertsClick() {
@@ -6693,6 +6719,7 @@
     setShowIds,
     saveDigestPrefs,
     handleAlertsClick,
+    disableAlerts,
     openActivitySheet,
     closeActivitySheet,
     setActivityFilter,

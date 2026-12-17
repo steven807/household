@@ -236,19 +236,47 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 
 export async function updateAlertButtonState(): Promise<void> {
   const btn = maybeById("alerts-btn");
+  const disableBtn = maybeById("alerts-disable-btn");
   if (!btn) return;
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    btn.textContent = "Alerts (PWA)";
+    btn.textContent = "Alerts (Home Screen App)";
+    if (disableBtn) disableBtn.style.display = "none";
     return;
   }
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = reg ? await reg.pushManager.getSubscription() : null;
   if (sub) {
-    btn.textContent = "Alerts On — Tap to Send Test";
+    btn.textContent = "Alerts On · Test";
     btn.classList.add("enabled");
+    if (disableBtn) disableBtn.style.display = "inline-block";
   } else {
     btn.textContent = "Enable Alerts";
     btn.classList.remove("enabled");
+    if (disableBtn) disableBtn.style.display = "none";
+  }
+}
+
+export async function disableAlerts(): Promise<void> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) {
+      try {
+        await api("/api/push/unsubscribe", {
+          method: "POST",
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        });
+      } catch {
+        // Still unsubscribe locally even if server is unreachable
+      }
+      await sub.unsubscribe();
+    }
+    await updateAlertButtonState();
+    toast("Push alerts disabled on this device");
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Could not disable alerts: ${err.message}`);
   }
 }
 

@@ -37,7 +37,7 @@ import {
   submitInlineQuickAdd,
   syncAndRefresh,
 } from "./actions";
-import { boot, handleAlertsClick, sendAgentMessage } from "./agent-live";
+import { boot, disableAlerts, handleAlertsClick, sendAgentMessage } from "./agent-live";
 import {
   closeDeleteConfirm,
   closeDetailModal,
@@ -219,6 +219,7 @@ const WINDOW_HANDLERS = {
   setShowIds,
   saveDigestPrefs,
   handleAlertsClick,
+  disableAlerts,
   openActivitySheet,
   closeActivitySheet,
   setActivityFilter,
