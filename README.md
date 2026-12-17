@@ -43,8 +43,7 @@ tailscale serve --bg 8787
 
 - **[Overview](docs/OVERVIEW.md)** — design philosophy, core capabilities, and intentional trade-offs.
 - **[Architecture](docs/ARCHITECTURE.md)** — system diagram, SQLite schema, security/privacy model, and background monitors.
-- **[Docker Installation](docs/INSTALL-DOCKER.md)** — 1-command Core container trial and full self-hosted Docker Compose stack (Synology NAS / Linux server with Tailscale sidecar, scheduler, and minimal OpenClaw Agent).
-- **[Native Installation & Gotchas](docs/INSTALL.md)** — native Linux/macOS setup, OpenClaw MCP + zero-LLM cron configuration, Gmail read-only setup, and production lessons learned.
+- **[Installation Hub & Gotchas](docs/INSTALL.md)** — choose between **[Docker / NAS](docs/INSTALL-DOCKER.md)** and **[Native Linux / macOS](docs/INSTALL-NATIVE.md)**, plus shared phone PWA, read-only Gmail, and production guardrails.
 - **[iPhone Setup Guide](docs/IPHONE_SETUP.md)** — 2-minute Home Screen PWA + Tailscale + push notification guide for household members.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 

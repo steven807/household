@@ -1,0 +1,137 @@
+# Installing Household (Native Linux & macOS)
+
+This guide covers a native installation of **Household** directly on a **Linux or macOS** host (without Docker).
+
+> **Looking for Docker / Synology NAS?** See [INSTALL-DOCKER.md](INSTALL-DOCKER.md). For shared setup (phone PWA, read-only Gmail, and production gotchas), see [INSTALL.md](INSTALL.md).
+
+---
+
+## 1. Prerequisites
+
+- **Linux or macOS** (`x86_64` or `arm64`)
+- **Python 3.11+ & `uv`** ([astral.sh/uv](https://docs.astral.sh/uv/) or `brew install uv`)
+- **Tailscale** ([tailscale.com/download](https://tailscale.com/download)) — signed into your private tailnet with **MagicDNS** and **HTTPS Certificates** enabled in the Tailscale admin console
+- **Optional — for the conversational AI Agent:**
+  - **Node.js v24 LTS+** (`brew install node` on macOS, or NodeSource / system package on Linux)
+  - **OpenClaw** (`npm install -g openclaw`)
+  - **Google AI Studio API key** (Tier 1 paid billing recommended; see [INSTALL.md — Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas))
+- **Optional — for development:** Jujutsu (`jj`) or `git`
+
+---
+
+## 2. Clone & Install Python Environment
+
+```sh
+mkdir -p ~/src
+git clone <repo-url> household
+cd household
+export REPO_DIR="$(pwd)"
+uv sync --extra dev
+.venv/bin/pytest -v
+
+# Interactive onboarding wizard (creates data/household_config.json, SQLite DB, and VAPID keys)
+.venv/bin/hh init
+```
+
+> **Note:** Never copy `.venv/` between different OSes or CPU architectures (`arm64` vs. `x86_64`) — always run `uv sync --extra dev` fresh on the target machine.
+>
+> **Household config:** `hh init` writes `data/household_config.json` (see `deploy/household_config.example.json`) with your configured `"members"` and `"admin"`. The `"Shared"` scope is always built-in.
+
+---
+
+## 3. Start `hh-web` as a Background Service + Tailscale HTTPS
+
+1. Install and start `hh-web` (automatically installs a **systemd user service** from `deploy/household-web.service` on Linux, or a macOS **LaunchAgent** from `deploy/com.household.web.plist` on macOS):
+   ```sh
+   .venv/bin/hh web start
+   .venv/bin/hh web status
+   curl -s http://127.0.0.1:8787/api/health
+   # -> {"status":"ok"}
+   ```
+   *(On Linux, run `loginctl enable-linger "$USER"` once so the user service stays up after logout. On other OSes, run `.venv/bin/hh-web` directly.)*
+2. Expose `127.0.0.1:8787` over HTTPS **only** to your private Tailscale tailnet:
+   ```sh
+   tailscale serve --bg 8787
+   tailscale serve status
+   ```
+3. Continue with **[Phone PWA & Push Setup](INSTALL.md#phone-pwa--push-alerts-ios--android)** in [INSTALL.md](INSTALL.md).
+
+---
+
+## 4. Configure OpenClaw (Optional AI Agent + Zero-LLM Monitors)
+
+1. **Store your Gemini API key** in `~/.openclaw/.env` (`0600` permissions):
+   ```sh
+   mkdir -p ~/.openclaw/workspace
+   read -rsp "Paste GEMINI_API_KEY: " NEW_KEY && echo ""
+   printf 'GEMINI_API_KEY=%s\n' "$NEW_KEY" > ~/.openclaw/.env
+   chmod 600 ~/.openclaw/.env
+   unset NEW_KEY
+   ```
+2. **Set models and the lean tool profile** *(critical for cost & security — see [Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas))*:
+   ```sh
+   openclaw models set google/gemini-4-hydrogen
+   openclaw models fallbacks add google/gemini-4-neon
+   openclaw config set agents.defaults.modelPolicy.allow '["google/*"]' --strict-json
+   openclaw config set tools.profile '"minimal"' --strict-json
+   openclaw config set tools.alsoAllow '["household__*","web_search"]' --strict-json
+   ```
+3. **Register the `household` MCP server** and start the gateway:
+   ```sh
+   openclaw mcp set household "{\"command\":\"$REPO_DIR/.venv/bin/hh-mcp\",\"cwd\":\"$REPO_DIR\",\"env\":{\"HOUSEHOLD_HOME\":\"$REPO_DIR\"}}"
+   openclaw gateway start
+   ```
+4. **Disable OpenClaw's built-in `Proactive check (main)` cron** (if present) so it doesn't burn tokens every 30 minutes:
+   ```sh
+   openclaw cron list --all
+   # If "Proactive check (main)" is listed and enabled:
+   openclaw cron disable <job-id>
+   ```
+5. **Schedule the four zero-LLM Household background jobs** (either via OpenClaw cron below, or by running `.venv/bin/hh monitor loop` as a background service):
+   ```sh
+   openclaw cron add "Email blocker monitor" \
+     --every 15m \
+     --command "$REPO_DIR/.venv/bin/hh monitor run" \
+     --command-cwd "$REPO_DIR"
+
+   openclaw cron add "Task reminders" \
+     --every 5m \
+     --command "$REPO_DIR/.venv/bin/hh monitor reminders" \
+     --command-cwd "$REPO_DIR"
+
+   openclaw cron add "Morning briefing" \
+     --every 5m \
+     --command "$REPO_DIR/.venv/bin/hh monitor digest" \
+     --command-cwd "$REPO_DIR"
+
+   openclaw cron add "Daily SQLite backup" \
+     --every 24h \
+     --command "$REPO_DIR/.venv/bin/hh backup run --keep 14" \
+     --command-cwd "$REPO_DIR"
+   ```
+
+---
+
+## Native-Specific Gotchas
+
+### Interactive shell `GEMINI_API_KEY` hides `~/.openclaw/.env` updates
+- **Symptom:** After updating `~/.openclaw/.env` and restarting the gateway, `openclaw models status` in your terminal still displays the old API key.
+- **Cause:** If `GEMINI_API_KEY` is exported in `~/.bashrc` or `~/.zshrc`, CLI invocations inherit the shell variable, even though the background OpenClaw service reads `~/.openclaw/.env`.
+- **Fix:** Verify the gateway's effective key with:
+  ```sh
+  env -u GEMINI_API_KEY openclaw models status | grep "google effective"
+  ```
+
+### Moving or renaming the repository directory
+- **Symptom:** `hh-web`, `hh-mcp`, or cron jobs fail with `ENOENT` or broken shebangs after moving the repo folder.
+- **Fix:**
+  1. Re-run `uv sync --extra dev` inside the new directory so `.venv/bin/*` shebangs point to the new path.
+  2. Re-run `.venv/bin/hh web stop` and `.venv/bin/hh web start` (after removing the old LaunchAgent plist / systemd unit so it re-renders with the new path).
+  3. Update the `household` MCP server command (`openclaw mcp set household ...`) and cron `--command-cwd` paths.
+
+---
+
+## Next Steps
+- [Phone PWA & Push Alerts (iOS & Android)](INSTALL.md#phone-pwa--push-alerts-ios--android)
+- [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional)
+- [Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas)

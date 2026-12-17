@@ -2,7 +2,7 @@
 
 Household runs cleanly in containers on **Linux servers, Synology / QNAP NAS devices, or macOS/Windows Docker Desktop** — with no host Python or Node.js installation required.
 
-> Prefer a native install on Linux or macOS without Docker? See [INSTALL.md](INSTALL.md).
+> Prefer a native install on Linux or macOS without Docker? See [INSTALL-NATIVE.md](INSTALL-NATIVE.md). For shared setup (phone PWA, read-only Gmail, and production gotchas), see [INSTALL.md](INSTALL.md).
 
 ---
 
@@ -66,7 +66,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
    - `GEMINI_API_KEY` — optional Google AI Studio key (Tier 1 paid project with a monthly spend cap at `https://ai.studio/spend` recommended). Leave blank to run without the conversational Agent.
    - `HOUSEHOLD_INBOX_SCAN_MEMBER` — optional member name for the daily pre-filtered Gmail inbox scan.
 3. **Optional — Read-Only Gmail Integration:**
-   - Follow [Section 5 of INSTALL.md](INSTALL.md#5-strictly-read-only-gmail-integration-optional) on a machine with a browser to authorize `data/gmail_credentials.json` and `data/gmail_token_<member>.json`, then copy them into `nas-data/data/`.
+   - Follow [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional) on a machine with a browser to authorize `data/gmail_credentials.json` and `data/gmail_token_<member>.json`, then copy them into `nas-data/data/`.
 4. **Build and start the stack:**
    ```sh
    docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build
