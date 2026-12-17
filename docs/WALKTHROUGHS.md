@@ -1,6 +1,6 @@
 # Household Walkthroughs
 
-Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then try whichever topics match how your household works. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
+Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore the two things that make Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists** and **Projects & Shared Lists**. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
 
 ---
 
@@ -34,7 +34,44 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
 
 ---
 
-## 2. Shared Checklists (Any Order vs. Step-by-Step)
+## 2. Working Together as a Household (`Who` & `Shared`)
+
+Household is built for 1..N people sharing a home: your personal to-dos stay out of your partner's way, while shared work stays visible to everyone and syncs live across devices.
+
+1. **Create a `Shared` project**
+   - Tap **+ Add**, switch the dropdown to **Project**, name it *Home Maintenance* (or *Upcoming Trip*), set **Who** to `Shared`, and tap **Save**.
+   - Notice the people icon next to its title — every household member now sees this project on their **Projects** tab.
+
+2. **Mix `Shared` tasks and individual ownership inside it**
+   - Open *Home Maintenance* and add a task via quick-add (e.g., `Replace furnace filter`). Because it's inside a `Shared` project, it automatically defaults to **Who: `Shared`** — anyone in the household sees it in **Next** and can grab it.
+   - Now tap **+ Add**, add a task like *Call plumber about kitchen faucet*, pick *Home Maintenance* under **Project / List**, and set **Who** to another household member's name. Tap **Save**.
+   - That task stays grouped under the shared *Home Maintenance* project so both of you can see the whole picture, while only appearing in that person's **Next** view — and if they have Push Alerts enabled, they get a notification that a task was assigned to them.
+
+3. **See live sync & handoffs in action**
+   - When either person checks off a task, adds a note, or updates a due date, it updates live on every connected phone and browser without needing to refresh.
+   - Pair this with **Dependencies & Blockers** below: if your partner's task is waiting on yours, the moment you check yours off, their task automatically unblocks and pushes an alert to their phone.
+
+---
+
+## 3. Dependencies & Blockers
+
+One of Household's most useful habits is hiding tasks you *can't* do yet so **Next** only shows what's actually actionable.
+
+1. **Chain two tasks together**
+   - Suppose you have *Buy mulch* and *Spread mulch around front beds* in *Weekend Yard Work*.
+   - Tap *Spread mulch around front beds*, switch to the **Blockers** tab, leave it on **Task**, search for *Buy mulch*, tap **+ Add**, and tap **Save**.
+2. **See the effect in `Next` and `Blocked`**
+   - Open **Next**: *Buy mulch* is visible and ready; *Spread mulch* is hidden.
+   - Tap **Filter → Blocked**: *Spread mulch* appears there with a badge showing it's waiting on *Buy mulch*.
+   - Tap *Buy mulch* — notice the **Needed by** badge next to its title showing that *Spread mulch* is waiting on it.
+3. **Complete the prerequisite**
+   - Tap the checkmark on *Buy mulch*. *Spread mulch* automatically unblocks and appears in **Next** (and if it's assigned to another household member, they receive a push notification that it's ready!).
+4. **Waiting on a date or an email?**
+   - On the **Blockers** tab, switch to **Date** to hide a task until a calendar date, or **Email** to wait for a reply (if read-only Gmail is connected, tap **Test** to verify a Gmail search query — or tap **Ask Agent to set up email blocker…** — and Household will automatically unblock the task and alert you when the email arrives).
+
+---
+
+## 4. Shared Checklists (Any Order vs. Step-by-Step)
 
 Checklists live *inside* a task and come in two modes: **• List** when items can be done in any order, and **1. Steps** when the sequence matters.
 
@@ -54,7 +91,7 @@ Checklists live *inside* a task and come in two modes: **• List** when items c
 
 ---
 
-## 3. Projects & Shared Lists
+## 5. Projects & Shared Lists
 
 Household separates **Projects** (work you want to finish) from **Lists** (ongoing collections you want to remember without cluttering your to-do list).
 
@@ -73,21 +110,3 @@ Household separates **Projects** (work you want to finish) from **Lists** (ongoi
 1. Open **Projects** in the bottom bar and tap the **pencil icon** on a project card.
 2. Under **Status**, switch it to **On Hold** and tap **Save** — all of its tasks immediately leave **Next** until you're ready to resume, without losing any history.
 3. Need to turn a brainstorming **List** into an active **Project** (or vice versa)? Open its edit sheet and switch **Type** between **Project** and **List**.
-
----
-
-## 4. Dependencies & Blockers
-
-One of Household's most useful habits is hiding tasks you *can't* do yet so **Next** only shows what's actually actionable.
-
-1. **Chain two tasks together**
-   - Suppose you have *Buy mulch* and *Spread mulch around front beds* in *Weekend Yard Work*.
-   - Tap *Spread mulch around front beds*, switch to the **Blockers** tab, leave it on **Task**, search for *Buy mulch*, tap **+ Add**, and tap **Save**.
-2. **See the effect in `Next` and `Blocked`**
-   - Open **Next**: *Buy mulch* is visible and ready; *Spread mulch* is hidden.
-   - Tap **Filter → Blocked**: *Spread mulch* appears there with a badge showing it's waiting on *Buy mulch*.
-   - Tap *Buy mulch* — notice the **Needed by** badge next to its title showing that *Spread mulch* is waiting on it.
-3. **Complete the prerequisite**
-   - Tap the checkmark on *Buy mulch*. *Spread mulch* automatically unblocks and appears in **Next** (and if it's assigned to another household member, they receive a push notification that it's ready!).
-4. **Waiting on a date or an email?**
-   - On the **Blockers** tab, switch to **Date** to hide a task until a calendar date, or **Email** to wait for a reply (if read-only Gmail is connected, tap **Test** to verify a Gmail search query — or tap **Ask Agent to set up email blocker…** — and Household will automatically unblock the task and alert you when the email arrives).
