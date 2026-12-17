@@ -108,10 +108,11 @@ flowchart TB
 ## 3. Security & Privacy Model
 | Surface | Protection |
 | :--- | :--- |
-| **Network** | `hh-web` binds `127.0.0.1:8787` only; exposed exclusively to your private Tailscale tailnet via `tailscale serve`. |
+| **Network** | `hh-web` binds `127.0.0.1:8787` only; exposed privately to your Tailscale tailnet via `tailscale serve` (or optionally over `tailscale funnel` when lightweight web auth is enabled). |
+| **Web Auth (Optional)** | Disabled by default. When enabled (`hh web auth enable`), stores only a salted `scrypt` hash + HMAC signing secret in `data/web_auth.json` (`0600`), issues `HttpOnly; SameSite=Lax; Secure` sliding session cookies, rate-limits `/api/auth/login` per `X-Forwarded-For` IP, and optionally trusts verified non-Funnel Tailscale peers (`--trust-tailnet`). |
 | **Gmail** | `gmail.readonly` OAuth scope only; credentials and tokens stored locally with `0600` permissions and excluded by `.gitignore`. |
 | **Push Alerts** | End-to-end encrypted (RFC 8291 ECDH + VAPID) between your host and Apple APNs / Android FCM; VAPID private key stored in `data/vapid_keys.json` (`0600`). |
-| **Version Control** | `.gitignore` excludes `data/*.db*`, `data/backups/`, `data/household_config.json`, `data/vapid_keys.json`, `data/gmail_*.json`, `ops/`, `.venv/`, and `exports/`. |
+| **Version Control** | `.gitignore` excludes `data/*.db*`, `data/backups/`, `data/household_config.json`, `data/vapid_keys.json`, `data/web_auth.json`, `data/gmail_*.json`, `ops/`, `.venv/`, and `exports/`. |
 
 ---
 

@@ -78,7 +78,7 @@ Everything runs locally on a single host (Linux, macOS, or Docker/NAS) with **no
 
 To keep Household simple, private, and easy to own, it makes several deliberate trade-offs:
 
-- **Household-level trust boundary (no per-user auth or isolation):** Security lives at the network layer (Tailscale). There is no login system or per-member access control—everyone in the household can view and edit all household items.
+- **Household-level trust boundary (no per-user accounts or RBAC):** By default, security lives at the network layer (Tailscale Serve). For devices that cannot install a VPN (such as a managed work phone), Household also supports an optional single shared passphrase (`hh web auth enable --trust-tailnet`) over Tailscale Funnel — still with no per-member accounts, roles, or isolation, so everyone in the household can view and edit all household items.
 - **Single-node SQLite (self-hosted, not multi-tenant SaaS):** Everything lives in one local SQLite file designed for a single household, rather than a hosted multi-tenant cloud database.
 - **Tailscale + OpenClaw as the recommended stack:** Relies on Tailscale Serve for zero-maintenance HTTPS (required for iOS Web Push) and OpenClaw for the AI agent and cron layer, rather than rebuilding an auth server, push proxy, and agent runtime from scratch.
 - **Strictly read-only email integration:** The Gmail client is hardcoded to `gmail.readonly` and intentionally never sends, deletes, or modifies email—keeping the blast radius minimal.

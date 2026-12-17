@@ -126,12 +126,17 @@ hh monitor inbox --member Alice --dry-run   # Daily pre-filtered Gmail inbox sca
 
 ## 5. Rotating Credentials & Re-Authorizing Gmail
 
-### Rotating Optional Web Auth Passphrase
+### Rotating Optional Web Auth Passphrase & Toggling Funnel
 If you enabled [lightweight web auth](INSTALL.md#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth) (for example, to access Household over Tailscale Funnel from a phone without a VPN) and ever lose a phone or want to revoke all sessions:
 ```sh
-hh web auth rotate
+hh web auth rotate --trust-tailnet              # New auto-generated passphrase (or add --passphrase "...")
+hh web auth status                              # Inspect enabled / trust_tailnet state
 ```
 This generates a new passphrase and signing secret in `data/web_auth.json` (`0600`) and immediately invalidates all existing session cookies.
+
+To check or turn off Funnel:
+- **Check status:** `tailscale funnel status` (on Docker/NAS: `docker exec deploy-tailscale-1 tailscale funnel status`).
+- **Return to private Tailscale Serve:** run `tailscale funnel off` on native (or remove `TS_SERVE_CONFIG_FILE` from `.env` and recreate `tailscale` on Docker/NAS), then optionally run `hh web auth disable`.
 
 ### Rotating Your LLM API Key
 - **Docker:** Update `GEMINI_API_KEY` (or your chosen provider key — see [AGENT.md](AGENT.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)) in `.env` (`chmod 600 .env`) and restart `household`:
