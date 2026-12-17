@@ -1,8 +1,8 @@
-# Multi-stage Dockerfile for Household:
+# Multi-stage Dockerfile for Household (layer-cached for fast ~10s code rebuilds):
 #   - target `core` (default): Lightweight Python-only image (hh-web + PWA + SQLite + CLI + scheduler)
 #   - target `full`: Adds Node.js 24 + OpenClaw CLI with minimal cloud-Gemini config
 
-FROM python:3.13-slim AS core
+FROM python:3.13-slim AS core-base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -13,13 +13,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Install third-party Python dependencies BEFORE copying src/ so code edits reuse this layer
 COPY pyproject.toml README.md ./
-COPY src/ ./src/
-
-RUN pip install --no-cache-dir . \
+RUN python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', 'hatchling', *deps])" \
     && useradd --create-home --uid 1000 household \
     && mkdir -p /data/data /data/exports \
     && chown -R household:household /data
+
+
+FROM core-base AS core
+
+COPY src/ ./src/
+RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
 USER household
 
@@ -32,11 +37,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 CMD ["hh-web"]
 
 
-FROM core AS full
+FROM core-base AS full-base
 
-USER root
-
-# Install Node.js 24 LTS + OpenClaw CLI (minimal footprint; inference runs in cloud via Gemini)
+# Install Node.js 24 LTS + OpenClaw CLI BEFORE copying src/ so code edits reuse this layer
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
     && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
@@ -51,10 +54,22 @@ RUN apt-get update \
 COPY deploy/docker-entrypoint-full.sh /usr/local/bin/docker-entrypoint-full.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint-full.sh
 
+
+FROM full-base AS full
+
+COPY src/ ./src/
+RUN pip install --no-cache-dir --no-deps --no-build-isolation .
+
 ENV OPENCLAW_BIN=/usr/local/bin/openclaw \
     NODE_OPTIONS="--max-old-space-size=384"
 
 USER household
+
+EXPOSE 8787
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/api/health', timeout=3)"
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint-full.sh"]
 CMD ["hh-web"]
