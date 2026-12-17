@@ -1,5 +1,9 @@
 # Installing Household with Docker
 
+> **TL;DR — What you'll do & how long it takes:**
+> - **Option 1 (Quick Try):** ~2 minutes — clone repo, run `docker compose up --build`, open `http://localhost:8787`. No Tailscale, Gmail, or API keys needed.
+> - **Option 2 (Full NAS / Linux Server):** ~10–15 minutes — enable Tailscale MagicDNS/HTTPS, create data folders, fill in `.env` (`TS_AUTHKEY` + optional `GEMINI_API_KEY`), and run `docker compose up -d --build` *(first image build takes ~3–5 min on a NAS; subsequent code updates take ~15s)*.
+
 Household runs cleanly in containers on **Linux servers, Synology / QNAP NAS devices, or macOS/Windows Docker Desktop** — with no host Python or Node.js installation required.
 
 > Prefer a native install on Linux or macOS without Docker? See [INSTALL-NATIVE.md](INSTALL-NATIVE.md). For shared setup (phone PWA, read-only Gmail, and production gotchas), see [INSTALL.md](INSTALL.md).

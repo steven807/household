@@ -1,5 +1,9 @@
 # Installing Household (Native Linux & macOS)
 
+> **TL;DR — What you'll do & how long it takes:**
+> - **Core server + private HTTPS (~5–10 minutes):** Install `uv` and Tailscale → clone repo → `uv sync` → `.venv/bin/hh init` → `.venv/bin/hh web start` → `tailscale serve --bg 8787`.
+> - **Optional AI Agent & monitors (+5–10 minutes):** Install Node 24 + OpenClaw, store your Gemini API key, set the minimal tool profile, and register the MCP server + zero-LLM crons *(or skip OpenClaw and run `hh monitor loop`)*.
+
 This guide covers a native installation of **Household** directly on a **Linux or macOS** host (without Docker).
 
 > **Looking for Docker / Synology NAS?** See [INSTALL-DOCKER.md](INSTALL-DOCKER.md). For shared setup (phone PWA, read-only Gmail, and production gotchas), see [INSTALL.md](INSTALL.md).

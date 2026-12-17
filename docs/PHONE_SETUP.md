@@ -1,5 +1,7 @@
 # Household App — Phone Setup Guide (iOS & Android)
 
+> **TL;DR (~2 minutes):** Install the free **Tailscale** app and sign in → open your household URL in **Safari** (iPhone) or **Chrome** (Android) → **Add to Home Screen / Install app** → open the new icon, pick your name under **⚙ Preferences**, and tap **Enable Alerts**.
+
 This is a one-time, ~2-minute setup to put the private **Household** app on your iPhone or Android Home Screen with native push notifications.
 
 ---
