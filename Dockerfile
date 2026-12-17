@@ -60,7 +60,7 @@ FROM full-base AS full
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
-ENV OPENCLAW_BIN=/usr/local/bin/openclaw \
+ENV OPENCLAW_BIN=openclaw \
     NODE_OPTIONS="--max-old-space-size=384"
 
 USER household

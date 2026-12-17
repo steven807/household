@@ -49,7 +49,12 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-      target: core
+      target: "${HOUSEHOLD_IMAGE_TARGET:-full}"
+    network_mode: "service:tailscale"
+    depends_on:
+      - tailscale
+      - household
+    entrypoint: []
     command: ["hh", "monitor", "loop"]
     environment:
       HOUSEHOLD_HOME: /data
@@ -63,5 +68,6 @@ services:
       HOUSEHOLD_INBOX_SCAN_TIME: "${HOUSEHOLD_INBOX_SCAN_TIME:-07:30}"
     volumes:
       - ../nas-data:/data
-    mem_limit: 128m
+      - ../openclaw-state:/home/household/.openclaw
+    mem_limit: 192m
     restart: unless-stopped
