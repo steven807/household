@@ -12,20 +12,20 @@ Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requir
 
 | Method | Best For | Guide |
 | --- | --- | --- |
-| **Docker / Docker Compose** | Fastest 1-command trial, Synology / QNAP NAS, or headless Linux servers (includes optional Tailscale HTTPS sidecar, built-in scheduler, and minimal OpenClaw Agent) | **[INSTALL-DOCKER.md](INSTALL-DOCKER.md)** |
-| **Native Host (Linux / macOS)** | Direct install via `uv`, `hh init`, and `systemd` / macOS `LaunchAgent` | **[INSTALL-NATIVE.md](INSTALL-NATIVE.md)** |
+| **Docker / Docker Compose** | Fastest 1-command trial, Synology / QNAP NAS, or headless Linux servers (includes an optional bundled Tailscale HTTPS container, built-in scheduler, and optional OpenClaw AI agent) | **[INSTALL-DOCKER.md](INSTALL-DOCKER.md)** |
+| **Native Host (Linux / macOS)** | Direct install via the `uv` Python package manager, `hh init`, and `systemd` (Linux) / `LaunchAgent` (macOS) background services | **[INSTALL-NATIVE.md](INSTALL-NATIVE.md)** |
 
 ---
 
 ## Private HTTPS with Tailscale (Free Personal Plan)
 
-Household is designed to stay private — never exposed to the public internet — while still being reachable from your phones on Wi-Fi or cellular with real HTTPS certificates (which iOS Safari and Android Chrome require for Home Screen PWA install and Web Push alerts).
+Household is designed to stay private — never exposed to the public internet — while still being reachable from your phones on Wi-Fi or cellular with real HTTPS certificates (which iOS Safari and Android Chrome require to install a website as a **Progressive Web App (PWA)** — a Home Screen app with offline caching and native push notifications).
 
-The easiest way to do this is **[Tailscale](https://tailscale.com/)** (a free personal WireGuard mesh VPN with zero router port-forwarding):
+The easiest way to do this is **[Tailscale](https://tailscale.com/)** (a free personal encrypted mesh VPN that links your own devices privately with zero router port-forwarding):
 
 1. **Create a free Tailscale account** at [tailscale.com](https://tailscale.com/) (sign in with Apple, Google, Microsoft, or GitHub).
 2. **Enable MagicDNS and HTTPS Certificates** in the [Tailscale Admin Console → DNS](https://login.tailscale.com/admin/dns):
-   - Turn on **MagicDNS** (this assigns your tailnet a private domain like `tail12345.ts.net`, shown at the top of the DNS page).
+   - Turn on **MagicDNS** (this assigns your private Tailscale network — called a *tailnet* — a private domain like `tail12345.ts.net`, shown at the top of the DNS page).
    - Scroll down and click **Enable HTTPS** so Tailscale can automatically issue free Let's Encrypt TLS certificates for `https://<machine>.<your-tailnet>.ts.net`.
 3. **Connect your host:**
    - **Docker full stack:** Generate a non-ephemeral auth key in [Tailscale Admin Console → Settings → Keys](https://login.tailscale.com/admin/settings/keys) and paste it as `TS_AUTHKEY` in `.env` (no host Tailscale install needed).
@@ -36,7 +36,7 @@ The easiest way to do this is **[Tailscale](https://tailscale.com/)** (a free pe
 
 ### Optional: Reaching Household Without a VPN (`tailscale funnel` + Lightweight Auth)
 
-If a device cannot install Tailscale or a VPN (for example, a managed work phone), you can expose Household over **Tailscale Funnel** — still with **zero router port-forwarding** — protected by Household's optional lightweight passphrase auth (disabled by default):
+If a device cannot install Tailscale or a VPN (for example, a managed work phone), you can expose Household over **Tailscale Funnel** — Tailscale's built-in feature for forwarding public HTTPS traffic to your server, still with **zero router port-forwarding** — protected by Household's optional lightweight passphrase auth (disabled by default):
 
 1. **Enable web auth *before* turning on Funnel:**
    ```sh
@@ -57,9 +57,9 @@ If a device cannot install Tailscale or a VPN (for example, a managed work phone
 
 ---
 
-## Phone PWA & Push Alerts (iOS & Android)
+## Phone App (PWA) & Push Alerts (iOS & Android)
 
-Once the backend is running, you can already open and use Household from any web browser (`http://localhost:8787` locally or `https://<your-host>.<your-tailnet>.ts.net` over Tailscale — start with [WALKTHROUGHS.md](WALKTHROUGHS.md) or browse [USER_GUIDE.md](USER_GUIDE.md)). To also add it to each household member's phone with native push alerts (with Tailscale running):
+Once the backend is running, you can already open and use Household from any web browser (`http://localhost:8787` locally or `https://<your-host>.<your-tailnet>.ts.net` over Tailscale — start with [Walkthroughs](WALKTHROUGHS.md) or browse the [User Guide](USER_GUIDE.md)). To also install it as a standalone Home Screen app (Progressive Web App) on each household member's phone with native push alerts:
 
 1. Open `https://<your-host>.<your-tailnet>.ts.net` in **Safari** (iOS) or **Chrome** (Android).
 2. Install it to your Home Screen:
@@ -72,7 +72,7 @@ Once the backend is running, you can already open and use Household from any web
 
 ## Strictly Read-Only Gmail Integration (Optional)
 
-Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json`) is needed for the entire household. Each household member authorizes their own Gmail account separately so personal emails stay private to that member.
+Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json`) is needed for the entire household. OAuth lets each member grant strictly read-only Gmail access via a one-time Google sign-in without ever sharing their Google password; each member authorizes their own account separately so personal emails stay private.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create a single project, enable the **Gmail API**, and configure **Google Auth Platform → Audience** (OAuth consent screen).
 2. **Set Publishing Status to `In production`** (you do *not* need to submit for Google App Verification for personal use — up to 100 personal users can authorize against your project, and this prevents 7-day refresh-token expiry).
@@ -85,7 +85,7 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
    ```
    - Each member signs into their own Google account in the browser window. *(On the unverified personal app warning screen, click **Advanced → Go to `<app>` (unsafe) → Continue**.)*
    - Tokens are saved separately as `data/gmail_token_<member>.json` with `0600` permissions.
-   - **Headless server or Docker/NAS (without Python on the server):** Clone the repo on a laptop, run `uv sync`, save `data/gmail_credentials.json`, run `.venv/bin/hh gmail auth --member <Name>`, and copy `gmail_credentials.json` + `gmail_token_<name>.json` into your server's `data/` directory (or `nas-data/data/` for Docker). For Docker, make sure UID `1000` inside the container can read and refresh the token files (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json` on Synology).
+   - **Headless server or Docker/NAS (without Python on the server):** Clone the repo on a laptop, run `uv sync`, save `data/gmail_credentials.json`, run `.venv/bin/hh gmail auth --member <Name>`, and copy `gmail_credentials.json` + `gmail_token_<name>.json` (plus any `gmail_policy.json`) into your server's `data/` directory (or `nas-data/data/` for Docker). For Docker, make sure UID `1000` inside the container can read and refresh the token files (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json nas-data/data/gmail_policy.json` on Synology).
 5. Verify who is connected:
    ```sh
    hh gmail status
@@ -120,7 +120,7 @@ Real issues hit in production and how to avoid them:
 ### OpenClaw `tools.profile = "coding"` token bloat & MCP wildcard syntax *(Native installs only)*
 - **Note:** The Docker `full` entrypoint sets this automatically; only native installs need manual configuration.
 - **Symptom:** Every single LLM call sends ~38,000+ input tokens even on a brand-new empty session (`effective session tool catalog contains 81 tools`), burning budget fast.
-- **Cause:** OpenClaw defaults to `tools.profile = "coding"`, which loads ~60 unused shell/filesystem/git/browser tools on top of Household's ~22 MCP tools.
+- **Cause:** OpenClaw (the optional AI agent runtime) defaults to `tools.profile = "coding"`, which loads ~60 unused shell/filesystem/git/browser tools on top of Household's ~22 **MCP (Model Context Protocol)** tools.
 - **Fix:** Set `tools.profile` to `"minimal"` and `tools.alsoAllow` to `["household__*", "web_search"]`.
 - **Gotcha:** Passing `"household"` in `tools.alsoAllow` does **not** expose the MCP server's tools (`mcp: 0 loaded`). You **must** use the double-underscore wildcard **`"household__*"`**. This cuts per-call input tokens by ~70% and removes shell/filesystem access from the Household agent.
 
@@ -141,5 +141,5 @@ Real issues hit in production and how to avoid them:
 
 ### Apple APNs rejects invalid VAPID subjects (`403 BadJwtToken`)
 - **Symptom:** iOS Web Push delivery fails with `403 BadJwtToken`.
-- **Cause:** Apple APNs requires the VAPID `subject` claim in `data/vapid_keys.json` to be a real HTTPS origin (like `https://<host>.ts.net`) or real `mailto:` address — never `@localhost` or `.example`.
+- **Cause:** Apple's Push Notification service (APNs) requires the `subject` claim in the VAPID signing key (`data/vapid_keys.json` — the cryptographic keypair used to authenticate Web Push messages) to be a real HTTPS origin (like `https://<host>.ts.net`) or real `mailto:` address — never `@localhost` or `.example`.
 - **Fix:** `hh-web` automatically records the valid Tailscale HTTPS origin on the first `/api/push/subscribe` request. When migrating to a new host, skip copying `data/vapid_keys.json` so the new host generates a fresh keypair for its URL.

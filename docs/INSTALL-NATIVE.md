@@ -58,7 +58,7 @@ uv sync --extra dev
    tailscale serve --bg 8787
    tailscale serve status
    ```
-3. **Open Household:** Even before setting up any phones, you can open `http://127.0.0.1:8787` (on the host) or `https://<your-host>.<your-tailnet>.ts.net` (in any browser on your tailnet) and start using the app right away — start with [WALKTHROUGHS.md](WALKTHROUGHS.md) (or browse [USER_GUIDE.md](USER_GUIDE.md)). When you're ready to add phones with push notifications, continue with **[Phone PWA & Push Setup](INSTALL.md#phone-pwa--push-alerts-ios--android)** (or share [PHONE_SETUP.md](PHONE_SETUP.md) with household members).
+3. **Open Household:** Even before setting up any phones, you can open `http://127.0.0.1:8787` (on the host) or `https://<your-host>.<your-tailnet>.ts.net` (in any browser on your tailnet) and start using the app right away — start with [Walkthroughs](WALKTHROUGHS.md) (or browse the [User Guide](USER_GUIDE.md)). When you're ready to add phones with push notifications, continue with **[Phone App (PWA) & Push Setup](INSTALL.md#phone-app-pwa--push-alerts-ios--android)** (or share [PHONE_SETUP.md](PHONE_SETUP.md) with household members).
 
 ---
 
