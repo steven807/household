@@ -1,6 +1,6 @@
 # Household User Guide
 
-This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[Walkthroughs](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*).
+This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[Walkthroughs](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, *Dates, Schedules & Repeating Tasks*, and *Using the AI Agent*).
 
 ---
 
@@ -99,10 +99,39 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
 - **Email:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you.
 
 ### 4. Schedule
-- **Hide until:** Defer a task until a future date so it stays out of **Next** until you're ready.
-- **Remind me at:** Schedule a timezone-aware push notification at a specific date and time.
-- **Repeat:** Set **Daily**, **Weekly**, **Monthly**, or **Yearly** recurrence, with custom intervals (**Every N**), **On schedule** vs. **After completion** rolling, and **Show early** (reveal the next occurrence *N* days before it's due).
-- **Undo last completion:** If you accidentally checked off a recurring task and rolled it to the next cycle, open **Schedule** and tap **Undo last completion** to roll it back.
+- **Hide until:** Defer a task until a future date so it stays out of **Next** until you're ready to start it.
+- **Remind me at:** Schedule a push notification to your phone at a specific date and time.
+- **Repeat:** Set **Daily**, **Weekly**, **Monthly**, or **Yearly** recurrence (see [Dates, Schedules & Repeating Tasks](#dates-schedules--repeating-tasks) below for how **On schedule**, **After completion**, and **Show early** work).
+- **Undo last completion:** Roll back a repeating task if you accidentally checked it off.
+
+---
+
+## Dates, Schedules & Repeating Tasks
+
+Household gives you a few distinct ways to work with time so your **Next** list stays calm and focused on what matters today:
+
+### `Hide until` vs. `Due by` vs. `Remind me at`
+- **`Hide until` (start date / defer):** Use this when you *can't* or *don't want to* act on a task yet — for example, *"Check in on passport renewal"* two weeks from now. The task stays out of **Next** until that morning, when it reappears automatically.
+- **`Due by` (deadline):** Use this for a real deadline (like *"Pay property tax"* or *"Return library books"*). Tasks with a **Due by** date also show up in **Find → Upcoming**, grouped by date (with anything more than 7 days away tucked into **Later**).
+- **`Remind me at` (exact nudge):** Use this when you want a push alert on your phone at a specific date and time (like *"Call the dentist"* Monday at 9:00 AM).
+- **Tip — you can combine them:** A task due on Friday can have **Hide until** set to Wednesday so you don't stare at it on Monday, and still get plenty of time to finish it before Friday.
+
+### Automatic Priority Boost for Due-Soon Tasks
+You don't need to mark every task **High** priority just because it has a deadline. Any open task that is **overdue, due today, or due tomorrow** is automatically boosted to **High** priority at the top of **Next** so it never slips through the cracks.
+
+If a task is blocking another task that has an *earlier* due date or a *higher* priority, Household also shows a gentle warning inside the task sheet so you can adjust before the bottleneck catches up with you.
+
+### Repeating Tasks
+Repeating tasks roll forward **in place** — when you check one off, Household updates that same task to its next cycle (resetting any checklist items inside it and stamping *Last done*) instead of filling your completed history with dozens of copies.
+
+- **On schedule:** Keeps the task anchored to the calendar — ideal for fixed dates like *Pay HOA dues* on the 1st of every month or *Take out recycling* every Thursday. If you check it off a few days late, the next due date still lands on the regular schedule (skipping past missed periods).
+- **After completion:** Schedules the next due date relative to *the day you actually finished it* — ideal for maintenance chores like *Replace furnace filter* every 3 months or *Rotate tires* every 6 months. If you do it two weeks late, the next cycle shifts two weeks later too.
+- **Show early (`N` days before due):** Automatically sets **Hide until** to *N* days before the next due date when the task rolls forward. For example, a monthly bill with **Show early = 5 days** stays hidden for most of the month and reappears in **Next** 5 days before it's due.
+- **Undo last completion:** If you checked off a repeating task by mistake and rolled it to the next cycle, open its **Schedule** tab and tap **Undo last completion** to put it right back.
+
+### Morning Briefing vs. 24-Hour Alerts
+- When **Morning Briefing** is **off** (under **⚙ Preferences**), Household sends an individual push alert about 24 hours before a task's **Due by** date.
+- When **Morning Briefing** is **on**, Household bundles everything relevant — tasks due today, tasks that just passed **Hide until**, high-priority items, and tasks due tomorrow — into one daily summary at your chosen local time (and skips quiet days).
 
 ---
 

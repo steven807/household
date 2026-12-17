@@ -1,6 +1,6 @@
 # Household Walkthroughs
 
-Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, **Search, Filters & Views**, and **Using the AI Agent**. For a complete feature reference, see the [User Guide](USER_GUIDE.md).
+Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, **Search, Filters & Views**, **Dates, Schedules & Repeating Tasks**, and **Using the AI Agent**. For a complete feature reference, see the [User Guide](USER_GUIDE.md).
 
 ---
 
@@ -135,7 +135,28 @@ Everything you need to find tasks, slice by `#tag`, or look ahead is combined un
 
 ---
 
-## 7. Using the AI Agent *(Optional)*
+## 7. Dates, Schedules & Repeating Tasks
+
+Household keeps **Next** calm by letting you hide future work until it's time and automatically lifting urgent deadlines to the top.
+
+1. **Hide something until you're ready (`Hide until` vs. `Due by`)**
+   - Tap **+ Add**, title a task *Renew car registration*, and set **Due by** to a date two weeks from now.
+   - Switch to the **Schedule** tab and set **Hide until** to 5 days before the due date, then tap **Save**.
+   - Check **Next**: it stays out of your way today. Tap **Find → Upcoming** (and expand **Later** if it's more than 7 days out) to confirm it's safely scheduled.
+   - *(When the deadline gets within 24 hours, Household automatically boosts it to **High** priority at the top of **Next** — no need to mark it High manually.)*
+
+2. **Set up a repeating chore (`After completion` + `Show early`)**
+   - Tap **+ Add**, title a task *Replace furnace filter*, set **Who** to `Shared`, and pick a **Due by** date (e.g., today).
+   - Open the **Schedule** tab, set **Repeat** to **Monthly**, **Every** `3`, **Next date** to **After completion**, and **Show early** to `7` days before due. Tap **Save**.
+   - Now check off *Replace furnace filter* in **Next**: instead of disappearing forever, the same task rolls forward 3 months from today and hides itself until 7 days before it's due again.
+   - *(For fixed calendar dates like rent or trash day, choose **On schedule** instead of **After completion** so the date never drifts if you check it off late.)*
+
+3. **Undo an accidental repeat roll**
+   - Tap **Find → Upcoming** (expand **Later**), open *Replace furnace filter*, switch to the **Schedule** tab, and tap **Undo last completion** — it rolls right back to today!
+
+---
+
+## 8. Using the AI Agent *(Optional)*
 
 If your Household server has the optional AI Agent enabled, tap **Agent** in the top bar to manage projects, tasks, checklists, and blockers in plain English. Because the Agent talks directly to your Household database, every change appears live in the app as it works.
 
