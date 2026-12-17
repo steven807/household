@@ -3252,8 +3252,8 @@
       "agent.md": "agent"
     };
     s = s.replace(
-      /\[([^\]]+)\]\(([^)\s#]+\.md)(?:#[^)\s]*)?\)/gi,
-      (_, label, file) => {
+      /\[([^\]]+)\]\(([^)\s#]+\.md)(#[^)\s]*)?\)/gi,
+      (_, label, file, anchor) => {
         const base = file.split("/").pop()?.toLowerCase() || "";
         const slug = docSlugMap[base];
         if (slug) {
@@ -3261,7 +3261,10 @@
             `<a href="#guide-${slug}" onclick="event.preventDefault(); setHelpTab('${slug}')">${label}</a>`
           );
         }
-        return stash(`<strong>${label}</strong>`);
+        const cleanPath = file.replace(/^\.\//, "").replace(/^\.\.\//, "");
+        const repoPath = file.startsWith("../") ? cleanPath : `docs/${cleanPath}`;
+        const ghUrl = `https://github.com/steven807/household/blob/main/${repoPath}${anchor || ""}`;
+        return stash(`<a href="${ghUrl}" target="_blank" rel="noopener noreferrer">${label}</a>`);
       }
     );
     s = s.replace(/\bhttps?:\/\/[^\s<]+/g, (raw) => {
