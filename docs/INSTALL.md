@@ -38,7 +38,7 @@ The easiest way to do this is **[Tailscale](https://tailscale.com/)** (a free pe
 
 ## Phone PWA & Push Alerts (iOS & Android)
 
-Once Household is reachable over private Tailscale HTTPS (`https://<your-host>.<your-tailnet>.ts.net`), connect each household member's phone (with Tailscale running):
+Once the backend is running, you can already open and use Household from any web browser (`http://localhost:8787` locally or `https://<your-host>.<your-tailnet>.ts.net` over Tailscale — see the 5-minute walkthrough in [USER_GUIDE.md](USER_GUIDE.md)). To also add it to each household member's phone with native push alerts (with Tailscale running):
 
 1. Open `https://<your-host>.<your-tailnet>.ts.net` in **Safari** (iOS) or **Chrome** (Android).
 2. Install it to your Home Screen:
