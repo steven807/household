@@ -1,0 +1,93 @@
+# Household Walkthroughs
+
+Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then try whichever topics match how your household works. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
+
+---
+
+## 1. Your First 5 Minutes
+
+1. **Tell the app who you are**
+   - Tap **⚙** in the top-right corner to open **Preferences** and select your name. Household remembers you on this device so new items default to you under **Who**, and push alerts know who to notify.
+   - *(Optional)* While you're there, tap **Enable Alerts** to turn on push notifications on this device.
+
+2. **Create your first project**
+   - Tap **+ Add** in the top bar.
+   - At the top of the sheet, switch the type dropdown from **Task** to **Project**.
+   - Name it (for example, *Weekend Yard Work*), choose **Who** (just you, or `Shared` for the whole household), and tap **Save**.
+
+3. **Add a couple of tasks — two ways**
+   - **Full form (great when you want a due date or notes):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project / List**, pick a **Due by** date or add a tag like `#errands`, and tap **Save**.
+   - **Inline quick-add (great for rapid capture):** Tap **Projects** in the bottom bar, tap your *Weekend Yard Work* card to open it, and type directly into the quick-add box at the top — for example, `Spread mulch around front beds #yard`. Typing `#` pops up existing tags so you can reuse them with a tap. Hit **Add**.
+
+4. **Search and filter**
+   - Tap **Filter** in the top bar.
+   - Type `mulch` to find both tasks, or tap a `#tag` chip to narrow by tag.
+   - Tap **Upcoming** under **Views** to see scheduled tasks grouped by due date. Tap **×** to clear the filter when you're done.
+
+5. **Finish a task (and undo or reopen)**
+   - Switch to **Next** in the bottom bar and tap the circular **checkmark** on the right side of *Buy mulch*.
+   - It turns green and slides off your **Next** list — a brief **Undo** banner appears at the bottom in case you tapped by mistake.
+   - Want to reopen something you finished earlier? Tap **Filter → Done** and tap its green checkmark.
+
+6. **Try the Agent *(optional)***
+   - If your server has the AI Agent enabled, tap **Agent** in the top bar and try a plain-English request like *"Add a shared task to schedule the roof inspection next Friday"* or *"What's due this week?"*. See [AGENT.md](AGENT.md) for more ideas.
+
+---
+
+## 2. Shared Checklists (Groceries & Step-by-Step Procedures)
+
+Checklists live *inside* a task and are built for two everyday household patterns: **shopping/packing lists** and **ordered procedures**.
+
+### Try an unordered shopping checklist (`• List`)
+1. Tap **+ Add**, title the task *Costco Run*, and set **Who** to `Shared`.
+2. Switch to the **Checklist** tab (leave it on **• List**).
+3. Type several items separated by commas — for example, `paper towels, olive oil, coffee beans, eggs` — and tap **+ Add**. Household splits them into individual checkable items.
+4. Tap **Save**.
+5. Next time you're at the store, open *Costco Run* (it opens straight to the **Checklist** tab automatically). Check off items as you grab them — checked items sink to the bottom, and if two household members are shopping at the same time, their checkmarks sync live without overwriting each other.
+6. When you're done, tap **Clear checked** to wipe finished items while keeping anything you couldn't find for next time.
+
+### Try an ordered procedure (`1. Steps`)
+1. Create a task like *Close Up House Before a Trip* and open its **Checklist** tab.
+2. Switch the mode from **• List** to **1. Steps**.
+3. Add steps in sequence (e.g., *Lock back patio door*, *Set thermostat to away*, *Turn off water main*, *Take out trash*).
+4. Notice that items stay numbered in order when checked instead of sinking to the bottom, and you can use **↑ / ↓** to reorder steps anytime.
+
+---
+
+## 3. Projects & Shared Lists
+
+Household separates **Projects** (work you want to finish) from **Lists** (ongoing collections you want to remember without cluttering your to-do list).
+
+### Try a Shared List
+1. Tap **Lists** in the bottom bar.
+2. Tap **+ Add** in the top bar — because you're on the **Lists** tab, it defaults straight to **Add List**.
+3. Name it *Movies to Watch* (or *Restaurants to Try*), set **Who** to `Shared`, and tap **Save**.
+4. Tap the new *Movies to Watch* card to open it, then use the inline quick-add bar at the top to add a few ideas with `#tags` — for example:
+   - `Past Lives #drama`
+   - `The Holdovers #comedy`
+   - `Dune Part Two #scifi`
+5. Tap any item to jot down who recommended it or where it's streaming in **Notes**.
+6. Switch back to **Next** in the bottom bar: notice none of those movies appear in **Next**, **Blocked**, or your **Morning Briefing**. They're right there in **Lists** whenever Friday night rolls around — and you can filter inside the list by `#comedy` or `#scifi` anytime.
+
+### Try pausing a Project (or converting between Project and List)
+1. Open **Projects** in the bottom bar and tap the **pencil icon** on a project card.
+2. Under **Status**, switch it to **On Hold** and tap **Save** — all of its tasks immediately leave **Next** until you're ready to resume, without losing any history.
+3. Need to turn a brainstorming **List** into an active **Project** (or vice versa)? Open its edit sheet and switch **Type** between **Project** and **List**.
+
+---
+
+## 4. Dependencies & Blockers
+
+One of Household's most useful habits is hiding tasks you *can't* do yet so **Next** only shows what's actually actionable.
+
+1. **Chain two tasks together**
+   - Suppose you have *Buy mulch* and *Spread mulch around front beds* in *Weekend Yard Work*.
+   - Tap *Spread mulch around front beds*, switch to the **Blockers** tab, leave it on **Task**, search for *Buy mulch*, tap **+ Add**, and tap **Save**.
+2. **See the effect in `Next` and `Blocked`**
+   - Open **Next**: *Buy mulch* is visible and ready; *Spread mulch* is hidden.
+   - Tap **Filter → Blocked**: *Spread mulch* appears there with a badge showing it's waiting on *Buy mulch*.
+   - Tap *Buy mulch* — notice the **Needed by** badge next to its title showing that *Spread mulch* is waiting on it.
+3. **Complete the prerequisite**
+   - Tap the checkmark on *Buy mulch*. *Spread mulch* automatically unblocks and appears in **Next** (and if it's assigned to another household member, they receive a push notification that it's ready!).
+4. **Waiting on a date or an email?**
+   - On the **Blockers** tab, switch to **Date** to hide a task until a calendar date, or **Email** to wait for a reply (if read-only Gmail is connected, tap **Test** to verify a Gmail search query — or tap **Ask Agent to set up email blocker…** — and Household will automatically unblock the task and alert you when the email arrives).

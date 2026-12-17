@@ -20,7 +20,7 @@ cd household
 HOUSEHOLD_MEMBERS="Alice,Bob" docker compose up --build
 ```
 
-Then open **`http://localhost:8787`** in your web browser — you can start using Household right away without setting up a phone first (see the 5-minute walkthrough in [USER_GUIDE.md](USER_GUIDE.md)).
+Then open **`http://localhost:8787`** in your web browser — you can start using Household right away without setting up a phone first (start with [WALKTHROUGHS.md](WALKTHROUGHS.md) or browse [USER_GUIDE.md](USER_GUIDE.md)).
 
 - State is persisted in the `household-data` Docker volume (`/data`).
 - `HOUSEHOLD_MEMBERS` auto-creates `data/household_config.json` on first boot (and never overwrites an existing config).
@@ -82,7 +82,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
    *(On Synology DSM, you can either run this via **Container Manager → Projects** or `sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build` over SSH.)*
 5. **Open Household (Browser & Phones):**
    - Even before setting up any phones, you can open `https://<TS_HOSTNAME>.<your-tailnet>.ts.net` in any desktop web browser on your tailnet and start using the app right away *(the very first HTTPS request takes ~10–15 seconds while Tailscale provisions a Let's Encrypt certificate; on low-power NAS hardware, `openclaw gateway` may also take ~35–45 seconds after container start before the **Agent** tab is ready)*.
-   - Follow the 5-minute walkthrough in [USER_GUIDE.md](USER_GUIDE.md) to try your first project and tasks, and follow [PHONE_SETUP.md](PHONE_SETUP.md) to add Household to your iOS or Android Home Screen with Push Alerts.
+   - Start with [WALKTHROUGHS.md](WALKTHROUGHS.md) to try your first project, checklists, and shared lists (or browse [USER_GUIDE.md](USER_GUIDE.md)), and follow [PHONE_SETUP.md](PHONE_SETUP.md) to add Household to your iOS or Android Home Screen with Push Alerts.
 
 ### Rebuilding & Migrating Data
 
