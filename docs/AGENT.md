@@ -31,15 +31,15 @@ Household works completely on its own with **zero AI required**. When your serve
 
 - **Live updates:** Every change the Agent makes writes directly to your Household database and appears immediately on all connected phones and browsers.
 - **Per-member sessions & ownership:** Each household member has their own private conversation history. New tasks default to whoever is speaking (under **Who**), or `Shared` whenever you ask for a shared task or project.
-- **Zero-LLM routine automation:** Task reminders, Morning Briefings, 15-minute Gmail blocker checks, and daily backups all run deterministically in Python with **zero AI calls** — the LLM is only invoked when you actively chat with the Agent (or if your admin enables the optional daily inbox scan).
+- **Automatic background alerts (no AI needed):** Task reminders, Morning Briefings, 15-minute email blocker checks, and daily backups all run automatically on your server without using AI — the AI is only used when you actively chat with the Agent (or if your household admin turns on the optional daily inbox scan).
 
 ---
 
 ## Privacy, Safety & Tips
 
-- **Strictly read-only Gmail:** When Gmail is connected, access is hardcoded to `gmail.readonly` — the Agent can search and read messages to help with blockers or tasks, and can never send, delete, trash, or relabel email. Personal mailboxes stay isolated per member.
+- **Strictly read-only Gmail:** When Gmail is connected, access is strictly read-only — the Agent can search and read messages to help with blockers or tasks, and can never send, delete, trash, or relabel email. Personal mailboxes stay separate for each member.
 - **Safe undo via Trash:** Deleting a task or project moves it to **⚙ Preferences → Trash** rather than permanently erasing it.
-- **Start fresh with `Clear`:** Tap **Clear** in the top-right corner of the **Agent** sheet whenever you move on to a new topic. It clears the chat history without touching your tasks, keeping replies fast and API costs low.
-- **Recommended sandbox:** By default, Household's installation guides configure the Agent with a minimal tool profile (only Household's task/Gmail tools and optional web search — no shell or filesystem access), though server admins can customize OpenClaw or swap LLM providers.
+- **Start fresh with `Clear`:** Tap **Clear** in the top-right corner of the **Agent** sheet whenever you move on to a new topic. It clears the chat history without touching your tasks, keeping replies fast and focused.
+- **Built-in guardrails:** By default, the Agent is limited to Household's task and read-only email tools (with no access to files or other programs on your computer), though your household admin can customize the setup if desired.
 
-> **Server admins:** For installing OpenClaw, connecting an existing OpenClaw setup, switching to Claude/OpenAI/Ollama, or connecting Claude Desktop/Cursor directly via MCP, see the [Agent Installation & Configuration Guide](AGENT_INSTALL.md).
+> **Server admins:** For installing the Agent, connecting an existing OpenClaw setup, switching AI providers (Claude, OpenAI, Ollama), or direct MCP setup, see the [Agent Installation & Configuration Guide](AGENT_INSTALL.md).

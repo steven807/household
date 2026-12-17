@@ -17,7 +17,7 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 - Open **Tailscale**, sign in with your invited account, and accept the prompt to join the household tailnet.
 - Allow the VPN configuration prompt when asked, and confirm Tailscale is **Active / On**. *(It only routes private household traffic — your normal internet browsing stays untouched.)*
 
-> **Can't install Tailscale on a work phone?** If your household admin enabled [Tailscale Funnel + Lightweight Auth](INSTALL.md#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth), skip Step 1 — go straight to Step 2 and enter your household passphrase once when prompted (or open the one-tap `#token=...` link from your admin).
+> **Can't install Tailscale on a work phone?** If your household admin enabled [Tailscale Funnel + Lightweight Auth](INSTALL.md#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth), skip Step 1 — go straight to Step 2 and enter your household passphrase once when prompted (or open the one-tap sign-in link from your admin).
 
 ---
 
@@ -26,7 +26,7 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 > **Quick tip:** Already have Household open on a computer or another phone? Tap **⚙ Preferences → Show QR Code & App Link** and scan the QR code with this phone's camera instead of typing the URL.
 
 ### iPhone / iPad (Safari)
-1. Open **Safari** *(must be Safari, not Chrome, for the Home Screen PWA step)*.
+1. Open **Safari** *(must be Safari, not Chrome, so iPhone lets you install Household to your Home Screen)*.
 2. Go to **`https://<your-host>.<your-tailnet>.ts.net`**.
 3. Tap the **Share** button (square with an up arrow — on the compact bar, tap **`•••`** first, then **Share**).
 4. Scroll down and tap **Add to Home Screen**, make sure **Open as Web App** is **On**, and tap **Add**.
@@ -61,4 +61,4 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
   - *"Remind me to call the dentist next Monday"*
 - **If you see an orange "Offline" banner:** Your household server is temporarily unreachable. You can still check things off, add tasks, or queue questions — they'll sync automatically once reconnected.
 
-> Ready for hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*)? See **[WALKTHROUGHS.md](WALKTHROUGHS.md)**. For a complete feature reference (Compact list density, Markdown auto-links, recurring schedules, Trash, and Developer tools), see the **[User Guide](USER_GUIDE.md)**.
+> Ready for hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*)? See **[Walkthroughs](WALKTHROUGHS.md)**. For a complete feature reference (Compact list density, clickable notes, recurring schedules, Trash, and Developer tools), see the **[User Guide](USER_GUIDE.md)** — both are also built right into the app under **⚙ Preferences → Help & Guides**.

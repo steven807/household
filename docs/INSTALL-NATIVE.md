@@ -13,11 +13,11 @@ This guide covers a native installation of **Household** directly on a **Linux o
 ## 1. Prerequisites
 
 - **Linux or macOS** (`x86_64` or `arm64`)
-- **Python 3.11+ & `uv`** ([astral.sh/uv](https://docs.astral.sh/uv/) or `brew install uv`)
+- **Python 3.11+ & `uv`** (the fast Python package manager — [astral.sh/uv](https://docs.astral.sh/uv/) or `brew install uv`)
 - **Tailscale** — new to Tailscale? See [Private HTTPS with Tailscale](INSTALL.md#private-https-with-tailscale-free-personal-plan) in [INSTALL.md](INSTALL.md) (free personal plan, MagicDNS + HTTPS Certificates enabled)
 - **Optional — for the conversational AI Agent:**
   - **Node.js v24 LTS+** (`brew install node` on macOS, or NodeSource / system package on Linux)
-  - **OpenClaw** (`npm install -g openclaw`)
+  - **OpenClaw** (the optional AI agent runtime: `npm install -g openclaw`)
   - **Google AI Studio API key** (Tier 1 paid billing recommended; see [INSTALL.md — Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas), or [AGENT_INSTALL.md](AGENT_INSTALL.md) to use Claude, OpenAI, Ollama, or an existing OpenClaw installation)
 - **Optional — for development:** Jujutsu (`jj`) or `git`
 
@@ -33,7 +33,7 @@ export REPO_DIR="$(pwd)"
 uv sync --extra dev
 .venv/bin/pytest -v
 
-# Interactive onboarding wizard (creates data/household_config.json, SQLite DB, and VAPID keys)
+# Interactive onboarding wizard (creates data/household_config.json, SQLite DB, and Web Push VAPID keys)
 .venv/bin/hh init
 ```
 
@@ -82,7 +82,7 @@ uv sync --extra dev
    openclaw config set tools.profile '"minimal"' --strict-json
    openclaw config set tools.alsoAllow '["household__*","web_search"]' --strict-json
    ```
-3. **Register the `household` MCP server** and start the gateway:
+3. **Register the `household` MCP (Model Context Protocol) tool server** and start the gateway:
    ```sh
    openclaw mcp set household "{\"command\":\"$REPO_DIR/.venv/bin/hh-mcp\",\"cwd\":\"$REPO_DIR\",\"env\":{\"HOUSEHOLD_HOME\":\"$REPO_DIR\"}}"
    openclaw gateway start

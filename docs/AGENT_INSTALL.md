@@ -1,6 +1,6 @@
 # Installing & Configuring AI Agents (OpenClaw, Non-Gemini Models & Direct MCP)
 
-This guide is for Household server admins who want to connect an **existing OpenClaw installation**, switch to a **non-Gemini model** (Claude, OpenAI, or local Ollama), customize OpenClaw's tool profile, or connect an MCP client like **Claude Desktop** or **Cursor** directly.
+This guide is for Household server admins who want to connect an **existing OpenClaw installation** (the optional AI agent runtime), switch to a **non-Gemini model** (Claude, OpenAI, or local Ollama), customize OpenClaw's tool profile, or connect an **MCP (Model Context Protocol)** client like **Claude Desktop** or **Cursor** directly.
 
 > For everyday usage examples and privacy notes (also browsable inside the app under **⚙ Preferences → Help & Guides → Agent Guide**), see [AGENT.md](AGENT.md).
 
@@ -10,7 +10,7 @@ This guide is for Household server admins who want to connect an **existing Open
 
 If you already run OpenClaw on your host, you don't need to overwrite your existing model, plugins, or tool profile:
 
-1. **Register Household's stdio MCP server (`hh-mcp`):**
+1. **Register Household's MCP server (`hh-mcp`, over standard input/output):**
    ```sh
    export REPO_DIR="/path/to/household"
    openclaw mcp set household "{\"command\":\"$REPO_DIR/.venv/bin/hh-mcp\",\"cwd\":\"$REPO_DIR\",\"env\":{\"HOUSEHOLD_HOME\":\"$REPO_DIR\"}}"

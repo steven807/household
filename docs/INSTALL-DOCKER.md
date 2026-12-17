@@ -10,9 +10,9 @@ Household runs cleanly in containers on **Linux servers, Synology / QNAP NAS dev
 
 ---
 
-## Option 1: Quick Try (Core Web & PWA)
+## Option 1: Quick Try (Core Web & Mobile App)
 
-To try Household's task, project, dependency, checklist, and PWA experience in under a minute with zero API keys:
+To try Household's task, project, dependency, checklist, and mobile web app (PWA — Progressive Web App) experience in under a minute with zero API keys:
 
 ```sh
 git clone https://github.com/steven807/household.git
@@ -20,7 +20,7 @@ cd household
 HOUSEHOLD_MEMBERS="Alice,Bob" docker compose up --build
 ```
 
-Then open **`http://localhost:8787`** in your web browser — you can start using Household right away without setting up a phone first (start with [WALKTHROUGHS.md](WALKTHROUGHS.md) or browse [USER_GUIDE.md](USER_GUIDE.md)).
+Then open **`http://localhost:8787`** in your web browser — you can start using Household right away without setting up a phone first (start with [Walkthroughs](WALKTHROUGHS.md) or browse the [User Guide](USER_GUIDE.md)).
 
 - State is persisted in the `household-data` Docker volume (`/data`).
 - `HOUSEHOLD_MEMBERS` auto-creates `data/household_config.json` on first boot (and never overwrites an existing config).
@@ -49,14 +49,14 @@ Then open **`http://localhost:8787`** in your web browser — you can start usin
 
 For an always-on NAS or headless Linux server (tested on a Synology DS920+ with Container Manager), [deploy/docker-compose.nas.yml](../deploy/docker-compose.nas.yml) runs the complete stack in three memory-capped containers:
 
-1. **`tailscale`** (`mem_limit: 128m`) — dedicated Tailscale HTTPS sidecar (`https://<TS_HOSTNAME>.<tailnet>.ts.net`) using [deploy/tailscale-serve.json](../deploy/tailscale-serve.json). Requires no host Tailscale package and opens no router ports.
-2. **`household`** (`target: full`, `mem_limit: 1024m`) — runs `hh-web` plus a minimal `openclaw gateway` (`tools.profile = "minimal"`, `alsoAllow = ["household__*", "web_search"]`, `hh-mcp` registered, inference offloaded to Gemini by default — or [another provider](AGENT_INSTALL.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)).
+1. **`tailscale`** (`mem_limit: 128m`) — bundled Tailscale HTTPS container (`https://<TS_HOSTNAME>.<tailnet>.ts.net`) using [deploy/tailscale-serve.json](../deploy/tailscale-serve.json). Requires no host Tailscale package and opens no router ports.
+2. **`household`** (`target: full`, `mem_limit: 1024m`) — runs `hh-web` plus a minimal `openclaw gateway` (the optional AI agent runtime, configured with `tools.profile = "minimal"`, `alsoAllow = ["household__*", "web_search"]`, `hh-mcp` registered, inference offloaded to Gemini by default — or [another provider](AGENT_INSTALL.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)).
 3. **`scheduler`** (`mem_limit: 256m`) — runs `hh monitor loop` for 5-minute reminders & Morning Briefing, 15-minute read-only Gmail blocker checks (when Gmail tokens are present), optional daily inbox scan, and daily verified SQLite hot backups (`--keep 14`).
 
 ### Setup Steps
 
 0. **Tailscale prerequisite:** New to Tailscale? Follow the 3-minute [Private HTTPS with Tailscale](INSTALL.md#private-https-with-tailscale-free-personal-plan) setup in [INSTALL.md](INSTALL.md) (ensuring **MagicDNS** and **HTTPS Certificates** are enabled in the Tailscale Admin Console).
-1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite WAL requires local locking). [Dockerfile](../Dockerfile) creates a dedicated non-root `household` user with UID `1000`, so make the mounted data directories writable by UID `1000` (even if your host account uses a different UID, such as `1026` on Synology DSM):
+1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite Write-Ahead Logging (WAL) requires local file locking). [Dockerfile](../Dockerfile) creates a dedicated non-root `household` user with UID `1000`, so make the mounted data directories writable by UID `1000` (even if your host account uses a different UID, such as `1026` on Synology DSM):
    ```sh
    git clone https://github.com/steven807/household.git
    cd household
@@ -70,7 +70,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
 2. **Edit `.env`** (`chmod 600 .env`):
    - `TS_AUTHKEY` — generate a non-ephemeral auth key in **Tailscale Admin Console → Settings → Keys**. Once the container enrolls on first boot, its credentials persist in `tailscale-state/`.
    - `TS_HOSTNAME` — the private Tailscale hostname for this instance (e.g. `household`).
-   - `HOUSEHOLD_MEMBERS` / `HOUSEHOLD_ADMIN` / `TZ` — comma-separated member names and default IANA timezone (e.g. `America/Los_Angeles`), auto-initialized on first boot so you don't need to run interactive `hh init` inside Docker (ignored once `nas-data/data/household_config.json` exists).
+   - `HOUSEHOLD_MEMBERS` / `HOUSEHOLD_ADMIN` / `TZ` — comma-separated member names and default timezone (standard IANA name like `America/Los_Angeles`), auto-initialized on first boot so you don't need to run interactive `hh init` inside Docker (ignored once `nas-data/data/household_config.json` exists).
    - `GEMINI_API_KEY` — optional Google AI Studio key (Tier 1 paid project with a monthly spend cap at `https://ai.studio/spend` recommended). Leave blank to run without the conversational Agent, or see [AGENT_INSTALL.md — Switch models in Docker](AGENT_INSTALL.md#option-b-switch-models-in-docker-deploydocker-composenasyml) to use Claude, OpenAI, or Ollama instead.
    - `HOUSEHOLD_INBOX_SCAN_MEMBER` — optional member name for the daily pre-filtered Gmail inbox scan.
 3. **Optional — Read-Only Gmail Integration:**
@@ -82,12 +82,12 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
    *(On Synology DSM, you can either run this via **Container Manager → Projects** or `sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build` over SSH.)*
 5. **Open Household (Browser & Phones):**
    - Even before setting up any phones, you can open `https://<TS_HOSTNAME>.<your-tailnet>.ts.net` in any desktop web browser on your tailnet and start using the app right away *(the very first HTTPS request takes ~10–15 seconds while Tailscale provisions a Let's Encrypt certificate; on low-power NAS hardware, `openclaw gateway` may also take ~35–45 seconds after container start before the **Agent** tab is ready)*.
-   - Start with [WALKTHROUGHS.md](WALKTHROUGHS.md) to try your first project, checklists, and shared lists (or browse [USER_GUIDE.md](USER_GUIDE.md)), and follow [PHONE_SETUP.md](PHONE_SETUP.md) to add Household to your iOS or Android Home Screen with Push Alerts.
+   - Start with [Walkthroughs](WALKTHROUGHS.md) to try your first project, checklists, and shared lists (or browse the [User Guide](USER_GUIDE.md)), and follow [PHONE_SETUP.md](PHONE_SETUP.md) to add Household to your iOS or Android Home Screen with Push Alerts.
 
 ### Rebuilding & Migrating Data
 
 - **Fast code rebuilds:** [Dockerfile](../Dockerfile) caches Python dependencies (`core-base`) and Node.js 24 + OpenClaw (`full-base`) *before* `COPY src/ ./src/`. The initial build takes ~2–3 minutes; subsequent code/UI rebuilds reuse those cached layers and finish in ~10–15 seconds.
-- **Migrating an existing database:** Create a clean SQLite hot backup (`hh backup run` or Python `sqlite3.Connection.backup`), stop `household` and `scheduler`, copy `household.db`, `household_config.json`, and any `gmail_*.json` files into `nas-data/data/` (**skip `vapid_keys.json`** so the new host generates a keypair matching its own Tailscale HTTPS origin), make sure UID `1000` can write `household.db` and `gmail_token_*.json` (`sudo chown 1000:1000 ...` or `chmod 666 ...`), and start the containers back up.
+- **Migrating an existing database:** Create a clean SQLite hot backup (`hh backup run` or Python `sqlite3.Connection.backup`), stop `household` and `scheduler`, copy `household.db`, `household_config.json`, and any `gmail_*.json` files into `nas-data/data/` (**skip `vapid_keys.json`** — the Web Push signing keypair — so the new host generates keys matching its own Tailscale HTTPS origin), make sure UID `1000` can write `household.db` and `gmail_token_*.json` (`sudo chown 1000:1000 ...` or `chmod 666 ...`), and start the containers back up.
 - **Running CLI commands against the container:**
   ```sh
   docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next

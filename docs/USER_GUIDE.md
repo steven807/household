@@ -57,7 +57,7 @@ Setting **Who** to `Shared` makes a List visible and editable by everyone in the
 
 - **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Filter → Done** and tap a green checkmark to reopen it anytime.
 - **Inline Quick-Add:** Inside any open project or list, type directly into the quick-add row at the top to add items rapidly. Type `#` to autocomplete existing `#tags` right inside the title.
-- **Who (`1..N` Members + `Shared`):** Every task, project, and list is assigned to a specific household member or to `Shared` via the **Who** field. New tasks default to you — or `Shared` when added inside a `Shared` project. You can reassign a project and its tasks together from the project edit sheet.
+- **Who (Household Members + `Shared`):** Every task, project, and list is assigned to a specific household member or to `Shared` via the **Who** field. New tasks default to you — or `Shared` when added inside a `Shared` project. You can reassign a project and its tasks together from the project edit sheet.
 
 ---
 
@@ -80,9 +80,9 @@ Tap any task card to open its detail sheet. The top section holds **Title**, **P
 Below the quick properties are four tabs:
 
 ### 1. Notes
-- Supports Markdown (`**bold**`, bullet lists, links).
+- Supports simple text formatting (`**bold**`, bullet lists, and clickable links).
 - The **first line of Notes** automatically previews right under the title on task and project cards (in **Detailed** list density), so you can put a quick summary on line 1 and longer details below.
-- Automatically turns URLs, email addresses, phone numbers, and dates into tappable links (tapping a date opens Google Calendar).
+- Automatically turns web links, email addresses, phone numbers, and dates into tappable links (tapping a date opens Google Calendar).
 - Tap anywhere on the rendered preview (or tap **Edit**) to switch into the editor.
 
 ### 2. Checklist
@@ -90,7 +90,7 @@ Below the quick properties are four tabs:
   - **• List** *(any order)*: For items that don't need a fixed sequence — checked items sink to the bottom out of your way, and **Clear checked** cleans them up in one tap.
   - **1. Steps** *(in sequence)*: For step-by-step procedures — items stay numbered in order as you check them off, with **↑ / ↓** buttons to reorder.
 - Add multiple items at once by separating them with commas (e.g., `paper towels, olive oil, eggs`), and tap any item to rename it inline.
-- Checklist edits are applied atomically per item, so two people checking off items at the same time won't overwrite each other.
+- Each checkmark is saved individually, so two people checking off items at the same time won't overwrite each other.
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
@@ -119,16 +119,16 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
   - **QR Code & Link** displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
   - **Help & Guides** opens the built-in **Walkthroughs**, **User Guide**, and **Agent Guide** right inside the app.
 - **Developer:**
-  - **Show IDs:** Displays subtle `t-N`, `p-N`, and `d-N` IDs on cards (handy if you also use the `hh` CLI).
-  - **Events:** Filterable audit log (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which monitor — changed it.
-- **Trash:** Deleting a task, project, or list moves it to soft-delete **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
-- **Reload App:** Forces a fresh reload of the PWA shell and cached data.
+  - **Show IDs:** Displays subtle item numbers (like `t-12` or `p-3`) on cards — mainly useful if you also manage tasks from a computer terminal.
+  - **Events:** Filterable history (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which automatic check — changed it.
+- **Trash:** Deleting a task, project, or list moves it to **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
+- **Reload App:** Forces the app to reload fresh from your Household server.
 
 ---
 
 ## Offline Support & Live Sync
 
-- **Real-time sync:** Changes made by any household member, the Agent, or the CLI push to open browsers and phones automatically over Server-Sent Events (SSE). You can also **pull down to refresh** at the top of any list.
-- **Offline queueing:** If your server is temporarily unreachable, an orange banner appears at the top. You can keep checking off tasks, adding items, and typing Agent messages — edits and Agent questions queue separately on your device and sync automatically when reconnected (with **Retry** / **Clear** controls if needed).
-- **Conflict protection:** If two people edit the same task simultaneously, Household detects the stale edit and prompts before overwriting newer changes.
-- **Android Back gesture:** Swiping Back on Android dismisses open modals, detail sheets, and the Agent sheet cleanly instead of exiting the app.
+- **Real-time updates:** Changes made by any household member or the Agent appear automatically on every open phone and browser without needing to refresh. You can also **pull down to refresh** at the top of any list.
+- **Offline queueing:** If your server is temporarily unreachable, an orange banner appears at the top. You can keep checking off tasks, adding items, and typing Agent messages — edits and Agent questions are saved on your device and sent automatically once reconnected (with **Retry** / **Clear** controls if needed).
+- **Conflict protection:** If two people edit the same task at the exact same moment, Household warns you before overwriting newer changes.
+- **Android Back gesture:** Swiping Back on Android dismisses open popups, detail sheets, and the Agent sheet cleanly instead of exiting the app.

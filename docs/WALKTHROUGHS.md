@@ -36,7 +36,7 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
 
 ## 2. Working Together as a Household (`Who` & `Shared`)
 
-Household is built for 1..N people sharing a home: your personal to-dos stay out of your partner's way, while shared work stays visible to everyone and syncs live across devices.
+Household is built for everyone sharing a home: your personal to-dos stay out of your partner's way, while shared work stays visible to everyone and updates live across devices.
 
 1. **Create a `Shared` project**
    - Tap **+ Add**, switch the dropdown to **Project**, name it *Home Maintenance* (or *Upcoming Trip*), set **Who** to `Shared`, and tap **Save**.
@@ -156,4 +156,4 @@ Follow up naturally in the same chat:
 - *"Assign the pet-sitter task to Bob, and set a reminder for me to check passport expiration dates this Saturday at 10am."*
 - *"Make 'Confirm pet sitter' wait on an email from sarah@example.com."* *(When read-only Gmail is connected, the Agent can set up the Gmail blocker query for you — or search recent emails for confirmation numbers and save them into your project's **Notes**.)*
 
-> **Tip:** Tap **Clear** in the top-right of the **Agent** sheet when you move on to an unrelated topic. It starts a fresh conversation without touching any of your tasks, keeping responses fast and token usage low. See the [Agent Guide](AGENT.md) for more examples and model/privacy details.
+> **Tip:** Tap **Clear** in the top-right of the **Agent** sheet when you move on to an unrelated topic. It starts a fresh conversation without touching any of your tasks, keeping replies fast and focused. See the [Agent Guide](AGENT.md) for more examples and privacy details.

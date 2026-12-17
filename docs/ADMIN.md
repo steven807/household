@@ -78,7 +78,7 @@ openclaw gateway restart
 3. New members open the app on their phone ([PHONE_SETUP.md](PHONE_SETUP.md)), pick their name under **⚙ Preferences**, and tap **Enable Alerts**.
 
 ### Per-Member Timezones
-Each member has their own IANA timezone used for `defer_until` dates, reminders, and Morning Briefings:
+Each member has their own timezone (standard IANA name, used for `defer_until` dates, reminders, and Morning Briefings):
 ```sh
 hh tz --member Alice America/New_York
 hh tz --member Bob America/Los_Angeles
@@ -164,6 +164,6 @@ Every 15-minute `hh monitor run` proactively checks Gmail OAuth health and pushe
    - `household.db` (or the verified backup `.db` renamed to `household.db`)
    - `household_config.json`
    - Any `gmail_credentials.json`, `gmail_policy.json`, and `gmail_token_*.json`
-3. **Skip `vapid_keys.json`:** Let the new host generate a fresh VAPID keypair matching its new Tailscale HTTPS origin. Each household member simply opens the new URL, adds it to their Home Screen, and taps **Enable Alerts** once.
+3. **Skip `vapid_keys.json`:** Let the new host generate a fresh VAPID Web Push signing keypair matching its new Tailscale HTTPS origin. Each household member simply opens the new URL, adds it to their Home Screen, and taps **Enable Alerts** once.
 4. **If moving to Docker / NAS:** Ensure container UID `1000` can read/write `household.db` and `gmail_*.json` (see [INSTALL-DOCKER.md](INSTALL-DOCKER.md#setup-steps)).
 5. Start the new host, verify `/api/health`, and disable any old Household services/crons on the retired machine.
