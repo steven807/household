@@ -129,10 +129,10 @@ hh monitor inbox --member Alice --dry-run   # Daily pre-filtered Gmail inbox sca
 ### Rotating Optional Web Auth Passphrase & Toggling Funnel
 If you enabled [lightweight web auth](INSTALL.md#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth) (for example, to access Household over Tailscale Funnel from a phone without a VPN) and ever lose a phone or want to revoke all sessions:
 ```sh
-hh web auth rotate --trust-tailnet              # New auto-generated passphrase (or add --passphrase "...")
+hh web auth rotate --passphrase "new-memorable-passphrase" --trust-tailnet
 hh web auth status                              # Inspect enabled / trust_tailnet state
 ```
-This generates a new passphrase and signing secret in `data/web_auth.json` (`0600`) and immediately invalidates all existing session cookies.
+This stores a new salted `scrypt` hash and signing secret in `data/web_auth.json` (`0600`) and immediately invalidates all existing session cookies. *(Omit `--passphrase` to auto-generate a random high-entropy token instead.)*
 
 To check or turn off Funnel:
 - **Check status:** `tailscale funnel status` (on Docker/NAS: `docker exec deploy-tailscale-1 tailscale funnel status`).

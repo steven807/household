@@ -41,9 +41,10 @@ If a device cannot install Tailscale or a VPN (for example, a managed work phone
 1. **Enable web auth *before* turning on Funnel:**
    ```sh
    # Native (or prefix with `docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household`)
-   hh web auth enable --trust-tailnet
+   hh web auth enable --passphrase "your-memorable-passphrase" --trust-tailnet
    ```
-   - Auto-generates a high-entropy household passphrase (or pass `--passphrase "..."`) and stores only its salted `scrypt` hash in gitignored `data/web_auth.json` (`0600`). Takes effect immediately with no restart.
+   - **Choose your own passphrase *(recommended)*:** Passing `--passphrase` with a memorable 3–4 word phrase (8+ characters) is easy to remember and type on a phone, while staying well protected by `scrypt` hashing and login rate-limiting. *(If you omit `--passphrase`, Household auto-generates a random high-entropy token — great if you plan to paste it or use the one-tap `#token=...` link, though less convenient to type by hand.)*
+   - Only the salted `scrypt` hash is stored in gitignored `data/web_auth.json` (`0600`), and the setting takes effect immediately with no restart.
    - **`--trust-tailnet`** (recommended with Tailscale Funnel): devices already on your private Tailscale tailnet skip the login screen automatically, while non-Tailscale Funnel devices sign in once. *(Omit `--trust-tailnet` if you want every device to sign in once, or if using a non-Tailscale reverse proxy like Cloudflare Tunnel / Caddy.)*
 2. **Enable Funnel on Tailscale:**
    - Enable **Funnel** once in the [Tailscale Admin Console → Access Controls](https://login.tailscale.com/admin/acls) if not already enabled.
