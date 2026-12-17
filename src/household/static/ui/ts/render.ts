@@ -355,11 +355,6 @@ export function render(): void {
           : nextList.filter(matchScope);
   const viewTags = collectTagsFromTasks(tagPool);
   syncFilterBarUI(projList, visibleBlockedCount, visibleDoneCount, viewTags);
-  const visibleLists = projList.filter((p) => p.status === "list" && matchScope(p));
-  const tabListsBtn = maybeById("tab-lists");
-  if (tabListsBtn) {
-    tabListsBtn.style.display = visibleLists.length > 0 || app.activeTab === "lists" ? "" : "none";
-  }
 
   if (hasActiveFilter()) {
     // If the user only typed "#" to browse tags with no other filters, keep showing the current tab underneath
@@ -474,7 +469,10 @@ export function render(): void {
   } else {
     const items = projList.filter(matchScope);
     if (!items.length) {
-      content.innerHTML = `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+      content.innerHTML =
+        app.activeTab === "lists"
+          ? `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`
+          : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
       return;
     }
     const renderProjectCard = (p: Project): string => {
@@ -524,7 +522,7 @@ export function render(): void {
     const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
     if (app.activeTab === "lists") {
       if (!listProjs.length) {
-        content.innerHTML = `<div class="empty">No lists yet. Tap "+ Add" to create one.</div>`;
+        content.innerHTML = `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`;
         return;
       }
       content.innerHTML = listProjs.map(renderProjectCard).join("");

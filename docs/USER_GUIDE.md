@@ -56,7 +56,7 @@ Tasks work completely fine on their own with no project at all — you never hav
 ### Bottom Tabs
 - **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
 - **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, **Who**, priority, status, or notes.
-- **Lists:** Appears automatically once you create a **List** (**+ Add → List**). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**.
+- **Lists:** Holds non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**. Tap **+ Add** from the **Lists** tab to create a new list right away.
 
 ### Top Bar
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
