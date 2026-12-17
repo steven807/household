@@ -74,7 +74,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
    - `GEMINI_API_KEY` — optional Google AI Studio key (Tier 1 paid project with a monthly spend cap at `https://ai.studio/spend` recommended). Leave blank to run without the conversational Agent, or see [AGENT.md — Using a Non-Gemini Model](AGENT.md#option-b-switch-models-in-docker-deploydocker-composenasyml) to use Claude, OpenAI, or Ollama instead.
    - `HOUSEHOLD_INBOX_SCAN_MEMBER` — optional member name for the daily pre-filtered Gmail inbox scan.
 3. **Optional — Read-Only Gmail Integration:**
-   - Follow [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional) on a laptop with a browser to authorize `data/gmail_credentials.json` and `data/gmail_token_<member>.json`, copy them into `nas-data/data/`, and ensure UID `1000` can read/refresh them (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json` on Synology).
+   - Follow [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional) on a laptop with a browser to authorize `data/gmail_credentials.json` and `data/gmail_token_<member>.json`, copy them (plus any `data/gmail_policy.json`) into `nas-data/data/`, and ensure UID `1000` can read/refresh them (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json nas-data/data/gmail_policy.json` on Synology).
 4. **Build and start the stack:**
    ```sh
    docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build

@@ -379,7 +379,12 @@ class ReadOnlyGmailClient:
     def _save_token(self, creds: Credentials) -> None:
         self.token_path.parent.mkdir(parents=True, exist_ok=True)
         self.token_path.write_text(creds.to_json(), encoding="utf-8")
-        os.chmod(self.token_path, 0o600)
+        try:
+            os.chmod(self.token_path, 0o600)
+        except OSError:
+            # On Docker bind mounts where the host user owns the token file,
+            # chmod can raise EPERM even when the container UID has write access.
+            pass
 
     def _auth_hint(self) -> str:
         return f"hh gmail auth --member {self.member}" if self.member else "hh gmail auth"
