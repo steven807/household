@@ -1,6 +1,6 @@
 # Household — System Architecture
 
-A private, local-first household task, dependency, and personal agent system for 1..N household members, running on macOS or Linux and accessible exclusively over Tailscale.
+A private, local-first household task, dependency, and personal agent system for 1..N household members, running on Linux, macOS, or Docker/NAS and accessible exclusively over Tailscale.
 
 ---
 
@@ -14,7 +14,7 @@ flowchart TB
         CLI["Terminal (hh / openclaw)"]
     end
 
-    subgraph Mac["macOS Host"]
+    subgraph Host["Host (Linux / macOS / Docker)"]
         TS["Tailscale Serve\nhttps://<host>.<tailnet>.ts.net"]
         WEB["FastAPI Web App (hh-web)\n127.0.0.1:8787 · LaunchAgent"]
         OC["OpenClaw Gateway\nws://127.0.0.1:18789 · LaunchAgent"]
@@ -110,7 +110,7 @@ flowchart TB
 | :--- | :--- |
 | **Network** | `hh-web` binds `127.0.0.1:8787` only; exposed exclusively to your private Tailscale tailnet via `tailscale serve`. |
 | **Gmail** | `gmail.readonly` OAuth scope only; credentials and tokens stored locally with `0600` permissions and excluded by `.gitignore`. |
-| **Push Alerts** | End-to-end encrypted (RFC 8291 ECDH + VAPID) between your Mac and Apple APNs; VAPID private key stored in `data/vapid_keys.json` (`0600`). |
+| **Push Alerts** | End-to-end encrypted (RFC 8291 ECDH + VAPID) between your host and Apple APNs / Android FCM; VAPID private key stored in `data/vapid_keys.json` (`0600`). |
 | **Version Control** | `.gitignore` excludes `data/*.db*`, `data/backups/`, `data/household_config.json`, `data/vapid_keys.json`, `data/gmail_*.json`, `ops/`, `.venv/`, and `exports/`. |
 
 ---
@@ -119,4 +119,4 @@ flowchart TB
 - **OpenClaw Gateway:** LaunchAgent `ai.openclaw.gateway` (`openclaw status`, `openclaw gateway restart`, `openclaw logs --limit 40`).
 - **Household Web Dashboard:** LaunchAgent `com.household.web` (`launchctl kickstart -k "gui/$(id -u)/com.household.web"`, logs at `~/Library/Logs/household-web.log`).
 - **Tailscale Serve:** Persists across sleep, Wi-Fi changes, and reboots (`/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status`).
-- **Automated setup:** See [INSTALL.md](INSTALL.md) (`.venv/bin/hh init` + `.venv/bin/hh web start`) for full macOS and Linux host setup.
+- **Automated setup:** See [INSTALL-DOCKER.md](INSTALL-DOCKER.md) for Docker / Synology NAS or [INSTALL.md](INSTALL.md) (`.venv/bin/hh init` + `.venv/bin/hh web start`) for native Linux and macOS host setup.

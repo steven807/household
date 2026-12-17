@@ -33,6 +33,14 @@ def detect_local_timezone() -> str:
                 return validate_timezone(candidate).key
     except Exception:
         pass
+    etc_timezone = Path("/etc/timezone")
+    try:
+        if etc_timezone.is_file():
+            candidate = etc_timezone.read_text(encoding="utf-8").strip()
+            if candidate:
+                return validate_timezone(candidate).key
+    except Exception:
+        pass
     return "UTC"
 
 
@@ -305,7 +313,7 @@ def run_init_wizard(
         else:
             detected_url = detect_tailscale_url() or ""
             hint = f" [{detected_url}]" if detected_url else " (e.g. https://host.tailnet.ts.net, or leave blank)"
-            entered = input_fn(f"Tailscale HTTPS URL for iPhone push alerts{hint}: ").strip() or detected_url
+            entered = input_fn(f"Tailscale HTTPS URL for push alerts (iOS/Android){hint}: ").strip() or detected_url
             resolved_subject = entered or None
     else:
         resolved_subject = vapid_subject.strip() or None

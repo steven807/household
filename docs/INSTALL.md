@@ -1,73 +1,29 @@
-# Installing & Configuring Household
+# Installing & Configuring Household (Linux & macOS)
 
-This guide covers a clean installation of **Household** on macOS (Apple Silicon or Intel), along with real-world setup glitches and guardrails we discovered in production.
+This guide covers a native installation of **Household** on **Linux or macOS** (no Docker required), along with real-world setup glitches and guardrails from production.
 
-> Prefer an automated setup on a fresh host? Run `.venv/bin/hh init` (interactive wizard) and `.venv/bin/hh web start` after cloning the repo.
-
----
-
-## Quick Try with Docker (Core Web & PWA)
-
-To try Household's task, project, dependency, and PWA experience without installing Python, Node, or OpenClaw on your host:
-
-```zsh
-git clone <repo-url> household
-cd household
-HOUSEHOLD_MEMBERS="Alice,Bob" docker compose up --build
-```
-
-Then open **`http://localhost:8787`** in your browser. State is persisted in the `household-data` Docker volume (`/data`), and `HOUSEHOLD_MEMBERS` auto-creates `household_config.json` on first boot (it never overwrites an existing config). You can also run CLI commands inside the container:
-
-```zsh
-docker compose exec household hh next
-```
-
-### Accessing the container from your phone (why HTTPS / Tailscale matters)
-
-- **Same computer (`http://localhost:8787`):** Works out of the box — browsers treat `localhost` as a secure context, so you can try the full web UI immediately.
-- **Phone on home Wi-Fi (`http://<your-host-ip>:8787`):** The web UI will load in a regular browser tab while you are on your home network, **but** mobile browsers (iOS Safari and Android Chrome) require **HTTPS** for Service Workers, offline caching, Home Screen PWA installation, and Web Push notifications — and plain LAN IPs stop working once you leave home.
-- **Phone anywhere with Tailscale (recommended):** Because `docker-compose.yml` publishes port `8787` on your host, if you already run Tailscale on that host (with MagicDNS and HTTPS Certificates enabled in the Tailscale admin console), a single host command gives the container a private, trusted HTTPS URL:
-  ```zsh
-  tailscale serve --bg 8787
-  ```
-  Open the resulting `https://<host>.<tailnet>.ts.net` URL on your phone (with Tailscale connected) to install Household to your Home Screen and enable Push Alerts — both at home and on cellular, with no public ports exposed. *(Tip: once Tailscale Serve is enabled, you can change the port mapping in `docker-compose.yml` to `127.0.0.1:8787:8787` so it isn't exposed on your local LAN. If you don't use Tailscale, any HTTPS reverse proxy such as Caddy or Nginx fronting port `8787` works the same way.)*
-
-*(The base container runs Household Core without the optional OpenClaw AI Agent or Gmail monitor — follow the full container stack below or the native host installation if you want the conversational agent, Tailscale HTTPS sidecar, and automated monitors.)*
-
-### Full Container Stack (Synology NAS / Self-Hosted Docker)
-
-For an always-on NAS or Linux server (such as a Synology DS920+ with Container Manager), [deploy/docker-compose.nas.yml](../deploy/docker-compose.nas.yml) runs the complete stack in three memory-capped containers (~450–550 MB RAM total):
-
-- **`tailscale`** — dedicated Tailscale HTTPS sidecar (`https://<TS_HOSTNAME>.<tailnet>.ts.net`) using [deploy/tailscale-serve.json](../deploy/tailscale-serve.json), no host Tailscale package required.
-- **`household`** (`target: full`) — `hh-web` + minimal OpenClaw gateway (`tools.profile = "minimal"`, `hh-mcp` registered, inference offloaded to Gemini in the cloud).
-- **`scheduler`** (`target: core`) — runs `hh monitor loop` for 5-minute reminders/Morning Briefing, 15-minute Gmail blocker checks (when Gmail tokens are present), optional daily inbox scan, and daily SQLite hot backups.
-
-```zsh
-cp deploy/env.nas.example .env
-# Edit .env: set TS_AUTHKEY, TS_HOSTNAME, HOUSEHOLD_MEMBERS, and optional GEMINI_API_KEY
-docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build
-```
-
-*(On Synology DSM, you can either run this via Container Manager → Projects or `sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build` over SSH. Keep `nas-data/` on a local NAS volume, never an NFS/SMB mount.)*
+> **Prefer Docker / Synology NAS?** See [INSTALL-DOCKER.md](INSTALL-DOCKER.md) for container-based setup (both a 1-command Core trial and the full Tailscale + OpenClaw + Scheduler stack).
+>
+> **Automated native onboarding:** Run `.venv/bin/hh init` (interactive wizard) and `.venv/bin/hh web start` after cloning the repo.
 
 ---
 
 ## 1. Prerequisites
 
-- **macOS** (Apple Silicon or Intel, macOS 15 Sequoia or newer)
-- **Homebrew** (`/opt/homebrew/bin` on Apple Silicon, `/usr/local/bin` on Intel)
-- **Python 3.11+ & `uv`** (`brew install uv`)
-- **Node.js v24 LTS+** (`brew install node`)
-- **Jujutsu (`jj`)** (`brew install jj`) — optional, for version control
-- **Tailscale** (`brew install --cask tailscale`) — signed into your private tailnet with **MagicDNS** and **HTTPS Certificates** enabled in the Tailscale admin console
-- **OpenClaw** (`npm install -g openclaw`)
-- **Google AI Studio API key** (Tier 1 paid billing recommended; see [Glitches & Gotchas](#6-known-glitches--gotchas) below)
+- **Linux or macOS** (`x86_64` or `arm64`)
+- **Python 3.11+ & `uv`** ([astral.sh/uv](https://docs.astral.sh/uv/) or `brew install uv`)
+- **Tailscale** ([tailscale.com/download](https://tailscale.com/download)) — signed into your private tailnet with **MagicDNS** and **HTTPS Certificates** enabled in the Tailscale admin console
+- **Optional — for the conversational AI Agent:**
+  - **Node.js v24 LTS+** (`brew install node` on macOS, or NodeSource / system package on Linux)
+  - **OpenClaw** (`npm install -g openclaw`)
+  - **Google AI Studio API key** (Tier 1 paid billing recommended; see [Glitches & Gotchas](#6-known-glitches--gotchas) below)
+- **Optional — for development:** Jujutsu (`jj`) or `git`
 
 ---
 
 ## 2. Clone & Install Python Environment
 
-```zsh
+```sh
 mkdir -p ~/src
 # Clone the repository into any directory you prefer
 git clone <repo-url> household
@@ -80,7 +36,7 @@ uv sync --extra dev
 .venv/bin/hh init
 ```
 
-> **Note:** Never copy `.venv/` between Apple Silicon (`arm64`) and Intel (`x86_64`) Macs — always run `uv sync --extra dev` fresh on the target machine.
+> **Note:** Never copy `.venv/` between different OSes or CPU architectures (`arm64` vs. `x86_64`) — always run `uv sync --extra dev` fresh on the target machine.
 >
 > **Household config:** `hh init` writes `data/household_config.json` (see `deploy/household_config.example.json`) with your configured `"members"` and `"admin"`. The `"Shared"` scope is always built-in.
 
@@ -88,8 +44,8 @@ uv sync --extra dev
 
 ## 3. Start `hh-web` as a Background Service + Tailscale HTTPS
 
-1. Install and start `hh-web` (automatically installs a macOS **LaunchAgent** from `deploy/com.household.web.plist` on macOS, or a **systemd user service** from `deploy/household-web.service` on Linux):
-   ```zsh
+1. Install and start `hh-web` (automatically installs a **systemd user service** from `deploy/household-web.service` on Linux, or a macOS **LaunchAgent** from `deploy/com.household.web.plist` on macOS):
+   ```sh
    .venv/bin/hh web start
    .venv/bin/hh web status
    curl -s http://127.0.0.1:8787/api/health
@@ -97,13 +53,13 @@ uv sync --extra dev
    ```
    *(On Linux, run `loginctl enable-linger "$USER"` once so the user service stays up after logout. On other OSes, run `.venv/bin/hh-web` directly.)*
 2. Expose `127.0.0.1:8787` over HTTPS **only** to your private Tailscale tailnet:
-   ```zsh
+   ```sh
    tailscale serve --bg 8787
    tailscale serve status
    ```
-3. On each iPhone (connected to Tailscale):
-   - Open `https://<your-mac>.<your-tailnet>.ts.net` in Safari.
-   - Tap **Share → Add to Home Screen**.
+3. On each phone (connected to Tailscale):
+   - Open `https://<your-host>.<your-tailnet>.ts.net` in **Safari** (iOS) or **Chrome** (Android).
+   - Install to your Home Screen (**iOS:** Share → **Add to Home Screen**; **Android:** ⋮ → **Install app**).
    - Open the installed PWA, tap **⚙ Preferences**, select your name, and tap **Enable Alerts**.
    - **Recommended iOS notification settings** (so alerts don't disappear before you see them): open iPhone **Settings → Notifications → Household**, enable **Lock Screen**, **Notification Center**, and **Sounds**, and change **Banner Style** from **Temporary** to **Persistent** so banners stay on screen until tapped or swiped away.
 
@@ -184,7 +140,7 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
    ```
    - Each member signs into their own Google account in the browser window. *(On the unverified personal app warning screen, click **Advanced → Go to `<app>` (unsafe) → Continue**.)*
    - Tokens are saved separately as `data/gmail_token_<member>.json` with `0600` permissions.
-   - If your host is headless (e.g., a Mac mini without a display), you can run `hh gmail auth --member <Name>` on a laptop with the same `data/gmail_credentials.json` and `scp` the resulting `data/gmail_token_<name>.json` (`chmod 600`) to `$REPO_DIR/data/` on the host.
+   - If your host is headless (e.g., a Linux server or Mac mini without a display), you can run `hh gmail auth --member <Name>` on a laptop with the same `data/gmail_credentials.json` and `scp` the resulting `data/gmail_token_<name>.json` (`chmod 600`) to `$REPO_DIR/data/` on the host.
 5. Verify who is connected:
    ```zsh
    .venv/bin/hh gmail status

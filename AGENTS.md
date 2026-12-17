@@ -10,7 +10,7 @@ This file gives AI coding sessions repository-specific context, code invariants,
 - **What this is:** A private, local-first household task, dependency, and personal agent system for 1..N household members (CLI + zero-CDN PWA + OpenClaw MCP agent).
 - **Overview:** See [docs/OVERVIEW.md](docs/OVERVIEW.md).
 - **Architecture:** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system diagram, data model, and runtime services.
-- **Installation & Gotchas:** See [docs/INSTALL.md](docs/INSTALL.md) for setup instructions (`hh init`) and known OpenClaw/Gmail/APNs glitches.
+- **Installation & Gotchas:** See [docs/INSTALL-DOCKER.md](docs/INSTALL-DOCKER.md) for Docker/NAS setup and [docs/INSTALL.md](docs/INSTALL.md) for native Linux/macOS setup (`hh init`) and known OpenClaw/Gmail/APNs glitches.
 
 ## 2. Hard Conventions & Invariants
 
