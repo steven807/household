@@ -18,7 +18,7 @@ This guide covers a native installation of **Household** directly on a **Linux o
 - **Optional — for the conversational AI Agent:**
   - **Node.js v24 LTS+** (`brew install node` on macOS, or NodeSource / system package on Linux)
   - **OpenClaw** (`npm install -g openclaw`)
-  - **Google AI Studio API key** (Tier 1 paid billing recommended; see [INSTALL.md — Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas))
+  - **Google AI Studio API key** (Tier 1 paid billing recommended; see [INSTALL.md — Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas), or [AGENT.md](AGENT.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp) to use Claude, OpenAI, or Ollama instead)
 - **Optional — for development:** Jujutsu (`jj`) or `git`
 
 ---
@@ -64,7 +64,7 @@ uv sync --extra dev
 
 ## 4. Configure OpenClaw (Optional AI Agent + Zero-LLM Monitors)
 
-1. **Store your Gemini API key** in `~/.openclaw/.env` (`0600` permissions — works in both `bash` and `zsh`):
+1. **Store your Gemini API key** in `~/.openclaw/.env` (`0600` permissions — works in both `bash` and `zsh`; using Claude, OpenAI, or Ollama instead? See [AGENT.md — Switch models in OpenClaw](AGENT.md#option-a-switch-models-in-openclaw-native-linux--macos)):
    ```sh
    mkdir -p ~/.openclaw/workspace
    printf "Paste GEMINI_API_KEY: " && stty -echo && read -r NEW_KEY && stty echo && echo ""

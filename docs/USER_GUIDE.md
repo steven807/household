@@ -1,0 +1,97 @@
+# Household User Guide
+
+> **TL;DR:** Household organizes work into **Next** (only tasks you can act on right now), **Projects** (active goals), and **Lists** (non-todo collections like movies or restaurants). Use **Filter** to search, slice by `#tag`, or switch to **Upcoming / Blocked / Done**; tap any task to manage its **Notes**, **Checklist**, **Blockers**, and **Schedule**; and open **⚙ Preferences** to switch **Detailed / Compact** density, read **Past Alerts**, configure your **Morning Briefing**, or recover items from **Trash**.
+
+---
+
+## Navigation & Core Views
+
+### Bottom Tabs
+- **Next:** Shows only tasks that are actionable right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
+- **Projects:** Shows your projects with open-task counts. Tap a project card to view its tasks (with an inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, scope, priority, status, or notes.
+- **Lists:** Appears automatically when you have at least one **List** (a project with status set to `List`). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they never clutter **Next**, **Blocked**, or your **Morning Briefing**.
+
+### Top Bar
+- **Connection dot:** Green when live-synced with your Household server; orange when offline.
+- **Filter:** Opens the unified search, chip-filter, and view bar.
+- **Agent:** Opens the optional conversational AI assistant (see [AGENT.md](AGENT.md)).
+- **+ Add:** Creates a new **Task**, **Project**, or **List** from anywhere.
+- **⚙ Preferences:** Device member identity, list density, push alerts, Morning Briefing, Developer tools, and Trash.
+
+---
+
+## Working with Tasks
+
+- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Filter → Done** and tap a green checkmark to reopen it anytime.
+- **Inline Quick-Add:** Inside any open project or list, type directly into the quick-add row at the top to add items rapidly. Type `#` to autocomplete existing `#tags` right inside the title.
+- **Scopes (`1..N` Members + `Shared`):** Every task and project belongs either to a specific household member or to `Shared`. New tasks default to your personal scope — or `Shared` when added inside a `Shared` project. You can move a project and its tasks between scopes from the project edit sheet.
+
+---
+
+## Unified Filter Bar & Views
+
+Tap **Filter** in the top bar to combine any of the following at once:
+
+- **Search & Chips:** Type text to search titles, summaries, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project** chip together.
+- **Views:**
+  - **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
+  - **Blocked:** Shows tasks waiting on another task, a future date, or an incoming email — including visual flags if a prerequisite task's project is on hold, cancelled, or deleted.
+  - **Done:** Shows completed tasks (or includes completed tasks alongside your current filter) so you can review or reopen them.
+
+---
+
+## Task Details Sheet
+
+Tap any task card to open its detail sheet. The top section holds **Title**, **Summary**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Scope**, **Due by**, **Project**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
+
+Below the quick properties are four tabs:
+
+### 1. Notes
+- Supports Markdown (`**bold**`, bullet lists, links).
+- Automatically turns URLs, email addresses, phone numbers, and dates into tappable links (tapping a date opens Google Calendar).
+- Tap anywhere on the rendered preview (or tap **Edit**) to switch into the editor.
+
+### 2. Checklist
+- Switch each checklist between two modes:
+  - **• List** *(unordered — great for groceries or packing)*: Checked items sink to the bottom, and a **Clear checked** button cleans them up in one tap.
+  - **1. Steps** *(ordered — great for procedures)*: Items stay numbered in sequence when checked, with **↑ / ↓** buttons to reorder.
+- Add multiple items at once by separating them with commas (e.g., `milk, eggs, olive oil`), and tap any item to rename it inline.
+- Checklist edits are applied atomically per item, so two people checking off groceries at the same time won't overwrite each other.
+
+### 3. Blockers
+Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
+- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you **Waive** a blocker in one tap if plans change.
+- **Date:** Hide/block the task until a specific calendar date.
+- **Email:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you.
+
+### 4. Schedule
+- **Hide until:** Defer a task until a future date so it stays out of **Next** until you're ready.
+- **Remind me at:** Schedule a timezone-aware push notification at a specific date and time.
+- **Repeat:** Set **Daily**, **Weekly**, **Monthly**, or **Yearly** recurrence, with custom intervals (**Every N**), **On schedule** vs. **After completion** rolling, and **Show early** (reveal the next occurrence *N* days before it's due).
+- **Undo last completion:** If you accidentally checked off a recurring task and rolled it to the next cycle, open **Schedule** and tap **Undo last completion** to roll it back.
+
+---
+
+## Preferences (`⚙`)
+
+- **Who is using this device?** Sets your active member identity (remembered on this device) for default scoping, push alerts, Morning Briefing, and Agent sessions.
+- **List density (`Detailed` / `Compact`):**
+  - **Detailed** *(default)* shows task summaries, project/due/blocker metadata pills, and full-size cards.
+  - **Compact** hides summaries and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
+- **Push Alerts (this device):** Tap **Enable Alerts** to subscribe this phone or browser to Web Push notifications (once enabled, tap again anytime to send a test alert).
+- **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
+- **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
+- **Developer:**
+  - **Show IDs:** Displays subtle `t-N`, `p-N`, and `d-N` IDs on cards (handy if you also use the `hh` CLI).
+  - **Events:** Filterable audit log (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which monitor — changed it.
+- **Trash:** Deleting a task or project moves it to soft-delete **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
+- **Reload App:** Forces a fresh reload of the PWA shell and cached data.
+
+---
+
+## Offline Support & Live Sync
+
+- **Real-time sync:** Changes made by any household member, the Agent, or the CLI push to open browsers and phones automatically over Server-Sent Events (SSE). You can also **pull down to refresh** at the top of any list.
+- **Offline queueing:** If your server is temporarily unreachable, an orange banner appears at the top. You can keep checking off tasks, adding items, and typing Agent messages — edits and Agent questions queue separately on your device and sync automatically when reconnected (with **Retry** / **Clear** controls if needed).
+- **Conflict protection:** If two people edit the same task simultaneously, Household detects the stale edit and prompts before overwriting newer changes.
+- **Android Back gesture:** Swiping Back on Android dismisses open modals, detail sheets, and the Agent sheet cleanly instead of exiting the app.

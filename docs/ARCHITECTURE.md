@@ -77,7 +77,7 @@ flowchart TB
 - **Markdown Export (`exporter.py`) & Hot Backups (`backup.py`):** Renders `exports/index.md`, `exports/next-actions.md`, and `exports/projects/<title>.md` on demand, and `hh backup run` performs verified online SQLite hot backups into `data/backups/` with 14-day rotation.
 
 ### OpenClaw Integration (`mcp_server.py` + `~/.openclaw/`)
-- **LLM Backend:** Google Gemini API (`google/gemini-4-hydrogen` primary, `google/gemini-4-neon` fallback), authenticated via `~/.openclaw/.env` (`GEMINI_API_KEY`).
+- **LLM Backend:** Default Google Gemini API (`google/gemini-4-hydrogen` primary, `google/gemini-4-neon` fallback), authenticated via `~/.openclaw/.env` (`GEMINI_API_KEY`). Household itself is model-agnostic — see [AGENT.md](AGENT.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp) for Claude, OpenAI, Ollama, or direct MCP setups.
 - **MCP Server (`household`):** Registered via `openclaw mcp set household` over stdio (`hh-mcp`), exposing tools covering projects, tasks, `#tags`, atomic checklists, dependencies, Trash/restore, scope moves, Markdown export, read-only Gmail search/read (with prompt-injection framing), blocker monitor runs, and Web Push notifications.
 - **Interactive MCP vs. Local Python API:** OpenClaw stays sandboxed to MCP tools (`tools.profile = "minimal"`, no shell/filesystem access) to minimize prompt-injection blast radius during chat and email triage. For bulk imports or migrations, local scripts or coding agents can call `HouseholdEngine` directly in Python (`.venv/bin/python3`) using the same validated, `activity_log`-audited operations (see `hh skill --api`).
 - **Sender-Aware Scoping:**
@@ -85,7 +85,7 @@ flowchart TB
   - Web UI `/api/agent` isolates conversations into separate OpenClaw session keys (`agent:main:web-<member>`) and prefixes `[Sender: <name>]`.
 
 ### "Next Actions" Web Dashboard & Mobile PWA (`web.py`, `static/`)
-- **Minimal Stack:** FastAPI + single-file HTML/CSS/JS with zero external CDN requests (**Next / Projects / Lists** tabs, unified **Filter** bar with Project, `#tag`, text search, and **Upcoming / Blocked / Done** views, ordered/unordered checklists, Trash, and Developer/Event Log sheet).
+- **Minimal Stack:** FastAPI + modular TypeScript/CSS/HTML (`src/household/static/ui/`, compiled via `esbuild` and assembled in memory with `ETag` caching by `ui.py`) with zero external CDN requests (**Next / Projects / Lists** tabs, unified **Filter** bar with Project, `#tag`, text search, and **Upcoming / Blocked / Done** views, Detailed/Compact list density, ordered/unordered checklists, Past Alerts, Trash, and Developer/Event Log sheet).
 - **PWA + Native Web Push (`notifications.py`, `sw.js`, `manifest.webmanifest`):**
   - Served over Tailscale Serve HTTPS (`https://<host>.<tailnet>.ts.net`), enabling iOS Home Screen installation and native lock-screen Web Push alerts (plus desktop browser push).
   - Tapping a push notification opens directly into the Household PWA (one-app experience for alerts + replies).

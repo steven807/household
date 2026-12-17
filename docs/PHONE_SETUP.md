@@ -56,3 +56,5 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
   - *"What are we still waiting on for the insurance claim?"*
   - *"Remind me to call the dentist next Monday"*
 - **If you see an orange "Offline" banner:** Your household server is temporarily unreachable. You can still check things off, add tasks, or queue questions — they'll sync automatically once reconnected.
+
+> Want the full tour of every feature (Compact list density, ordered vs. unordered checklists, Markdown auto-links, recurring schedules, blockers, Trash, and Developer tools)? See the **[User Guide](USER_GUIDE.md)**.

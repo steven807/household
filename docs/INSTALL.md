@@ -2,7 +2,7 @@
 
 > **TL;DR — What to expect & how long it takes:**
 > - **Quick local trial (Docker):** ~2 minutes — one command, no accounts or API keys (`http://localhost:8787`).
-> - **Full private server (Docker/NAS or Native Linux/macOS):** ~10–15 minutes — install Household + free Tailscale HTTPS (optional: add a Gemini API key for the conversational AI Agent).
+> - **Full private server (Docker/NAS or Native Linux/macOS):** ~10–15 minutes — install Household + free Tailscale HTTPS (optional: add a Gemini or other LLM API key for the conversational AI Agent — see [AGENT.md](AGENT.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)).
 > - **Each phone (iOS or Android):** ~2 minutes — install Tailscale, add to Home Screen, tap **Enable Alerts**.
 > - **Optional read-only Gmail:** +5–10 minutes one-time Google Cloud OAuth setup.
 
