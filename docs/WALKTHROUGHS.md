@@ -20,14 +20,14 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
    - **Inline quick-add (great for rapid capture):** Tap **Projects** in the bottom bar, tap your *Weekend Yard Work* card to open it, and type directly into the quick-add box at the top — for example, `Spread mulch around front beds #yard`. Typing `#` pops up existing tags so you can reuse them with a tap. Hit **Add**.
 
 4. **Search and filter**
-   - Tap **Filter** in the top bar.
+   - Tap **Find** in the top bar.
    - Type `mulch` to find both tasks, or tap a `#tag` chip to narrow by tag.
-   - Tap **Upcoming** under **Views** to see scheduled tasks grouped by due date. Tap **×** to clear the filter when you're done.
+   - Tap **Upcoming** under **Views** to see scheduled tasks grouped by due date. Tap **×** to clear when you're done.
 
 5. **Finish a task (and undo or reopen)**
    - Switch to **Next** in the bottom bar and tap the circular **checkmark** on the right side of *Buy mulch*.
    - It turns green and slides off your **Next** list — a brief **Undo** banner appears at the bottom in case you tapped by mistake.
-   - Want to reopen something you finished earlier? Tap **Filter → Done** and tap its green checkmark.
+   - Want to reopen something you finished earlier? Tap **Find → Done** and tap its green checkmark.
 
 6. **Try the Agent *(optional)***
    - If your server has the AI Agent enabled, tap **Agent** in the top bar and try a plain-English request like *"Add a shared task to schedule the roof inspection next Friday"* or *"What's due this week?"*. See the [Agent Guide](AGENT.md) for more ideas.
@@ -62,7 +62,7 @@ One of Household's most useful habits is hiding tasks you *can't* do yet so **Ne
    - Tap *Spread mulch around front beds*, switch to the **Blockers** tab, leave it on **Task**, search for *Buy mulch*, tap **+ Add**, and tap **Save**.
 2. **See the effect in `Next` and `Blocked`**
    - Open **Next**: *Buy mulch* is visible and ready; *Spread mulch* is hidden.
-   - Tap **Filter → Blocked**: *Spread mulch* appears there with a badge showing it's waiting on *Buy mulch*.
+   - Tap **Find → Blocked**: *Spread mulch* appears there with a badge showing it's waiting on *Buy mulch*.
    - Tap *Buy mulch* — notice the **Needed by** badge next to its title showing that *Spread mulch* is waiting on it.
 3. **Complete the prerequisite**
    - Tap the checkmark on *Buy mulch*. *Spread mulch* automatically unblocks and appears in **Next** (and if it's assigned to another household member, they receive a push notification that it's ready!).
@@ -115,15 +115,15 @@ Household separates **Projects** (work you want to finish) from **Lists** (ongoi
 
 ## 6. Search, Filters & Views
 
-Everything you need to find tasks, slice by `#tag`, or look ahead is combined in the **Filter** bar at the top of the app.
+Everything you need to find tasks, slice by `#tag`, or look ahead is combined under **Find** in the top bar.
 
 1. **Free-text search across everything**
-   - Tap **Filter** in the top bar and type a word (e.g., `mulch` or `plumber`).
+   - Tap **Find** in the top bar and type a word (e.g., `mulch` or `plumber`).
    - Household searches across task titles, notes, and checklist items — and when you're searching plain text, matching **Projects** and **Lists** appear at the top too.
 
 2. **Browse & stack `#tag` chips**
    - Clear the box and type just `#` — a picker appears listing your existing `#tags`. Tap one (or tap any `#tag` pill right on a task card) to add it as a filter chip.
-   - You can combine multiple `#tags`, a **Project / List** chip (automatically added when you tap **Filter** while inside a project or list), and a search word all at the same time.
+   - You can combine multiple `#tags`, a **Project / List** chip (automatically added when you tap **Find** while inside a project or list), and a search word all at the same time.
 
 3. **Explore `Upcoming`, `Blocked`, and `Done`**
    - Under **Views** in the filter bar, tap **Upcoming** to see scheduled tasks grouped chronologically by due date — anything more than 7 days out is tucked into a collapsible **Later** toggle so your immediate week stays clear.

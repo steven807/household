@@ -13,7 +13,7 @@ This guide is a complete reference to the Household web and mobile app. If you'r
 
 ### Top Bar
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
-- **Filter:** Opens the unified search, chip-filter, and view bar.
+- **Find:** Opens the search bar, `#tag` filter chips, and **Upcoming / Blocked / Done** views.
 - **Agent:** Opens the optional conversational AI assistant (see the [Agent Guide](AGENT.md)).
 - **+ Add:** Creates a new **Task**, **Project**, or **List** from anywhere.
 - **⚙ Preferences:** Device member identity, list density, push alerts, Morning Briefing, Developer tools, and Trash.
@@ -55,15 +55,15 @@ Setting **Who** to `Shared` makes a List visible and editable by everyone in the
 
 ## Working with Tasks
 
-- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Filter → Done** and tap a green checkmark to reopen it anytime.
+- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Find → Done** and tap a green checkmark to reopen it anytime.
 - **Inline Quick-Add:** Inside any open project or list, type directly into the quick-add row at the top to add items rapidly. Type `#` to autocomplete existing `#tags` right inside the title.
 - **Who (Household Members + `Shared`):** Every task, project, and list is assigned to a specific household member or to `Shared` via the **Who** field. New tasks default to you — or `Shared` when added inside a `Shared` project. You can reassign a project and its tasks together from the project edit sheet.
 
 ---
 
-## Unified Filter Bar & Views
+## Find, Search & Views
 
-Tap **Filter** in the top bar to combine any of the following at once:
+Tap **Find** in the top bar to combine any of the following at once:
 
 - **Search & Chips:** Type text to search titles, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project / List** chip together.
 - **Views:**
