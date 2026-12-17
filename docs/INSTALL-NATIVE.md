@@ -10,7 +10,7 @@ This guide covers a native installation of **Household** directly on a **Linux o
 
 - **Linux or macOS** (`x86_64` or `arm64`)
 - **Python 3.11+ & `uv`** ([astral.sh/uv](https://docs.astral.sh/uv/) or `brew install uv`)
-- **Tailscale** ([tailscale.com/download](https://tailscale.com/download)) — signed into your private tailnet with **MagicDNS** and **HTTPS Certificates** enabled in the Tailscale admin console
+- **Tailscale** — new to Tailscale? See [Private HTTPS with Tailscale](INSTALL.md#private-https-with-tailscale-free-personal-plan) in [INSTALL.md](INSTALL.md) (free personal plan, MagicDNS + HTTPS Certificates enabled)
 - **Optional — for the conversational AI Agent:**
   - **Node.js v24 LTS+** (`brew install node` on macOS, or NodeSource / system package on Linux)
   - **OpenClaw** (`npm install -g openclaw`)
@@ -60,10 +60,10 @@ uv sync --extra dev
 
 ## 4. Configure OpenClaw (Optional AI Agent + Zero-LLM Monitors)
 
-1. **Store your Gemini API key** in `~/.openclaw/.env` (`0600` permissions):
+1. **Store your Gemini API key** in `~/.openclaw/.env` (`0600` permissions — works in both `bash` and `zsh`):
    ```sh
    mkdir -p ~/.openclaw/workspace
-   read -rsp "Paste GEMINI_API_KEY: " NEW_KEY && echo ""
+   printf "Paste GEMINI_API_KEY: " && stty -echo && read -r NEW_KEY && stty echo && echo ""
    printf 'GEMINI_API_KEY=%s\n' "$NEW_KEY" > ~/.openclaw/.env
    chmod 600 ~/.openclaw/.env
    unset NEW_KEY

@@ -51,7 +51,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
 
 ### Setup Steps
 
-0. **Tailscale prerequisite:** In the [Tailscale Admin Console → DNS](https://login.tailscale.com/admin/dns), ensure both **MagicDNS** and **HTTPS Certificates** are enabled for your tailnet.
+0. **Tailscale prerequisite:** New to Tailscale? Follow the 3-minute [Private HTTPS with Tailscale](INSTALL.md#private-https-with-tailscale-free-personal-plan) setup in [INSTALL.md](INSTALL.md) (ensuring **MagicDNS** and **HTTPS Certificates** are enabled in the Tailscale Admin Console).
 1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite WAL requires local locking). Because the `household` and `scheduler` containers run as non-root UID `1000`, make the mounted data directories writable by UID `1000`:
    ```sh
    git clone https://github.com/steven807/household.git
@@ -70,21 +70,21 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
    - `GEMINI_API_KEY` — optional Google AI Studio key (Tier 1 paid project with a monthly spend cap at `https://ai.studio/spend` recommended). Leave blank to run without the conversational Agent.
    - `HOUSEHOLD_INBOX_SCAN_MEMBER` — optional member name for the daily pre-filtered Gmail inbox scan.
 3. **Optional — Read-Only Gmail Integration:**
-   - Follow [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional) on a machine with a browser to authorize `data/gmail_credentials.json` and `data/gmail_token_<member>.json`, then copy them into `nas-data/data/`.
+   - Follow [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional) on a laptop with a browser to authorize `data/gmail_credentials.json` and `data/gmail_token_<member>.json`, copy them into `nas-data/data/`, and ensure UID `1000` can read/refresh them (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json` on Synology).
 4. **Build and start the stack:**
    ```sh
    docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build
    ```
    *(On Synology DSM, you can either run this via **Container Manager → Projects** or `sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build` over SSH.)*
 5. **Open the PWA:**
-   - Visit `https://<TS_HOSTNAME>.<your-tailnet>.ts.net` (the very first HTTPS request takes ~10–15 seconds while Tailscale provisions a Let's Encrypt certificate).
+   - Visit `https://<TS_HOSTNAME>.<your-tailnet>.ts.net` (the very first HTTPS request takes ~10–15 seconds while Tailscale provisions a Let's Encrypt certificate; on low-power NAS hardware, `openclaw gateway` may also take ~35–45 seconds after container start before the **Agent** tab is ready).
    - Follow [PHONE_SETUP.md](PHONE_SETUP.md) to install to your iOS or Android Home Screen and enable Push Alerts.
 
 ### Rebuilding & Migrating Data
 
 - **Fast code rebuilds:** [Dockerfile](../Dockerfile) caches Python dependencies (`core-base`) and Node.js 24 + OpenClaw (`full-base`) *before* `COPY src/ ./src/`. The initial build takes ~2–3 minutes; subsequent code/UI rebuilds reuse those cached layers and finish in ~10–15 seconds.
-- **Migrating an existing database:** Create a clean SQLite hot backup (`hh backup run` or Python `sqlite3.Connection.backup`), stop `household` and `scheduler`, copy `household.db`, `household_config.json`, and any `gmail_*.json` files into `nas-data/data/` (**skip `vapid_keys.json`** so the new host generates a keypair matching its own Tailscale HTTPS origin), and start the containers back up.
+- **Migrating an existing database:** Create a clean SQLite hot backup (`hh backup run` or Python `sqlite3.Connection.backup`), stop `household` and `scheduler`, copy `household.db`, `household_config.json`, and any `gmail_*.json` files into `nas-data/data/` (**skip `vapid_keys.json`** so the new host generates a keypair matching its own Tailscale HTTPS origin), make sure UID `1000` can write `household.db` and `gmail_token_*.json` (`sudo chown 1000:1000 ...` or `chmod 666 ...`), and start the containers back up.
 - **Running CLI commands against the container:**
   ```sh
-  docker compose -f deploy/docker-compose.nas.yml exec household hh next
+  docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next
   ```

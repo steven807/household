@@ -11,6 +11,25 @@ Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requir
 
 ---
 
+## Private HTTPS with Tailscale (Free Personal Plan)
+
+Household is designed to stay private — never exposed to the public internet — while still being reachable from your phones on Wi-Fi or cellular with real HTTPS certificates (which iOS Safari and Android Chrome require for Home Screen PWA install and Web Push alerts).
+
+The easiest way to do this is **[Tailscale](https://tailscale.com/)** (a free personal WireGuard mesh VPN with zero router port-forwarding):
+
+1. **Create a free Tailscale account** at [tailscale.com](https://tailscale.com/) (sign in with Apple, Google, Microsoft, or GitHub).
+2. **Enable MagicDNS and HTTPS Certificates** in the [Tailscale Admin Console → DNS](https://login.tailscale.com/admin/dns):
+   - Turn on **MagicDNS** (this assigns your tailnet a private domain like `tail12345.ts.net`, shown at the top of the DNS page).
+   - Scroll down and click **Enable HTTPS** so Tailscale can automatically issue free Let's Encrypt TLS certificates for `https://<machine>.<your-tailnet>.ts.net`.
+3. **Connect your host:**
+   - **Docker full stack:** Generate a non-ephemeral auth key in [Tailscale Admin Console → Settings → Keys](https://login.tailscale.com/admin/settings/keys) and paste it as `TS_AUTHKEY` in `.env` (no host Tailscale install needed).
+   - **Native Linux / macOS (or Docker Quick Try):** Install Tailscale on your host ([tailscale.com/download](https://tailscale.com/download)), sign in, and run `tailscale serve --bg 8787`.
+4. **Invite other household members (optional):** In [Tailscale Admin Console → Users](https://login.tailscale.com/admin/users), click **Invite external users** so each member can join your tailnet on their phone.
+
+*(Tailscale is recommended, not mandatory: you can try Household locally at `http://localhost:8787` without Tailscale, or front port `8787` with any other HTTPS reverse proxy such as Caddy or Nginx.)*
+
+---
+
 ## Phone PWA & Push Alerts (iOS & Android)
 
 Once Household is reachable over private Tailscale HTTPS (`https://<your-host>.<your-tailnet>.ts.net`), connect each household member's phone (with Tailscale running):
@@ -32,14 +51,14 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
 2. **Set Publishing Status to `In production`** (you do *not* need to submit for Google App Verification for personal use — up to 100 personal users can authorize against your project, and this prevents 7-day refresh-token expiry).
    - *(If you leave Publishing Status in `Testing`, you must add each household member's Gmail address under **Test users**, and tokens will expire every 7 days.)*
 3. Create an **OAuth Client ID** of type **Desktop app**, download the JSON, and save it as `data/gmail_credentials.json` (`chmod 600`).
-4. Authorize read-only access (`gmail.readonly` only) **once per household member** who wants Gmail integration:
+4. Authorize read-only access (`gmail.readonly` only) **once per household member** who wants Gmail integration. This one-time OAuth step opens a browser window, so run it on a machine with a browser:
    ```sh
    .venv/bin/hh gmail auth --member Alice
    .venv/bin/hh gmail auth --member Bob
    ```
    - Each member signs into their own Google account in the browser window. *(On the unverified personal app warning screen, click **Advanced → Go to `<app>` (unsafe) → Continue**.)*
    - Tokens are saved separately as `data/gmail_token_<member>.json` with `0600` permissions.
-   - **Headless server or Docker/NAS:** Run `hh gmail auth --member <Name>` on a laptop with the same `data/gmail_credentials.json`, then copy `gmail_credentials.json` and `gmail_token_<name>.json` into your host's `data/` directory (or `nas-data/data/` for Docker).
+   - **Headless server or Docker/NAS (without Python on the server):** Clone the repo on a laptop, run `uv sync`, save `data/gmail_credentials.json`, run `.venv/bin/hh gmail auth --member <Name>`, and copy `gmail_credentials.json` + `gmail_token_<name>.json` into your server's `data/` directory (or `nas-data/data/` for Docker). For Docker, make sure UID `1000` inside the container can read and refresh the token files (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json` on Synology).
 5. Verify who is connected:
    ```sh
    hh gmail status
