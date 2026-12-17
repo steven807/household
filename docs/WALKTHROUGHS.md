@@ -1,6 +1,6 @@
 # Household Walkthroughs
 
-Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, and **Using the AI Agent**. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
+Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, **Search, Filters & Views**, and **Using the AI Agent**. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
 
 ---
 
@@ -113,7 +113,29 @@ Household separates **Projects** (work you want to finish) from **Lists** (ongoi
 
 ---
 
-## 6. Using the AI Agent *(Optional)*
+## 6. Search, Filters & Views
+
+Everything you need to find tasks, slice by `#tag`, or look ahead is combined in the **Filter** bar at the top of the app.
+
+1. **Free-text search across everything**
+   - Tap **Filter** in the top bar and type a word (e.g., `mulch` or `plumber`).
+   - Household searches across task titles, summaries, detailed notes, and checklist items — and when you're searching plain text, matching **Projects** and **Lists** appear at the top too.
+
+2. **Browse & stack `#tag` chips**
+   - Clear the box and type just `#` — a picker appears listing your existing `#tags`. Tap one (or tap any `#tag` pill right on a task card) to add it as a filter chip.
+   - You can combine multiple `#tags`, a **Project / List** chip (automatically added when you tap **Filter** while inside a project or list), and a search word all at the same time.
+
+3. **Explore `Upcoming`, `Blocked`, and `Done`**
+   - Under **Views** in the filter bar, tap **Upcoming** to see scheduled tasks grouped chronologically by due date — anything more than 7 days out is tucked into a collapsible **Later** toggle so your immediate week stays clear.
+   - Tap **Blocked** to see everything waiting on a prerequisite task, date, or email.
+   - Tap **Done** to browse finished tasks (or combine **Done** with a project or search word to find something you completed last month, and tap its green checkmark if you ever want to reopen it).
+
+4. **Clear when you're done**
+   - Tap `×` on any individual chip to remove just that filter, or tap the **×** at the right end of the search box to clear all filters and return to your current tab.
+
+---
+
+## 7. Using the AI Agent *(Optional)*
 
 If your Household server has the optional AI Agent enabled, tap **Agent** in the top bar to manage projects, tasks, checklists, and blockers in plain English. Because the Agent talks directly to your Household database, every change appears live in the app as it works.
 

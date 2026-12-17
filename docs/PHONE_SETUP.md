@@ -57,4 +57,4 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
   - *"Remind me to call the dentist next Monday"*
 - **If you see an orange "Offline" banner:** Your household server is temporarily unreachable. You can still check things off, add tasks, or queue questions — they'll sync automatically once reconnected.
 
-> Ready for hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, and *Using the AI Agent*)? See **[WALKTHROUGHS.md](WALKTHROUGHS.md)**. For a complete feature reference (Compact list density, Markdown auto-links, recurring schedules, Trash, and Developer tools), see the **[User Guide](USER_GUIDE.md)**.
+> Ready for hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*)? See **[WALKTHROUGHS.md](WALKTHROUGHS.md)**. For a complete feature reference (Compact list density, Markdown auto-links, recurring schedules, Trash, and Developer tools), see the **[User Guide](USER_GUIDE.md)**.
