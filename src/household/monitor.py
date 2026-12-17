@@ -5,13 +5,23 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
+import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
-from household.config import get_admin, get_members, get_shared_scope, resolve_member
+from household.backup import DEFAULT_KEEP, run_backup
+from household.config import (
+    bootstrap_config_from_env,
+    get_admin,
+    get_members,
+    get_shared_scope,
+    resolve_member,
+)
 from household.db import connect
 from household.engine import (
     HouseholdEngine,
@@ -1183,3 +1193,188 @@ def run_default_inbox_scan(
         notifier=notifier,
         dry_run=dry_run,
     )
+
+
+@dataclass
+class SchedulerState:
+    """Mutable interval tracker for ``hh monitor loop``."""
+
+    last_reminders_at: float | None = None
+    last_email_at: float | None = None
+    last_backup_at: float | None = None
+    last_inbox_scan_date: str | None = None
+
+
+def _parse_hhmm(raw: str) -> tuple[int, int]:
+    parts = raw.strip().split(":")
+    if len(parts) != 2:
+        return (7, 30)
+    try:
+        h, m = int(parts[0]), int(parts[1])
+        if 0 <= h <= 23 and 0 <= m <= 59:
+            return (h, m)
+    except ValueError:
+        pass
+    return (7, 30)
+
+
+def run_scheduler_tick(
+    state: SchedulerState,
+    *,
+    now_mono: float | None = None,
+    now_utc: datetime | None = None,
+    reminder_interval_sec: int = 300,
+    email_interval_sec: int = 900,
+    backup_interval_sec: int = 86400,
+    backup_keep: int = DEFAULT_KEEP,
+    inbox_scan_member: str | None = None,
+    inbox_scan_time: str = "07:30",
+    dry_run: bool = False,
+    notify: bool = True,
+    reminders_fn: Callable[..., dict[str, Any]] | None = None,
+    digest_fn: Callable[..., dict[str, Any]] | None = None,
+    email_fn: Callable[..., dict[str, Any]] | None = None,
+    backup_fn: Callable[..., dict[str, Any]] | None = None,
+    inbox_fn: Callable[..., dict[str, Any]] | None = None,
+    gmail_members_fn: Callable[[], Sequence[Any]] | None = None,
+) -> dict[str, Any]:
+    """Execute any scheduled background jobs whose intervals have elapsed.
+
+    Errors in individual jobs are captured rather than raised so one transient
+    network/Gmail failure never crashes the container scheduler loop.
+    """
+    mono = time.monotonic() if now_mono is None else now_mono
+    utc = utc_now() if now_utc is None else now_utc
+    ran: dict[str, Any] = {}
+
+    if state.last_reminders_at is None or (mono - state.last_reminders_at) >= reminder_interval_sec:
+        state.last_reminders_at = mono
+        try:
+            rem_callable = reminders_fn or run_default_reminder_monitor
+            ran["reminders"] = {"ok": True, "result": rem_callable(dry_run=dry_run, notify=notify)}
+        except Exception as exc:
+            ran["reminders"] = {"ok": False, "error": str(exc)}
+        try:
+            if digest_fn is not None:
+                ran["digest"] = {"ok": True, "result": digest_fn(dry_run=dry_run, notify=notify)}
+            else:
+                engine = HouseholdEngine()
+                notifier = NotificationService() if notify else None
+                ran["digest"] = {
+                    "ok": True,
+                    "result": check_morning_briefings(
+                        engine,
+                        notifier=notifier,
+                        dry_run=dry_run,
+                    ),
+                }
+        except Exception as exc:
+            ran["digest"] = {"ok": False, "error": str(exc)}
+
+    connected_raw = (gmail_members_fn or list_connected_gmail_members)()
+    connected_gmail = [str(m[0]) if isinstance(m, tuple) else str(m) for m in connected_raw]
+
+    if state.last_email_at is None or (mono - state.last_email_at) >= email_interval_sec:
+        state.last_email_at = mono
+        if connected_gmail:
+            try:
+                email_callable = email_fn or run_default_email_monitor
+                ran["email"] = {"ok": True, "result": email_callable(dry_run=dry_run, notify=notify)}
+            except Exception as exc:
+                ran["email"] = {"ok": False, "error": str(exc)}
+        else:
+            ran["email"] = {"ok": True, "skipped": "no connected Gmail members"}
+
+    if state.last_backup_at is None or (mono - state.last_backup_at) >= backup_interval_sec:
+        state.last_backup_at = mono
+        if dry_run:
+            ran["backup"] = {"ok": True, "skipped": "dry_run"}
+        else:
+            try:
+                bak_callable = backup_fn or run_backup
+                ran["backup"] = {"ok": True, "result": bak_callable(keep=backup_keep)}
+            except Exception as exc:
+                ran["backup"] = {"ok": False, "error": str(exc)}
+
+    if inbox_scan_member and connected_gmail:
+        resolved = resolve_member(inbox_scan_member)
+        if resolved and any(m.lower() == resolved.lower() for m in connected_gmail):
+            try:
+                tz_name = HouseholdEngine().get_timezone(resolved)
+                local_dt = utc.astimezone(ZoneInfo(tz_name))
+            except Exception:
+                local_dt = utc
+            today_str = local_dt.strftime("%Y-%m-%d")
+            target_h, target_m = _parse_hhmm(inbox_scan_time)
+            past_window = (local_dt.hour, local_dt.minute) >= (target_h, target_m)
+            if past_window and state.last_inbox_scan_date != today_str:
+                state.last_inbox_scan_date = today_str
+                try:
+                    inbox_callable = inbox_fn or run_default_inbox_scan
+                    ran["inbox"] = {
+                        "ok": True,
+                        "result": inbox_callable(member=resolved, dry_run=dry_run, notify=notify),
+                    }
+                except Exception as exc:
+                    ran["inbox"] = {"ok": False, "error": str(exc)}
+
+    return ran
+
+
+def run_monitor_loop(
+    *,
+    once: bool = False,
+    dry_run: bool = False,
+    notify: bool = True,
+    tick_sleep_sec: int = 30,
+) -> dict[str, Any]:
+    """Run the built-in background monitor & backup scheduler loop (ideal for containers)."""
+    bootstrap_config_from_env()
+    reminder_iv = int(os.environ.get("HOUSEHOLD_REMINDER_INTERVAL_SEC", "300"))
+    email_iv = int(os.environ.get("HOUSEHOLD_EMAIL_INTERVAL_SEC", "900"))
+    backup_iv = int(os.environ.get("HOUSEHOLD_BACKUP_INTERVAL_SEC", "86400"))
+    backup_keep = int(os.environ.get("HOUSEHOLD_BACKUP_KEEP", str(DEFAULT_KEEP)))
+    inbox_member = os.environ.get("HOUSEHOLD_INBOX_SCAN_MEMBER", "").strip() or None
+    inbox_time = os.environ.get("HOUSEHOLD_INBOX_SCAN_TIME", "07:30").strip() or "07:30"
+
+    state = SchedulerState()
+    stop_requested = False
+
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+
+    if not once:
+        signal.signal(signal.SIGTERM, _handle_signal)
+        signal.signal(signal.SIGINT, _handle_signal)
+
+    last_ran: dict[str, Any] = {}
+    while not stop_requested:
+        ran = run_scheduler_tick(
+            state,
+            reminder_interval_sec=reminder_iv,
+            email_interval_sec=email_iv,
+            backup_interval_sec=backup_iv,
+            backup_keep=backup_keep,
+            inbox_scan_member=inbox_member,
+            inbox_scan_time=inbox_time,
+            dry_run=dry_run,
+            notify=notify,
+        )
+        if ran:
+            last_ran = ran
+            if not once:
+                summary = {
+                    k: ("ok" if v.get("ok") else f"error: {v.get('error')}")
+                    if "skipped" not in v
+                    else f"skipped ({v['skipped']})"
+                    for k, v in ran.items()
+                }
+                print(f"[scheduler {utc_now().strftime('%Y-%m-%dT%H:%M:%SZ')}] {json.dumps(summary)}", flush=True)
+        if once:
+            break
+        for _ in range(max(1, tick_sleep_sec)):
+            if stop_requested:
+                break
+            time.sleep(1)
+    return last_ran

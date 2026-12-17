@@ -629,6 +629,80 @@ def test_inbox_scan_prefilter_dedup_dry_run_and_idempotency(tmp_path: Path) -> N
     assert len(prompts_seen) == 2  # only dry-run + first live run
 
 
+def test_scheduler_tick_intervals_error_isolation_and_cli_once(tmp_path: Path) -> None:
+    from household.cli import main as cli_main
+    from household.monitor import SchedulerState, run_scheduler_tick
+
+    calls: list[str] = []
+
+    def fake_reminders(**kwargs: object) -> dict[str, object]:
+        calls.append("reminders")
+        return {"sent": 0}
+
+    def fake_digest(**kwargs: object) -> dict[str, object]:
+        calls.append("digest")
+        raise RuntimeError("transient digest error")
+
+    def fake_email(**kwargs: object) -> dict[str, object]:
+        calls.append("email")
+        return {"checked": 0}
+
+    def fake_backup(**kwargs: object) -> dict[str, object]:
+        calls.append("backup")
+        return {"created": "snap.db"}
+
+    state = SchedulerState()
+
+    # Tick 1 (t=1000): all intervals fire; email skipped when no Gmail connected; digest error isolated
+    r1 = run_scheduler_tick(
+        state,
+        now_mono=1000.0,
+        reminders_fn=fake_reminders,
+        digest_fn=fake_digest,
+        email_fn=fake_email,
+        backup_fn=fake_backup,
+        gmail_members_fn=lambda: [],
+    )
+    assert r1["reminders"]["ok"] is True
+    assert r1["digest"]["ok"] is False
+    assert "transient digest error" in r1["digest"]["error"]
+    assert r1["email"]["skipped"] == "no connected Gmail members"
+    assert r1["backup"]["ok"] is True
+    assert calls == ["reminders", "digest", "backup"]
+
+    # Tick 2 (t=1100): within 5m interval -> nothing fires
+    r2 = run_scheduler_tick(
+        state,
+        now_mono=1100.0,
+        reminders_fn=fake_reminders,
+        digest_fn=fake_digest,
+        email_fn=fake_email,
+        backup_fn=fake_backup,
+        gmail_members_fn=lambda: ["Alice"],
+    )
+    assert r2 == {}
+
+    # Tick 3 (t=1950): >15m later with connected Gmail -> reminders, digest, and email fire; backup still gated
+    r3 = run_scheduler_tick(
+        state,
+        now_mono=1950.0,
+        reminders_fn=fake_reminders,
+        digest_fn=fake_digest,
+        email_fn=fake_email,
+        backup_fn=fake_backup,
+        gmail_members_fn=lambda: ["Alice"],
+    )
+    assert set(r3.keys()) == {"reminders", "digest", "email"}
+    assert r3["email"]["ok"] is True
+    assert "backup" not in r3
+
+    # CLI smoke test: `hh --db ... monitor loop --once --dry-run --no-notify`
+    db_file = tmp_path / "sched_cli.db"
+    rc = cli_main(["--db", str(db_file), "--json", "monitor", "loop", "--once", "--dry-run", "--no-notify"])
+    assert rc == 0
+
+
+
 
 
 

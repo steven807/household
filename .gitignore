@@ -14,3 +14,7 @@ ops/
 exports/
 .DS_Store
 node_modules/
+.env
+nas-data/
+tailscale-state/
+openclaw-state/

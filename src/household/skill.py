@@ -111,6 +111,7 @@ def build_skill_data() -> dict[str, Any]:
                 "digest": "hh monitor digest [--dry-run] [--no-notify] [--force] [--scope MEMBER]",
                 "digest-config": "hh monitor digest-config [--scope MEMBER] [--enable|--disable] [--time HH:MM]",
                 "inbox": "hh monitor inbox [--member MEMBER] [--query QUERY] [--max N] [--tag TAG] [--dry-run] [--no-notify]",
+                "loop": "hh monitor loop [--once] [--dry-run] [--no-notify]",
             },
         },
         "backup": {

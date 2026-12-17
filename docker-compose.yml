@@ -1,6 +1,8 @@
 services:
   household:
-    build: .
+    build:
+      context: .
+      target: core
     ports:
       - "${HOUSEHOLD_WEB_PORT:-8787}:8787"
     environment:
@@ -11,6 +13,20 @@ services:
       HOUSEHOLD_HOME: /data
       HOUSEHOLD_WEB_HOST: 0.0.0.0
       HOUSEHOLD_WEB_PORT: 8787
+    volumes:
+      - household-data:/data
+    restart: unless-stopped
+
+  scheduler:
+    profiles: ["scheduler"]
+    build:
+      context: .
+      target: core
+    command: ["hh", "monitor", "loop"]
+    environment:
+      HOUSEHOLD_HOME: /data
+      HOUSEHOLD_MEMBERS: "${HOUSEHOLD_MEMBERS:-Alice,Bob}"
+      HOUSEHOLD_ADMIN: "${HOUSEHOLD_ADMIN:-}"
     volumes:
       - household-data:/data
     restart: unless-stopped

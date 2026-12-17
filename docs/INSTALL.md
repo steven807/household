@@ -32,7 +32,23 @@ docker compose exec household hh next
   ```
   Open the resulting `https://<host>.<tailnet>.ts.net` URL on your phone (with Tailscale connected) to install Household to your Home Screen and enable Push Alerts — both at home and on cellular, with no public ports exposed. *(Tip: once Tailscale Serve is enabled, you can change the port mapping in `docker-compose.yml` to `127.0.0.1:8787:8787` so it isn't exposed on your local LAN. If you don't use Tailscale, any HTTPS reverse proxy such as Caddy or Nginx fronting port `8787` works the same way.)*
 
-*(The base container runs Household Core without the optional OpenClaw AI Agent or Gmail monitor — follow the full host installation below if you want the conversational agent and automated email/reminder monitors.)*
+*(The base container runs Household Core without the optional OpenClaw AI Agent or Gmail monitor — follow the full container stack below or the native host installation if you want the conversational agent, Tailscale HTTPS sidecar, and automated monitors.)*
+
+### Full Container Stack (Synology NAS / Self-Hosted Docker)
+
+For an always-on NAS or Linux server (such as a Synology DS920+ with Container Manager), [deploy/docker-compose.nas.yml](../deploy/docker-compose.nas.yml) runs the complete stack in three memory-capped containers (~450–550 MB RAM total):
+
+- **`tailscale`** — dedicated Tailscale HTTPS sidecar (`https://<TS_HOSTNAME>.<tailnet>.ts.net`) using [deploy/tailscale-serve.json](../deploy/tailscale-serve.json), no host Tailscale package required.
+- **`household`** (`target: full`) — `hh-web` + minimal OpenClaw gateway (`tools.profile = "minimal"`, `hh-mcp` registered, inference offloaded to Gemini in the cloud).
+- **`scheduler`** (`target: core`) — runs `hh monitor loop` for 5-minute reminders/Morning Briefing, 15-minute Gmail blocker checks (when Gmail tokens are present), optional daily inbox scan, and daily SQLite hot backups.
+
+```zsh
+cp deploy/env.nas.example .env
+# Edit .env: set TS_AUTHKEY, TS_HOSTNAME, HOUSEHOLD_MEMBERS, and optional GEMINI_API_KEY
+docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build
+```
+
+*(On Synology DSM, you can either run this via Container Manager → Projects or `sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build` over SSH. Keep `nas-data/` on a local NAS volume, never an NFS/SMB mount.)*
 
 ---
 

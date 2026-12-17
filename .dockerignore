@@ -11,4 +11,8 @@ data/
 ops/
 exports/
 tests/
+.env
+nas-data/
+tailscale-state/
+openclaw-state/
 .DS_Store

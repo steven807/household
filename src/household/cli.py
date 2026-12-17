@@ -33,6 +33,7 @@ from household.monitor import (
     run_default_email_monitor,
     run_default_inbox_scan,
     run_default_reminder_monitor,
+    run_monitor_loop,
 )
 from household.notifications import NotificationService
 from household.skill import (
@@ -365,6 +366,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon_inbox.add_argument("--tag", default=DEFAULT_INBOX_SCAN_TAG, help=f"Tag applied to new tasks (default {DEFAULT_INBOX_SCAN_TAG})")
     p_mon_inbox.add_argument("--dry-run", action="store_true", help="Preview candidate tasks without creating or marking processed")
     p_mon_inbox.add_argument("--no-notify", action="store_true", help="Skip push notification on newly added tasks")
+
+    p_mon_loop = mon_sub.add_parser(
+        "loop",
+        help="Run built-in scheduler loop for reminders, briefings, email blockers, and daily backups",
+    )
+    p_mon_loop.add_argument("--once", action="store_true", help="Run a single scheduler tick and exit")
+    p_mon_loop.add_argument("--dry-run", action="store_true", help="Preview monitor checks without sending or modifying")
+    p_mon_loop.add_argument("--no-notify", action="store_true", help="Skip push notifications")
 
     # hh backup ...
     p_bak = sub.add_parser("backup", help="Manage hot SQLite database backups and rotation")
@@ -1096,6 +1105,15 @@ def main(argv: list[str] | None = None) -> int:
                         tid = f"{it['id']} | " if it.get("id") else ""
                         due = f" due:{it['due_at']}" if it.get("due_at") else ""
                         print(f"  + {tid}{it['title']} #{res['tag']}{due}")
+                return 0
+            elif args.subcommand == "loop":
+                res = run_monitor_loop(
+                    once=args.once,
+                    dry_run=args.dry_run,
+                    notify=not args.no_notify,
+                )
+                if args.once:
+                    _print_output(res, as_json=args.json)
                 return 0
 
         elif args.command == "backup":
