@@ -13,7 +13,7 @@ Most to-do apps (Apple Reminders, Todoist, Things 3) are cloud checklists design
 - **Strictly Read-Only Email Integration:** Connected via Google's `gmail.readonly` OAuth scope (physically incapable of sending, trashing, or modifying mail). A zero-LLM background monitor checks pending email blockers every 15 minutes and alerts the right phone when an expected reply lands. You can also ask the Agent to triage your inbox into projects and tasks interactively.
 - **Multi-Member Household Model (Without Enterprise Bloat):** Projects and tasks have independent scopes (each household member's name, e.g., `Alice`, `Bob`, plus `Shared`). A `Shared` project (like *Insurance Claim* or *Home Maintenance*) gives everyone visibility and shared notes while individual tasks stay assigned to whoever owns the next step—and `Shared` tasks naturally handle both joint work and *"anyone can grab it"* items like a live-synced shared grocery list.
 - **Private, Local-First AI:** Sensitive household info (finances, insurance, estate planning) stays in a single local SQLite database on your own Linux, macOS, or NAS host, exposed only over your private Tailscale network. The built-in **Agent** (powered by OpenClaw + Google Gemini) talks directly to that database and read-only Gmail, knows who is speaking, and updates every device live as it works.
-- **Home-Built & ~60-Second Iteration:** Because we own every line of code (and pair-program with an AI coding agent), we never wait on a vendor's roadmap or live with annoying quirks—new features and fixes go from idea to running on both iPhones in about a minute.
+- **Home-Built & ~60-Second Iteration:** Because you own every line of code (and can pair-program with an AI coding agent), you never wait on a vendor's roadmap or live with annoying quirks—new features and fixes go from idea to running on every device in about a minute.
 
 ---
 
@@ -32,8 +32,8 @@ Most to-do apps (Apple Reminders, Todoist, Things 3) are cloud checklists design
 - **Lightweight `#tags` & Unified Filter:** Tag tasks across projects (`#errand`, `#tv`, etc.) and combine Project chips, `#tag` chips, full-text search, and **Upcoming / Blocked / Done** views in one **Filter** bar.
 - **Smart Read-Only Markdown Notes:** Notes and Agent replies render Markdown and automatically turn **dates** into clickable **Google Calendar** day links, **phone numbers** into tap-to-call (`tel:`) links, **emails** into `mailto:` links, and bare URLs into links.
 
-### 3. Private iPhone App & Offline Resilience
-- **Tailscale-Only HTTPS & Native iOS Web Push:** Built as a Progressive Web App (PWA)—a web app installed directly to each iPhone's Home Screen with zero App Store middleman, zero third-party CDNs, and end-to-end encrypted lock-screen push notifications that open straight into the app.
+### 3. Private Mobile App (iOS & Android) & Offline Resilience
+- **Tailscale-Only HTTPS & Native Web Push:** Built as a Progressive Web App (PWA)—a web app installed directly to each iPhone or Android Home Screen with zero App Store middleman, zero third-party CDNs, and end-to-end encrypted lock-screen push notifications that open straight into the app.
 - **Instant Launch & Offline Queueing:** The PWA launches immediately from local cache and detects an unreachable server within ~2 seconds. You can keep browsing, searching, adding tasks, checking off groceries, or queueing questions for the Agent—everything deduplicates and syncs automatically when reconnected.
 
 ### 4. Conversational AI Agent
@@ -47,7 +47,7 @@ Most to-do apps (Apple Reminders, Todoist, Things 3) are cloud checklists design
 Everything runs locally on a single host (Linux, macOS, or Docker/NAS) with **no cloud hosting, no task-app subscription, and no app-store developer fee**—every infrastructure dependency in the stack is free (the only paid component is the LLM backend used for optional AI chat):
 
 - **Single Local Database & Engine (Python + SQLite):** All projects, tasks, dependencies, checklists, notes, and audit history live in one local SQLite file (`WAL` mode). A shared Python engine powers three interfaces:
-  - **Web & iPhone App (`FastAPI`):** Serves the self-contained PWA, REST API, live Server-Sent Events (SSE) updates, and native iOS Web Push alerts (using standard VAPID keys—no Apple Developer account or App Store required).
+  - **Web & Mobile PWA (`FastAPI`):** Serves the self-contained PWA, REST API, live Server-Sent Events (SSE) updates, and native Web Push alerts (iOS APNs & Android FCM using standard VAPID keys—no developer account or app store required).
   - **AI Tool Server (`MCP`):** Exposes the task engine and strictly read-only Gmail queries to the AI agent over local stdio.
   - **Command-Line Tool (`hh`):** Fast terminal interface and entry point for background monitors and Markdown exports.
 - **Private Network (`Tailscale` VPN):** The web server binds strictly to `127.0.0.1` and is never exposed to the public internet. **Tailscale** (free personal plan) creates an encrypted peer-to-peer mesh VPN between your host and iOS/Android phones and provides automatic HTTPS (`tailscale serve`), so the app works seamlessly over Wi-Fi or cellular with zero port-forwarding or cloud proxies.

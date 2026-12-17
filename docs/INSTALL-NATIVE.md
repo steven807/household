@@ -23,7 +23,7 @@ This guide covers a native installation of **Household** directly on a **Linux o
 
 ```sh
 mkdir -p ~/src
-git clone <repo-url> household
+git clone https://github.com/steven807/household.git
 cd household
 export REPO_DIR="$(pwd)"
 uv sync --extra dev
@@ -110,6 +110,8 @@ uv sync --extra dev
      --command-cwd "$REPO_DIR"
    ```
 
+> **Skipping OpenClaw?** You can still get automated reminders, Morning Briefings, Gmail blocker checks, and daily backups without installing Node or OpenClaw by running `.venv/bin/hh monitor loop` in the background (for example, as a second `systemd` user unit with `ExecStart={{REPO_DIR}}/.venv/bin/hh monitor loop`).
+
 ---
 
 ## Native-Specific Gotchas
@@ -132,6 +134,6 @@ uv sync --extra dev
 ---
 
 ## Next Steps
-- [Phone PWA & Push Alerts (iOS & Android)](INSTALL.md#phone-pwa--push-alerts-ios--android)
+- [Phone Setup Guide (iOS & Android)](PHONE_SETUP.md)
 - [Strictly Read-Only Gmail Integration](INSTALL.md#strictly-read-only-gmail-integration-optional)
 - [Known Glitches & Gotchas](INSTALL.md#known-glitches--gotchas)

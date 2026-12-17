@@ -1,6 +1,6 @@
 # Household
 
-A private, local-first task manager, dependency engine, and personal AI assistant built for 1..N household members. Runs on your own macOS or Linux host, connects securely to your phones and computers over a private [Tailscale](https://tailscale.com/) network, and combines a zero-CDN Progressive Web App (PWA) with an optional [OpenClaw](https://github.com/openclaw/openclaw) MCP agent and strictly read-only Gmail blocker monitoring.
+A private, local-first task manager, dependency engine, and personal AI assistant built for 1..N household members. Runs on your own Linux, macOS, or Docker/NAS host, connects securely to your phones and computers over a private [Tailscale](https://tailscale.com/) network, and combines a zero-CDN Progressive Web App (PWA) with an optional [OpenClaw](https://github.com/openclaw/openclaw) MCP agent and strictly read-only Gmail blocker monitoring.
 
 ## Highlights
 
@@ -44,7 +44,7 @@ tailscale serve --bg 8787
 - **[Overview](docs/OVERVIEW.md)** — design philosophy, core capabilities, and intentional trade-offs.
 - **[Architecture](docs/ARCHITECTURE.md)** — system diagram, SQLite schema, security/privacy model, and background monitors.
 - **[Installation Hub & Gotchas](docs/INSTALL.md)** — choose between **[Docker / NAS](docs/INSTALL-DOCKER.md)** and **[Native Linux / macOS](docs/INSTALL-NATIVE.md)**, plus shared phone PWA, read-only Gmail, and production guardrails.
-- **[iPhone Setup Guide](docs/IPHONE_SETUP.md)** — 2-minute Home Screen PWA + Tailscale + push notification guide for household members.
+- **[Phone Setup Guide (iOS & Android)](docs/PHONE_SETUP.md)** — 2-minute Home Screen PWA + Tailscale + push notification guide for household members.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 
 ## License

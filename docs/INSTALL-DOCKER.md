@@ -11,7 +11,7 @@ Household runs cleanly in containers on **Linux servers, Synology / QNAP NAS dev
 To try Household's task, project, dependency, checklist, and PWA experience in under a minute with zero API keys:
 
 ```sh
-git clone <repo-url> household
+git clone https://github.com/steven807/household.git
 cd household
 HOUSEHOLD_MEMBERS="Alice,Bob" docker compose up --build
 ```
@@ -51,12 +51,16 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
 
 ### Setup Steps
 
-1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite WAL requires local locking):
+0. **Tailscale prerequisite:** In the [Tailscale Admin Console → DNS](https://login.tailscale.com/admin/dns), ensure both **MagicDNS** and **HTTPS Certificates** are enabled for your tailnet.
+1. **Prepare the project directory** on a **local** filesystem (e.g., `/volume1/docker/household` on Synology — never an NFS or SMB mount, as SQLite WAL requires local locking). Because the `household` and `scheduler` containers run as non-root UID `1000`, make the mounted data directories writable by UID `1000`:
    ```sh
-   git clone <repo-url> household
+   git clone https://github.com/steven807/household.git
    cd household
    mkdir -p nas-data/data nas-data/exports tailscale-state openclaw-state
-   chmod 1777 openclaw-state
+   # On Linux:
+   sudo chown -R 1000:1000 nas-data openclaw-state && chmod 700 openclaw-state
+   # On Synology DSM (if you prefer not to chown):
+   # chmod 777 nas-data nas-data/data nas-data/exports && chmod 1777 openclaw-state
    cp deploy/env.nas.example .env
    ```
 2. **Edit `.env`** (`chmod 600 .env`):
@@ -74,7 +78,7 @@ For an always-on NAS or headless Linux server (tested on a Synology DS920+ with 
    *(On Synology DSM, you can either run this via **Container Manager → Projects** or `sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build` over SSH.)*
 5. **Open the PWA:**
    - Visit `https://<TS_HOSTNAME>.<your-tailnet>.ts.net` (the very first HTTPS request takes ~10–15 seconds while Tailscale provisions a Let's Encrypt certificate).
-   - Install to your Home Screen on iOS or Android and tap **⚙ Preferences → Enable Alerts**.
+   - Follow [PHONE_SETUP.md](PHONE_SETUP.md) to install to your iOS or Android Home Screen and enable Push Alerts.
 
 ### Rebuilding & Migrating Data
 

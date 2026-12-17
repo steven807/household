@@ -13,8 +13,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install third-party Python dependencies BEFORE copying src/ so code edits reuse this layer
-COPY pyproject.toml README.md ./
+# Install third-party Python dependencies BEFORE copying src/ so code & doc edits reuse this layer
+COPY pyproject.toml ./
 RUN python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', 'hatchling', *deps])" \
     && useradd --create-home --uid 1000 household \
     && mkdir -p /data/data /data/exports \
@@ -23,6 +23,7 @@ RUN python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproj
 
 FROM core-base AS core
 
+COPY README.md ./
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
@@ -57,6 +58,7 @@ RUN chmod +x /usr/local/bin/docker-entrypoint-full.sh
 
 FROM full-base AS full
 
+COPY README.md ./
 COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 

@@ -9,8 +9,8 @@ A private, local-first household task, dependency, and personal agent system for
 ```mermaid
 flowchart TB
     subgraph Devices["Household Devices (Tailnet Only)"]
-        IP1["Member 1 iPhone (PWA)"]
-        IP2["Member 2 iPhone (PWA)"]
+        IP1["Member 1 Phone (PWA)"]
+        IP2["Member 2 Phone (PWA)"]
         CLI["Terminal (hh / openclaw)"]
     end
 
@@ -84,7 +84,7 @@ flowchart TB
   - `data/household_config.json`, `~/.openclaw/workspace/USER.md`, and MCP instructions encode the household rules: requests from a member default to that member's personal scope, unspecified CLI runs default to `Shared`, and `Shared` is used whenever explicitly stated.
   - Web UI `/api/agent` isolates conversations into separate OpenClaw session keys (`agent:main:web-<member>`) and prefixes `[Sender: <name>]`.
 
-### "Next Actions" Web Dashboard & iPhone PWA (`web.py`, `static/`)
+### "Next Actions" Web Dashboard & Mobile PWA (`web.py`, `static/`)
 - **Minimal Stack:** FastAPI + single-file HTML/CSS/JS with zero external CDN requests (**Next / Projects / Lists** tabs, unified **Filter** bar with Project, `#tag`, text search, and **Upcoming / Blocked / Done** views, ordered/unordered checklists, Trash, and Developer/Event Log sheet).
 - **PWA + Native Web Push (`notifications.py`, `sw.js`, `manifest.webmanifest`):**
   - Served over Tailscale Serve HTTPS (`https://<host>.<tailnet>.ts.net`), enabling iOS Home Screen installation and native lock-screen Web Push alerts (plus desktop browser push).
