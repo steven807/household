@@ -94,7 +94,7 @@ Below the quick properties are four tabs:
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
-- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you **Waive** a blocker in one tap if plans change.
+- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you clear a blocker anytime with **×** if plans change *(if a prerequisite task's project is put on hold, cancelled, or deleted, a **Waive** button also appears right on the task card)*.
 - **Date:** Hide/block the task until a specific calendar date.
 - **Email:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you.
 
