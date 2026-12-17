@@ -22,7 +22,17 @@ Then open **`http://localhost:8787`** in your browser. State is persisted in the
 docker compose exec household hh next
 ```
 
-*(The base container runs Household Core without the optional OpenClaw AI Agent, Gmail monitor, or host HTTPS — for phone PWA install and Web Push, put it behind `tailscale serve 8787` or a TLS reverse proxy, or follow the full host installation below.)*
+### Accessing the container from your phone (why HTTPS / Tailscale matters)
+
+- **Same computer (`http://localhost:8787`):** Works out of the box — browsers treat `localhost` as a secure context, so you can try the full web UI immediately.
+- **Phone on home Wi-Fi (`http://<your-host-ip>:8787`):** The web UI will load in a regular browser tab while you are on your home network, **but** mobile browsers (iOS Safari and Android Chrome) require **HTTPS** for Service Workers, offline caching, Home Screen PWA installation, and Web Push notifications — and plain LAN IPs stop working once you leave home.
+- **Phone anywhere with Tailscale (recommended):** Because `docker-compose.yml` publishes port `8787` on your host, if you already run Tailscale on that host (with MagicDNS and HTTPS Certificates enabled in the Tailscale admin console), a single host command gives the container a private, trusted HTTPS URL:
+  ```zsh
+  tailscale serve --bg 8787
+  ```
+  Open the resulting `https://<host>.<tailnet>.ts.net` URL on your phone (with Tailscale connected) to install Household to your Home Screen and enable Push Alerts — both at home and on cellular, with no public ports exposed. *(Tip: once Tailscale Serve is enabled, you can change the port mapping in `docker-compose.yml` to `127.0.0.1:8787:8787` so it isn't exposed on your local LAN. If you don't use Tailscale, any HTTPS reverse proxy such as Caddy or Nginx fronting port `8787` works the same way.)*
+
+*(The base container runs Household Core without the optional OpenClaw AI Agent or Gmail monitor — follow the full host installation below if you want the conversational agent and automated email/reminder monitors.)*
 
 ---
 
