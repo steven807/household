@@ -47,7 +47,7 @@ Tasks work completely fine on their own with no project at all — you never hav
 - **Grouping & shared context:** Keeps related tasks together under one card (with open-task counts, inline quick-add, and project-level **Notes**) and lets you filter down to just that effort.
 - **Default Who & inherited priority:** Tasks added inside a `Shared` project automatically default to `Shared` under **Who** (and you can reassign a project and its tasks together). Tasks can also inherit their project's priority (`Project (High/Med/Low)`), so raising or lowering a project automatically shifts its tasks in **Next**.
 - **Lifecycle control (`Active`, `On Hold`, `Completed`, `Archived`):** Setting a project to **On Hold** immediately pauses all of its tasks out of **Next** without deleting them — and flags any tasks in *other* projects that are blocked on it (`project on hold`).
-- **Non-todo `List` mode:** Switching a project's status to **List** moves it into the **Lists** tab so reference collections (*Movies to Watch*, *Restaurants*, *Gift Ideas*) stay out of **Next**, **Blocked**, and **Morning Briefings**.
+- **Non-todo Lists:** Choose **+ Add → List** for open-ended collections (*Movies to Watch*, *Restaurants*, *Gift Ideas*) so they live in the **Lists** tab and stay out of **Next**, **Blocked**, and **Morning Briefings**. You can switch any Project or List between types anytime via **Type** on its edit sheet.
 
 ---
 
@@ -56,7 +56,7 @@ Tasks work completely fine on their own with no project at all — you never hav
 ### Bottom Tabs
 - **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
 - **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, **Who**, priority, status, or notes.
-- **Lists:** Appears automatically once you have at least one **List** (a project with status set to `List`). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**.
+- **Lists:** Appears automatically once you create a **List** (**+ Add → List**). Lists hold non-todo collections — *Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas* — so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**.
 
 ### Top Bar
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
@@ -89,7 +89,7 @@ Tap **Filter** in the top bar to combine any of the following at once:
 
 ## Task Details Sheet
 
-Tap any task card to open its detail sheet. The top section holds **Title**, **Summary**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Due by**, **Project**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
+Tap any task card to open its detail sheet. The top section holds **Title**, **Summary**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Due by**, **Project / List**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
 
 Below the quick properties are four tabs:
 

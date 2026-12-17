@@ -257,11 +257,17 @@
                 <option value="low">Low</option>
               </select>
             </div>
-            <div id="dp-status-wrap" class="qp-item" style="grid-column:1 / -1;">
+            <div id="dp-type-wrap" class="qp-item" style="display:none;">
+              <label for="dp-type">Type</label>
+              <select id="dp-type" onchange="onDetailProjectTypeChange()">
+                <option value="project">Project</option>
+                <option value="list">List</option>
+              </select>
+            </div>
+            <div id="dp-status-wrap" class="qp-item">
               <label for="dp-status">Status</label>
               <select id="dp-status">
                 <option value="active">Active</option>
-                <option value="list">List</option>
                 <option value="on_hold">On Hold</option>
                 <option value="completed">Completed</option>
                 <option value="archived">Archived</option>
@@ -288,8 +294,8 @@
                 <input id="d-due" type="date" />
               </div>
               <div class="qp-item" style="grid-column:1 / -1;">
-                <label for="d-project">Project</label>
-                <select id="d-project" onchange="onDetailProjectChange()"><option value="">No project</option></select>
+                <label for="d-project">Project / List</label>
+                <select id="d-project" onchange="onDetailProjectChange()"><option value="">None</option></select>
               </div>
               <div class="qp-item" style="grid-column:1 / -1;">
                 <label for="d-tag-input">Tags</label>

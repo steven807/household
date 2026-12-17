@@ -2644,16 +2644,28 @@
     const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);
     return Boolean(proj && proj.status === "list");
   }
+  function onDetailProjectTypeChange() {
+    const isList = selectEl("dp-type").value === "list";
+    byId("dp-status-wrap").style.display = isList ? "none" : "block";
+    const typeWrap = byId("dp-type-wrap");
+    typeWrap.style.gridColumn = isList ? "1 / -1" : "";
+    if (detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "project") {
+      const id = detailState.target.id || "";
+      byId("detail-heading").innerHTML = `${isList ? "List" : "Project"}${idTag(id)}`;
+      textareaEl("d-title").placeholder = isList ? "List name" : "Project name";
+    }
+  }
   function syncUnifiedKind() {
     if (!detailState.target || detailState.target.mode !== "create") return;
     const uiKind = selectEl("d-kind").value;
     const isProjLike = uiKind === "project" || uiKind === "list";
     detailState.target.kind = isProjLike ? "project" : "task";
     if (uiKind === "list") {
-      selectEl("dp-status").value = "list";
+      selectEl("dp-type").value = "list";
       byId("detail-heading").textContent = "Add List";
       textareaEl("d-title").placeholder = "List name";
     } else if (uiKind === "project") {
+      selectEl("dp-type").value = "project";
       selectEl("dp-status").value = "active";
       byId("detail-heading").textContent = "Add Project";
       textareaEl("d-title").placeholder = "Project name";
@@ -2664,6 +2676,7 @@
     }
     byId("d-task-quick-props").style.display = isProjLike ? "none" : "block";
     byId("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
+    byId("dp-type-wrap").style.display = "none";
     byId("dp-status-wrap").style.display = "none";
     if (isProjLike) setDetailTab("notes");
   }
@@ -2696,10 +2709,12 @@
     warnBox.classList.remove("visible");
     selectEl("dp-scope").value = app.activeUser;
     selectEl("dp-priority").value = "medium";
-    selectEl("dp-status").value = uiKind === "list" ? "list" : "active";
+    selectEl("dp-type").value = uiKind === "list" ? "list" : "project";
+    selectEl("dp-status").value = "active";
+    byId("dp-type-wrap").style.display = "none";
     byId("dp-status-wrap").style.display = "none";
     const projSel = selectEl("d-project");
-    projSel.innerHTML = `<option value="">No project</option>` + visibleProjectsForUser(inferredProjectId).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`).join("");
+    projSel.innerHTML = `<option value="">None</option>` + visibleProjectsForUser(inferredProjectId).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`).join("");
     projSel.value = inferredProjectId || "";
     detailScopeTouched = false;
     selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
@@ -2783,7 +2798,7 @@
       taskQuickProps.style.display = "block";
       projMetaFields.style.display = "none";
       const projSel = selectEl("d-project");
-      projSel.innerHTML = `<option value="">No project</option>` + visibleProjectsForUser(taskItem.project_id).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`).join("");
+      projSel.innerHTML = `<option value="">None</option>` + visibleProjectsForUser(taskItem.project_id).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)} (${escapeHtml(p.scope)})</option>`).join("");
       projSel.value = taskItem.project_id || "";
       selectEl("d-scope").value = taskItem.scope || app.activeUser;
       setDetailPriority(taskItem.priority || "inherit");
@@ -2839,8 +2854,12 @@
       projMetaFields.style.display = "grid";
       selectEl("dp-scope").value = projItem.scope || app.activeUser;
       selectEl("dp-priority").value = projItem.priority || "medium";
-      selectEl("dp-status").value = projItem.status || "active";
-      byId("dp-status-wrap").style.display = "block";
+      const isList = projItem.status === "list";
+      selectEl("dp-type").value = isList ? "list" : "project";
+      selectEl("dp-status").value = isList ? "active" : projItem.status || "active";
+      byId("dp-type-wrap").style.display = "block";
+      byId("dp-type-wrap").style.gridColumn = isList ? "1 / -1" : "";
+      byId("dp-status-wrap").style.display = isList ? "none" : "block";
       if (dpTasksBtn) {
         if (!isQueuedCreate) {
           const openCount = (app.stateCache.allTasks || []).filter(
@@ -3085,7 +3104,7 @@
         const scope = selectEl("dp-scope").value;
         const priority = selectEl("dp-priority").value;
         if (mode === "create") {
-          const status2 = selectEl("dp-status").value || "active";
+          const status2 = selectEl("d-kind").value === "list" ? "list" : "active";
           const payload3 = { title, description, scope, priority, status: status2, metadata: { notes }, actor: app.activeUser };
           if (app.isOffline) {
             enqueueAction({ kind: "create_project", payload: payload3 });
@@ -3125,7 +3144,7 @@
           render();
           return;
         }
-        const status = selectEl("dp-status").value;
+        const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
         const payload2 = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
         const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
         if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
@@ -4688,6 +4707,7 @@
     submitDetailForm,
     syncUnifiedKind,
     onDetailProjectChange,
+    onDetailProjectTypeChange,
     setDetailPriority,
     setDetailScopeTouched,
     setDetailTab,
