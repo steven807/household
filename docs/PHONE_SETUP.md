@@ -23,6 +23,8 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 
 ## Step 2: Add Household to Your Home Screen
 
+> **Quick tip:** Already have Household open on a computer or another phone? Tap **⚙ Preferences → Show QR Code & App Link** and scan the QR code with this phone's camera instead of typing the URL.
+
 ### iPhone / iPad (Safari)
 1. Open **Safari** *(must be Safari, not Chrome, for the Home Screen PWA step)*.
 2. Go to **`https://<your-host>.<your-tailnet>.ts.net`**.

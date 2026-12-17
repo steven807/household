@@ -1,5 +1,7 @@
 /** Refresh, preferences, activity/trash sheets, quick-add, and task/project mutations. */
 
+import qrcode from "qrcode-generator";
+
 import { updateAlertButtonState } from "./agent-live";
 import { defaultScopeForProject } from "./detail-modal";
 import { detailState, renderDetailChecklist } from "./detail-tabs";
@@ -188,6 +190,45 @@ export function openPrefsModal(): void {
 
 export function closePrefsModal(): void {
   byId("prefs-modal").classList.remove("open");
+}
+
+export function openQrModal(): void {
+  closePrefsModal();
+  const url = window.location.origin;
+  const qr = qrcode(0, "M");
+  qr.addData(url);
+  qr.make();
+  const svgWrap = maybeById("qr-svg");
+  if (svgWrap) {
+    svgWrap.innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+    const svg = svgWrap.querySelector("svg");
+    if (svg) {
+      svg.style.width = "100%";
+      svg.style.height = "100%";
+      svg.style.display = "block";
+    }
+  }
+  const urlEl = maybeById("qr-url");
+  if (urlEl) urlEl.textContent = url;
+  byId("qr-modal").classList.add("open");
+}
+
+export function closeQrModal(): void {
+  maybeById("qr-modal")?.classList.remove("open");
+}
+
+export async function copyQrUrl(): Promise<void> {
+  const url = window.location.origin;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(url);
+      toast("App link copied");
+      return;
+    }
+  } catch {
+    // Fall back below
+  }
+  toast(url);
 }
 
 let notificationRows: NotificationEntry[] = [];

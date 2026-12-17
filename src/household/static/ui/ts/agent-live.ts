@@ -6,6 +6,7 @@ import {
   closeActivitySheet,
   closeNotificationsSheet,
   closePrefsModal,
+  closeQrModal,
   closeTrashSheet,
   refresh,
   setActiveUser,
@@ -359,6 +360,7 @@ function initAndroidBackNavigation(): void {
   }
   const overlays: Array<{ id: string; close: () => void }> = [
     { id: "confirm-modal", close: () => closeDeleteConfirm(true) },
+    { id: "qr-modal", close: () => closeQrModal() },
     { id: "detail-modal", close: () => closeDetailModal() },
     { id: "prefs-modal", close: () => closePrefsModal() },
     { id: "chat-sheet", close: () => closeChatSheet() },

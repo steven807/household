@@ -137,6 +137,10 @@
         </div>
         <div style="font-size:11px;color:var(--muted);margin-top:4px;">Due today, newly visible, high-priority &amp; due tomorrow (replaces 24h due-soon alerts when on).</div>
       </div>
+      <div class="field">
+        <label>Connect another phone</label>
+        <button type="button" class="icon-btn" style="width:100%;padding:10px;" onclick="openQrModal()">Show QR Code &amp; App Link</button>
+      </div>
       <div class="field" id="prefs-sync-info" style="font-size:12px;color:var(--muted);"></div>
       <div class="modal-actions">
         <button id="prefs-signout-btn" type="button" class="mini-btn" style="display:none;color:var(--danger);border-color:var(--danger);" onclick="logoutAuth()">Sign Out</button>
@@ -456,6 +460,22 @@
       <div class="modal-actions">
         <button type="button" class="mini-btn" onclick="closeDeleteConfirm()">Cancel</button>
         <button type="button" class="danger-solid-btn" onclick="confirmDelete()">Yes, Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Connect a Phone (QR Code) Modal -->
+  <div id="qr-modal" class="modal-backdrop" style="z-index:65;align-items:center;" role="dialog" aria-modal="true" aria-label="Connect a Phone" onclick="if (event.target === this) closeQrModal()">
+    <div class="modal" style="max-width:360px;text-align:center;">
+      <h2 style="margin-bottom:6px;">Connect a Phone</h2>
+      <p style="margin:0 0 14px;font-size:13px;line-height:1.45;color:var(--muted);">Scan with a phone camera to open Household, then add it to your Home Screen.</p>
+      <div style="display:inline-flex;padding:14px;background:#ffffff;border-radius:14px;border:1px solid var(--border);margin-bottom:12px;">
+        <div id="qr-svg" style="width:210px;height:210px;"></div>
+      </div>
+      <div id="qr-url" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--muted);word-break:break-all;margin-bottom:16px;"></div>
+      <div class="modal-actions" style="justify-content:center;">
+        <button type="button" class="mini-btn" onclick="copyQrUrl()">Copy Link</button>
+        <button type="button" class="primary-btn" onclick="closeQrModal()">Done</button>
       </div>
     </div>
   </div>

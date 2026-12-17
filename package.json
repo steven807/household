@@ -7,7 +7,9 @@
     "check": "npm run typecheck && npm run build"
   },
   "devDependencies": {
+    "@types/qrcode-generator": "^0.0.16",
     "esbuild": "^0.25.0",
+    "qrcode-generator": "^2.0.4",
     "typescript": "^5.8.0"
   }
 }
