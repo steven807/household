@@ -1,6 +1,6 @@
 # Household Walkthroughs
 
-Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, **Search, Filters & Views**, and **Using the AI Agent**. For a complete feature reference, see [USER_GUIDE.md](USER_GUIDE.md).
+Short, hands-on guides to help you get comfortable with Household's everyday flows. Start with **Your First 5 Minutes**, then explore what makes Household distinctive — **Working Together as a Household** and **Dependencies & Blockers** — followed by **Shared Checklists**, **Projects & Shared Lists**, **Search, Filters & Views**, and **Using the AI Agent**. For a complete feature reference, see the [User Guide](USER_GUIDE.md).
 
 ---
 
@@ -30,7 +30,7 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
    - Want to reopen something you finished earlier? Tap **Filter → Done** and tap its green checkmark.
 
 6. **Try the Agent *(optional)***
-   - If your server has the AI Agent enabled, tap **Agent** in the top bar and try a plain-English request like *"Add a shared task to schedule the roof inspection next Friday"* or *"What's due this week?"*. See [AGENT.md](AGENT.md) for more ideas.
+   - If your server has the AI Agent enabled, tap **Agent** in the top bar and try a plain-English request like *"Add a shared task to schedule the roof inspection next Friday"* or *"What's due this week?"*. See the [Agent Guide](AGENT.md) for more ideas.
 
 ---
 
@@ -156,4 +156,4 @@ Follow up naturally in the same chat:
 - *"Assign the pet-sitter task to Bob, and set a reminder for me to check passport expiration dates this Saturday at 10am."*
 - *"Make 'Confirm pet sitter' wait on an email from sarah@example.com."* *(When read-only Gmail is connected, the Agent can set up the Gmail blocker query for you — or search recent emails for confirmation numbers and save them into your project's **Notes**.)*
 
-> **Tip:** Tap **Clear** in the top-right of the **Agent** sheet when you move on to an unrelated topic. It starts a fresh conversation without touching any of your tasks, keeping responses fast and token usage low. See [AGENT.md](AGENT.md) for more examples and model/privacy details.
+> **Tip:** Tap **Clear** in the top-right of the **Agent** sheet when you move on to an unrelated topic. It starts a fresh conversation without touching any of your tasks, keeping responses fast and token usage low. See the [Agent Guide](AGENT.md) for more examples and model/privacy details.

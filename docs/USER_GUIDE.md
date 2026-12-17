@@ -1,6 +1,6 @@
 # Household User Guide
 
-This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[WALKTHROUGHS.md](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*).
+This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[Walkthroughs](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Using the AI Agent*).
 
 ---
 
@@ -14,7 +14,7 @@ This guide is a complete reference to the Household web and mobile app. If you'r
 ### Top Bar
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
 - **Filter:** Opens the unified search, chip-filter, and view bar.
-- **Agent:** Opens the optional conversational AI assistant (see [AGENT.md](AGENT.md)).
+- **Agent:** Opens the optional conversational AI assistant (see the [Agent Guide](AGENT.md)).
 - **+ Add:** Creates a new **Task**, **Project**, or **List** from anywhere.
 - **⚙ Preferences:** Device member identity, list density, push alerts, Morning Briefing, Developer tools, and Trash.
 
@@ -117,7 +117,7 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
 - **Connect & Help (`QR Code & Link` / `Help & Guides`):**
   - **QR Code & Link** displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
-  - **Help & Guides** opens the built-in **Walkthroughs** and **User Guide** right inside the app.
+  - **Help & Guides** opens the built-in **Walkthroughs**, **User Guide**, and **Agent Guide** right inside the app.
 - **Developer:**
   - **Show IDs:** Displays subtle `t-N`, `p-N`, and `d-N` IDs on cards (handy if you also use the `hh` CLI).
   - **Events:** Filterable audit log (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which monitor — changed it.

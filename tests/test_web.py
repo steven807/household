@@ -923,6 +923,12 @@ def test_in_app_help_docs_endpoint(tmp_path: Path) -> None:
     assert ug["slug"] == "user-guide"
     assert "Task Details Sheet" in ug["markdown"]
 
+    r_ag = client.get("/api/docs/agent")
+    assert r_ag.status_code == 200
+    ag = r_ag.json()
+    assert ag["slug"] == "agent"
+    assert "MCP" in ag["markdown"]
+
     # Unknown or traversal slugs must be rejected with 404
     assert client.get("/api/docs/unknown").status_code == 404
     assert client.get("/api/docs/..%2FREADME").status_code == 404

@@ -79,6 +79,26 @@ export function renderInlineMarkdown(escapedLine: string): string {
     (_, label: string, url: string) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
   );
 
+  // 2b. Relative Markdown doc links [label](DOC.md#optional-anchor)
+  const docSlugMap: Record<string, string> = {
+    "walkthroughs.md": "walkthroughs",
+    "user_guide.md": "user-guide",
+    "agent.md": "agent",
+  };
+  s = s.replace(
+    /\[([^\]]+)\]\(([^)\s#]+\.md)(?:#[^)\s]*)?\)/gi,
+    (_, label: string, file: string) => {
+      const base = file.split("/").pop()?.toLowerCase() || "";
+      const slug = docSlugMap[base];
+      if (slug) {
+        return stash(
+          `<a href="#guide-${slug}" onclick="event.preventDefault(); setHelpTab('${slug}')">${label}</a>`
+        );
+      }
+      return stash(`<strong>${label}</strong>`);
+    }
+  );
+
   // 3. Bare URLs (strip trailing sentence punctuation)
   s = s.replace(/\bhttps?:\/\/[^\s<]+/g, (raw: string) => {
     const cleaned = raw.replace(/[.,;:!?)]+$/, "");
@@ -226,19 +246,6 @@ export function renderMarkdown(raw: unknown): string {
   return out.join("");
 }
 
-function rewriteGuideDocLinks(html: string): string {
-  return html
-    .replace(
-      /<a\s+href="USER_GUIDE\.md"[^>]*>(.*?)<\/a>/gi,
-      `<a href="#user-guide" onclick="event.preventDefault(); setHelpTab('user-guide')">$1</a>`
-    )
-    .replace(
-      /<a\s+href="WALKTHROUGHS\.md"[^>]*>(.*?)<\/a>/gi,
-      `<a href="#walkthroughs" onclick="event.preventDefault(); setHelpTab('walkthroughs')">$1</a>`
-    )
-    .replace(/<a\s+href="AGENT\.md"[^>]*>(.*?)<\/a>/gi, "<strong>$1</strong>");
-}
-
 export function renderGuideDocument(markdown: string, openFirst = true): string {
   const cleaned = String(markdown || "")
     .replace(/\r\n?/g, "\n")
@@ -248,7 +255,7 @@ export function renderGuideDocument(markdown: string, openFirst = true): string 
   const sections = parts.slice(1);
   const chunks: string[] = [];
   if (introRaw) {
-    chunks.push(`<div class="guide-intro md-content">${rewriteGuideDocLinks(renderMarkdown(introRaw))}</div>`);
+    chunks.push(`<div class="guide-intro md-content">${renderMarkdown(introRaw)}</div>`);
   }
   sections.forEach((sec, idx) => {
     const nlIdx = sec.indexOf("\n");
@@ -258,7 +265,7 @@ export function renderGuideDocument(markdown: string, openFirst = true): string 
     chunks.push(
       `<details class="guide-section"${openAttr}>` +
         `<summary>${renderInlineMarkdown(heading)}</summary>` +
-        `<div class="guide-body md-content">${rewriteGuideDocLinks(renderMarkdown(body))}</div>` +
+        `<div class="guide-body md-content">${renderMarkdown(body)}</div>` +
         `</details>`
     );
   });

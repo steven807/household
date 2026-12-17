@@ -3246,6 +3246,24 @@
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+)\)/g,
       (_, label, url) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
     );
+    const docSlugMap = {
+      "walkthroughs.md": "walkthroughs",
+      "user_guide.md": "user-guide",
+      "agent.md": "agent"
+    };
+    s = s.replace(
+      /\[([^\]]+)\]\(([^)\s#]+\.md)(?:#[^)\s]*)?\)/gi,
+      (_, label, file) => {
+        const base = file.split("/").pop()?.toLowerCase() || "";
+        const slug = docSlugMap[base];
+        if (slug) {
+          return stash(
+            `<a href="#guide-${slug}" onclick="event.preventDefault(); setHelpTab('${slug}')">${label}</a>`
+          );
+        }
+        return stash(`<strong>${label}</strong>`);
+      }
+    );
     s = s.replace(/\bhttps?:\/\/[^\s<]+/g, (raw) => {
       const cleaned = raw.replace(/[.,;:!?)]+$/, "");
       const trail = raw.slice(cleaned.length);
@@ -3376,15 +3394,6 @@
     closeList();
     return out.join("");
   }
-  function rewriteGuideDocLinks(html) {
-    return html.replace(
-      /<a\s+href="USER_GUIDE\.md"[^>]*>(.*?)<\/a>/gi,
-      `<a href="#user-guide" onclick="event.preventDefault(); setHelpTab('user-guide')">$1</a>`
-    ).replace(
-      /<a\s+href="WALKTHROUGHS\.md"[^>]*>(.*?)<\/a>/gi,
-      `<a href="#walkthroughs" onclick="event.preventDefault(); setHelpTab('walkthroughs')">$1</a>`
-    ).replace(/<a\s+href="AGENT\.md"[^>]*>(.*?)<\/a>/gi, "<strong>$1</strong>");
-  }
   function renderGuideDocument(markdown, openFirst = true) {
     const cleaned = String(markdown || "").replace(/\r\n?/g, "\n").replace(/^#\s+[^\n]+\n+/, "");
     const parts = cleaned.split(/^##\s+/m);
@@ -3392,7 +3401,7 @@
     const sections = parts.slice(1);
     const chunks = [];
     if (introRaw) {
-      chunks.push(`<div class="guide-intro md-content">${rewriteGuideDocLinks(renderMarkdown(introRaw))}</div>`);
+      chunks.push(`<div class="guide-intro md-content">${renderMarkdown(introRaw)}</div>`);
     }
     sections.forEach((sec, idx) => {
       const nlIdx = sec.indexOf("\n");
@@ -3400,7 +3409,7 @@
       const body = (nlIdx >= 0 ? sec.slice(nlIdx + 1) : "").trim();
       const openAttr = openFirst && idx === 0 ? " open" : "";
       chunks.push(
-        `<details class="guide-section"${openAttr}><summary>${renderInlineMarkdown(heading)}</summary><div class="guide-body md-content">${rewriteGuideDocLinks(renderMarkdown(body))}</div></details>`
+        `<details class="guide-section"${openAttr}><summary>${renderInlineMarkdown(heading)}</summary><div class="guide-body md-content">${renderMarkdown(body)}</div></details>`
       );
     });
     return chunks.join("");
@@ -5810,8 +5819,11 @@
     activeHelpTab = tab;
     maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
     maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
+    maybeById("help-tab-agent")?.classList.toggle("active", tab === "agent");
     const container = maybeById("help-content");
     if (!container) return;
+    const scrollArea = container.parentElement;
+    if (scrollArea) scrollArea.scrollTop = 0;
     const cached = helpDocCache[tab];
     if (cached) {
       container.innerHTML = renderGuideDocument(cached, tab === "walkthroughs");

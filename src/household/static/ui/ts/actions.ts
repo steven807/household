@@ -239,7 +239,7 @@ export async function copyQrUrl(): Promise<void> {
   toast(url);
 }
 
-type HelpDocSlug = "walkthroughs" | "user-guide";
+type HelpDocSlug = "walkthroughs" | "user-guide" | "agent";
 const helpDocCache: Partial<Record<HelpDocSlug, string>> = {};
 let activeHelpTab: HelpDocSlug = "walkthroughs";
 
@@ -257,8 +257,11 @@ export async function setHelpTab(tab: HelpDocSlug): Promise<void> {
   activeHelpTab = tab;
   maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
   maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
+  maybeById("help-tab-agent")?.classList.toggle("active", tab === "agent");
   const container = maybeById("help-content");
   if (!container) return;
+  const scrollArea = container.parentElement;
+  if (scrollArea) scrollArea.scrollTop = 0;
   const cached = helpDocCache[tab];
   if (cached) {
     container.innerHTML = renderGuideDocument(cached, tab === "walkthroughs");
