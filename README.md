@@ -1,5 +1,7 @@
 # Household
 
+> **Note:** This entire application — code, tests, UI, and documentation — was written by AI (specifically **Gemini 4 Neon**) under human direction.
+
 A private, local-first task manager, dependency engine, and personal AI assistant built for 1..N household members. Runs on your own Linux, macOS, or Docker/NAS host, connects securely to your phones and computers over a private [Tailscale](https://tailscale.com/) network, and combines a zero-CDN Progressive Web App (PWA) with an optional [OpenClaw](https://github.com/openclaw/openclaw) MCP agent and strictly read-only Gmail blocker monitoring.
 
 ## Highlights
