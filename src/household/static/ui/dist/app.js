@@ -826,7 +826,7 @@
       <div class="card ${cardPriorityClass(t.effective_priority)}">
         <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
           <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
-          ${t.description ? `<div class="card-desc">${escapeHtml(t.description)}</div>` : ""}
+          ${notesPreviewLine(t.metadata?.notes, t.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(t.metadata?.notes, t.description))}</div>` : ""}
           <div class="meta-row">
             ${priorityBadge(t.effective_priority, t.due_escalated)}
             ${otherScopeBadge(t.scope)}
@@ -1029,7 +1029,7 @@
               <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
                 <div class="card-body">
                   <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
-                  ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+                  ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
                   <div class="meta-row">
                     <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
                     ${priorityBadge(p.priority)}
@@ -1095,7 +1095,7 @@
         <div class="proj-header-row">
           <div class="card-body" onclick="${cardClick}">
             <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge badge-neutral compact-only">${escapeHtml(countParts.join(" \xB7 "))}</span></div>
-            ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+            ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
@@ -1569,6 +1569,12 @@
     flushPara();
     closeList();
     return out.join("");
+  }
+  function notesPreviewLine(notes, fallbackDesc) {
+    const raw = (notes || fallbackDesc || "").trim();
+    if (!raw) return "";
+    const firstLine = raw.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0) || "";
+    return firstLine.replace(/^#{1,6}\s+/, "").replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, "").replace(/^\d+\.\s+/, "").replace(/^>\s+/, "").replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1").replace(/[*_`~]+/g, "").trim();
   }
   function scopeBadge(scope) {
     const sharedLow = getSharedScopeName().toLowerCase();
@@ -2403,7 +2409,6 @@
   function resizeDetailHeaderFields() {
     requestAnimationFrame(() => {
       autoGrow(maybeById("d-title"), 220);
-      autoGrow(maybeById("d-desc"), 180);
     });
   }
   function handleChatKeydown(e, inputId) {
@@ -2696,7 +2701,6 @@
     if (dpTasksBtn) dpTasksBtn.style.display = "none";
     byId("detail-heading").textContent = uiKind === "list" ? "Add List" : uiKind === "project" ? "Add Project" : "Add Task";
     textareaEl("d-title").value = "";
-    textareaEl("d-desc").value = "";
     textareaEl("d-notes").value = "";
     toggleNotesEdit(true);
     const warnBox = byId("d-warnings");
@@ -2771,8 +2775,7 @@
     const dTitleEl = textareaEl("d-title");
     dTitleEl.placeholder = isEditingList ? "List name" : kind === "project" ? "Project name" : isListTask ? "Item name" : "What needs to happen?";
     dTitleEl.value = item.title || "";
-    textareaEl("d-desc").value = item.description || "";
-    const notesText = item.metadata && item.metadata.notes || "";
+    const notesText = item.metadata && item.metadata.notes || item.description || "";
     textareaEl("d-notes").value = notesText;
     toggleNotesEdit(!notesText.trim());
     const warnBox = byId("d-warnings");
@@ -3086,7 +3089,7 @@
     if (isSubmittingDetail || !detailState.target) return;
     const { mode, kind, id } = detailState.target;
     const title = textareaEl("d-title").value.trim();
-    const description = textareaEl("d-desc").value.trim();
+    const description = "";
     const notes = textareaEl("d-notes").value;
     const saveBtn = maybeButtonEl("d-save-btn");
     isSubmittingDetail = true;

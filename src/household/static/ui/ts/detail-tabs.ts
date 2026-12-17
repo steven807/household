@@ -724,7 +724,6 @@ export function autoGrow(el: HTMLElement | null, maxPx = 140): void {
 export function resizeDetailHeaderFields(): void {
   requestAnimationFrame(() => {
     autoGrow(maybeById("d-title"), 220);
-    autoGrow(maybeById("d-desc"), 180);
   });
 }
 

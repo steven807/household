@@ -14,6 +14,7 @@ import {
   getTaskTags,
   idTag,
   normalizeTagSlug,
+  notesPreviewLine,
   otherScopeBadge,
   priorityBadge,
   reminderBadge,
@@ -122,7 +123,7 @@ export function render(): void {
       <div class="card ${cardPriorityClass(t.effective_priority)}">
         <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
           <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
-          ${t.description ? `<div class="card-desc">${escapeHtml(t.description)}</div>` : ""}
+          ${notesPreviewLine(t.metadata?.notes, t.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(t.metadata?.notes, t.description))}</div>` : ""}
           <div class="meta-row">
             ${priorityBadge(t.effective_priority, t.due_escalated)}
             ${otherScopeBadge(t.scope)}
@@ -415,7 +416,7 @@ export function render(): void {
               <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
                 <div class="card-body">
                   <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
-                  ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+                  ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
                   <div class="meta-row">
                     <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
                     ${priorityBadge(p.priority)}
@@ -501,7 +502,7 @@ export function render(): void {
         <div class="proj-header-row">
           <div class="card-body" onclick="${cardClick}">
             <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge badge-neutral compact-only">${escapeHtml(countParts.join(" · "))}</span></div>
-            ${p.description ? `<div class="card-desc">${escapeHtml(p.description)}</div>` : ""}
+            ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}

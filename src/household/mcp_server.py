@@ -61,8 +61,8 @@ def _build_mcp_instructions() -> str:
         "Use move_project_scope to move an existing project between scopes (optionally cascading to open tasks). "
         "TASK & PROJECT LENGTH GUIDELINES (IMPORTANT): "
         "(a) `title`: keep concise, action-oriented, 4-10 words (<= 60 chars) so it fits cleanly on 1-2 lines on iPhone. "
-        "(b) `description`: OPTIONAL short one-line summary (<= 100-120 chars; leave empty if the title is already self-explanatory). "
-        "(c) `checklist`: NEVER put `- [ ]` checklist items in `description`—always pass them via the `checklist` parameter "
+        "(b) `metadata.notes`: OPTIONAL Markdown notes (the first line is shown as a preview on cards in Detailed mode; leave empty if the title is already self-explanatory; legacy `description` is folded into `metadata.notes` automatically). "
+        "(c) `checklist`: NEVER put `- [ ]` checklist items in `notes`—always pass them via the `checklist` parameter "
         "(e.g. `[\"Item 1\", \"Item 2\"]` or `[{\"text\": \"Item 1\", \"done\": false}]`). "
         "(d) `metadata.notes`: unlimited Markdown for all longer details, email context, phone numbers, links, and account numbers. "
         "CONFIRMATION GUARDRAILS (IMPORTANT): "
@@ -252,7 +252,7 @@ def create_task(
     metadata: dict[str, Any] | None = None,
     actor: str = "Shared",
 ) -> TaskDict:
-    """Create a new task. Keep `description` a short 1-line summary. Pass optional `tags` (list of slugs like ['distribute', 'errand']) for cross-cutting labels. Pass checklist items via `checklist` (list of strings or {text, done} dicts) — set `checklist_ordered=True` for step-by-step instructions/procedures (keeps order when checked) and `False`/omit for unordered lists like groceries. Put longer Markdown details in `metadata.notes`."""
+    """Create a new task. Put notes in `metadata.notes` (first line is shown as a preview on cards; `description` is folded into `metadata.notes` if passed). Pass optional `tags` (list of slugs like ['distribute', 'errand']) for cross-cutting labels. Pass checklist items via `checklist` (list of strings or {text, done} dicts) — set `checklist_ordered=True` for step-by-step instructions/procedures (keeps order when checked) and `False`/omit for unordered lists."""
     task = _engine().create_task(
         title,
         project_id=project_id,

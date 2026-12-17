@@ -585,6 +585,17 @@ class HouseholdEngine:
             raise ValueError(f"Ambiguous project title '{ref}'; use project ID instead ({ids})")
         return None
 
+    def _fold_description_into_meta(self, description: str | None, meta: dict[str, Any]) -> None:
+        """Fold legacy `description` text into `metadata.notes` (first line) so notes is the single source of truth."""
+        desc = (description or "").strip()
+        if not desc:
+            return
+        existing_notes = str(meta.get("notes") or "").strip()
+        if not existing_notes:
+            meta["notes"] = desc
+        elif not existing_notes.startswith(desc):
+            meta["notes"] = f"{desc}\n\n{existing_notes}"
+
     def create_project(
         self,
         title: str,
@@ -599,6 +610,8 @@ class HouseholdEngine:
     ) -> ProjectDict:
         resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
         norm_priority = normalize_priority(priority, allow_inherit=False)
+        meta = dict(metadata or {})
+        self._fold_description_into_meta(description, meta)
         now = utc_now_iso()
         with self._conn() as conn:
             if project_id:
@@ -615,7 +628,7 @@ class HouseholdEngine:
             conn.execute(
                 "INSERT INTO projects (id, title, description, scope, status, priority, metadata, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (pid, title, description, resolved_scope, status, norm_priority, _dumps_json(metadata), now, now),
+                (pid, title, "", resolved_scope, status, norm_priority, _dumps_json(meta), now, now),
             )
             self._log(
                 conn,
@@ -703,20 +716,19 @@ class HouseholdEngine:
             if title is not None:
                 updates["title"] = title
             if description is not None:
-                updates["description"] = description
+                updates["description"] = ""
             if scope is not None:
                 updates["scope"] = scope
             if status is not None:
                 updates["status"] = status
             if priority is not None:
                 updates["priority"] = normalize_priority(priority, allow_inherit=False)
-            if metadata is not None:
-                if merge_metadata:
-                    merged = _loads_json(existing["metadata"])
+            if metadata is not None or (description is not None and description.strip()):
+                merged = _loads_json(existing["metadata"]) if merge_metadata else {}
+                if metadata is not None:
                     merged.update(metadata)
-                    updates["metadata"] = _dumps_json(merged)
-                else:
-                    updates["metadata"] = _dumps_json(metadata)
+                self._fold_description_into_meta(description, merged)
+                updates["metadata"] = _dumps_json(merged)
             if updates:
                 now_iso = utc_now_iso()
                 updates["updated_at"] = now_iso
@@ -996,6 +1008,7 @@ class HouseholdEngine:
         resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
         norm_priority = normalize_priority(priority, allow_inherit=True)
         meta = dict(metadata or {})
+        self._fold_description_into_meta(description, meta)
         if recurrence is not None:
             norm_rec = normalize_recurrence(recurrence)
             if norm_rec is not None:
@@ -1057,7 +1070,7 @@ class HouseholdEngine:
                     tid,
                     project_id,
                     title,
-                    description,
+                    "",
                     resolved_scope,
                     status,
                     norm_priority,
@@ -1218,7 +1231,7 @@ class HouseholdEngine:
             if title is not None:
                 updates["title"] = title
             if description is not None:
-                updates["description"] = description
+                updates["description"] = ""
             if clear_project:
                 updates["project_id"] = None
             elif project_id is not None:
@@ -1246,6 +1259,7 @@ class HouseholdEngine:
                 updates["defer_until"] = defer_until
             if (
                 metadata is not None
+                or (description is not None and description.strip())
                 or recurrence is not None
                 or clear_recurrence
                 or remind_at is not None
@@ -1258,6 +1272,7 @@ class HouseholdEngine:
                 prev_remind_at = merged.get("remind_at")
                 if metadata is not None:
                     merged.update(metadata)
+                self._fold_description_into_meta(description, merged)
                 if clear_recurrence:
                     merged.pop("recurrence", None)
                 elif recurrence is not None:

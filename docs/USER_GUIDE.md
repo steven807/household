@@ -65,7 +65,7 @@ Setting **Who** to `Shared` makes a List visible and editable by everyone in the
 
 Tap **Filter** in the top bar to combine any of the following at once:
 
-- **Search & Chips:** Type text to search titles, summaries, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project / List** chip together.
+- **Search & Chips:** Type text to search titles, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project / List** chip together.
 - **Views:**
   - **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
   - **Blocked:** Shows tasks waiting on another task, a future date, or an incoming email — including visual flags if a prerequisite task's project is on hold, cancelled, or deleted.
@@ -75,12 +75,13 @@ Tap **Filter** in the top bar to combine any of the following at once:
 
 ## Task Details Sheet
 
-Tap any task card to open its detail sheet. The top section holds **Title**, **Summary**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Due by**, **Project / List**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
+Tap any task card to open its detail sheet. The top section holds **Title**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Due by**, **Project / List**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
 
 Below the quick properties are four tabs:
 
 ### 1. Notes
 - Supports Markdown (`**bold**`, bullet lists, links).
+- The **first line of Notes** automatically previews right under the title on task and project cards (in **Detailed** list density), so you can put a quick summary on line 1 and longer details below.
 - Automatically turns URLs, email addresses, phone numbers, and dates into tappable links (tapping a date opens Google Calendar).
 - Tap anywhere on the rendered preview (or tap **Edit**) to switch into the editor.
 
@@ -109,8 +110,8 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
 
 - **Who is using this device?** Sets your active member identity (remembered on this device) for default **Who** assignment, push alerts, Morning Briefing, and Agent sessions.
 - **List density (`Detailed` / `Compact`):**
-  - **Detailed** *(default)* shows task summaries, project/due/blocker metadata pills, and full-size cards.
-  - **Compact** hides summaries and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
+  - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker metadata pills, and full-size cards.
+  - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
 - **Push Alerts (this device):** Tap **Enable Alerts** to subscribe this phone or browser to Web Push notifications (once enabled, tap again anytime to send a test alert).
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.

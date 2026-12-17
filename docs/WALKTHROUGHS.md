@@ -16,7 +16,7 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
    - Name it (for example, *Weekend Yard Work*), choose **Who** (just you, or `Shared` for the whole household), and tap **Save**.
 
 3. **Add a couple of tasks — two ways**
-   - **Full form (great when you want a due date or notes):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project / List**, pick a **Due by** date or add a tag like `#errands`, and tap **Save**.
+   - **Full form (great when you want a due date or notes):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project / List**, pick a **Due by** date or add a tag like `#errands`, and optionally jot a line in **Notes** (the first line of **Notes** previews right on the task card!). Tap **Save**.
    - **Inline quick-add (great for rapid capture):** Tap **Projects** in the bottom bar, tap your *Weekend Yard Work* card to open it, and type directly into the quick-add box at the top — for example, `Spread mulch around front beds #yard`. Typing `#` pops up existing tags so you can reuse them with a tap. Hit **Add**.
 
 4. **Search and filter**
@@ -119,7 +119,7 @@ Everything you need to find tasks, slice by `#tag`, or look ahead is combined in
 
 1. **Free-text search across everything**
    - Tap **Filter** in the top bar and type a word (e.g., `mulch` or `plumber`).
-   - Household searches across task titles, summaries, detailed notes, and checklist items — and when you're searching plain text, matching **Projects** and **Lists** appear at the top too.
+   - Household searches across task titles, notes, and checklist items — and when you're searching plain text, matching **Projects** and **Lists** appear at the top too.
 
 2. **Browse & stack `#tag` chips**
    - Clear the box and type just `#` — a picker appears listing your existing `#tags`. Tap one (or tap any `#tag` pill right on a task card) to add it as a filter chip.

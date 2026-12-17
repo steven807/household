@@ -34,7 +34,8 @@ def test_project_and_task_independent_scopes(engine: HouseholdEngine) -> None:
     assert proj["id"] == "p-1"
     assert _must(engine.get_project("estate trust update"))["id"] == "p-1"
     assert proj["scope"] == "Shared"
-    assert proj["metadata"] == {"attorney": "Smith LLP"}
+    assert proj["description"] == ""
+    assert proj["metadata"] == {"attorney": "Smith LLP", "notes": "Update family revocable trust"}
 
     t1 = engine.create_task("Gather brokerage statements", project_id=proj["id"], scope="Alice")
     t2 = engine.create_task("Review beneficiary names", project_id=proj["id"], scope="Bob")
@@ -808,6 +809,64 @@ def test_list_project_keeps_items_out_of_next_actions_and_briefing(
     engine.complete_task(m1["id"], actor="Alice")
     done_m1 = engine.get_task(m1["id"])
     assert done_m1 is not None and done_m1["status"] == "done"
+
+
+def test_v6_migration_and_description_folding_into_notes(tmp_path: Path) -> None:
+    from household.db import connect, init_db
+
+    db_path = tmp_path / "legacy_v5.db"
+    init_db(db_path)
+
+    # Simulate a legacy v5 DB with summaries in `description` (both with and without existing notes)
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute("DELETE FROM schema_migrations")
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (5, '2026-01-01T00:00:00Z')"
+            )
+            conn.execute(
+                "INSERT INTO projects (id, title, description, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES ('p-1', 'Yard', 'Spring refresh', 'Shared', 'active', 2, '{\"notes\": \"Order bark mulch\"}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
+            conn.execute(
+                "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES ('t-1', 'p-1', 'Buy mulch', 'Need 6 bags', 'Shared', 'todo', 2, '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
+            conn.execute(
+                "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES ('t-2', 'p-1', 'Call landscaper', 'Ask for quote', 'Alice', 'todo', 2, '{\"notes\": \"555-0100\"}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
+            conn.execute("INSERT OR REPLACE INTO counters (name, value) VALUES ('project', 1)")
+            conn.execute("INSERT OR REPLACE INTO counters (name, value) VALUES ('task', 2)")
+    finally:
+        conn.close()
+
+    # Re-running init_db triggers v6 migration cleanly
+    init_db(db_path)
+    eng = HouseholdEngine(db_path)
+
+    p1 = _must(eng.get_project("p-1"))
+    assert p1["description"] == ""
+    assert p1["metadata"]["notes"] == "Spring refresh\n\nOrder bark mulch"
+
+    t1 = _must(eng.get_task("t-1"))
+    assert t1["description"] == ""
+    assert t1["metadata"]["notes"] == "Need 6 bags"
+
+    t2 = _must(eng.get_task("t-2"))
+    assert t2["description"] == ""
+    assert t2["metadata"]["notes"] == "Ask for quote\n\n555-0100"
+
+    # Creating/updating via legacy description= param folds into metadata.notes
+    p2 = eng.create_project("Roof", description="Annual checkup", scope="Shared")
+    assert p2["description"] == ""
+    assert p2["metadata"]["notes"] == "Annual checkup"
+
+    t3 = eng.create_task("Schedule inspector", project_id=p2["id"], description="Call Acme Roofing", metadata={"notes": "Policy #42"})
+    assert t3["description"] == ""
+    assert t3["metadata"]["notes"] == "Call Acme Roofing\n\nPolicy #42"
+
 
 
 

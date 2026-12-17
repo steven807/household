@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from pathlib import Path
 
 from household.config import get_db_path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -125,6 +126,32 @@ def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_v6_merge_descriptions_into_notes(conn: sqlite3.Connection) -> None:
+    """Fold legacy non-empty `description` summaries into `metadata.notes` and clear `description`."""
+    for table in ("projects", "tasks"):
+        rows = conn.execute(
+            f"SELECT id, description, metadata FROM {table} "
+            "WHERE TRIM(COALESCE(description, '')) != ''"
+        ).fetchall()
+        for row in rows:
+            desc = str(row["description"]).strip()
+            try:
+                meta = json.loads(row["metadata"] or "{}")
+                if not isinstance(meta, dict):
+                    meta = {}
+            except (TypeError, ValueError):
+                meta = {}
+            existing_notes = str(meta.get("notes") or "").strip()
+            if not existing_notes:
+                meta["notes"] = desc
+            elif not existing_notes.startswith(desc):
+                meta["notes"] = f"{desc}\n\n{existing_notes}"
+            conn.execute(
+                f"UPDATE {table} SET description = '', metadata = ? WHERE id = ?",
+                (json.dumps(meta, ensure_ascii=False), row["id"]),
+            )
+
+
 def init_db(db_path: Path | str | None = None) -> Path:
     """Initialize database schema if needed and return the resolved path."""
     path = Path(db_path) if db_path is not None else get_db_path()
@@ -136,6 +163,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 "SELECT MAX(version) AS v FROM schema_migrations"
             ).fetchone()
             current_v = row["v"] or 0
+            if current_v < 6:
+                _migrate_v6_merge_descriptions_into_notes(conn)
             if current_v < SCHEMA_VERSION:
                 conn.execute(
                     "INSERT OR REPLACE INTO schema_migrations (version, applied_at) "

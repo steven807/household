@@ -214,6 +214,24 @@ export function renderMarkdown(raw: unknown): string {
   return out.join("");
 }
 
+export function notesPreviewLine(notes?: string | null, fallbackDesc?: string | null): string {
+  const raw = (notes || fallbackDesc || "").trim();
+  if (!raw) return "";
+  const firstLine =
+    raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0) || "";
+  return firstLine
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, "")
+    .replace(/^\d+\.\s+/, "")
+    .replace(/^>\s+/, "")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+    .replace(/[*_`~]+/g, "")
+    .trim();
+}
+
 export function scopeBadge(scope: string): string {
   const sharedLow = getSharedScopeName().toLowerCase();
   const s = (scope || sharedLow || "").toLowerCase();

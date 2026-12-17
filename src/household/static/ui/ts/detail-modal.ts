@@ -211,7 +211,6 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   byId("detail-heading").textContent =
     uiKind === "list" ? "Add List" : uiKind === "project" ? "Add Project" : "Add Task";
   textareaEl("d-title").value = "";
-  textareaEl("d-desc").value = "";
   textareaEl("d-notes").value = "";
   toggleNotesEdit(true);
   const warnBox = byId("d-warnings");
@@ -313,8 +312,7 @@ export function openDetailModal(
         ? "Item name"
         : "What needs to happen?";
   dTitleEl.value = item.title || "";
-  textareaEl("d-desc").value = item.description || "";
-  const notesText = (item.metadata && item.metadata.notes) || "";
+  const notesText = (item.metadata && item.metadata.notes) || item.description || "";
   textareaEl("d-notes").value = notesText;
   toggleNotesEdit(!notesText.trim());
   const warnBox = byId("d-warnings");
@@ -667,7 +665,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
   if (isSubmittingDetail || !detailState.target) return;
   const { mode, kind, id } = detailState.target;
   const title = textareaEl("d-title").value.trim();
-  const description = textareaEl("d-desc").value.trim();
+  const description = "";
   const notes = textareaEl("d-notes").value;
   const saveBtn = maybeButtonEl("d-save-btn");
 

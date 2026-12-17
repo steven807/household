@@ -233,11 +233,10 @@
         <div id="detail-scroll" class="detail-scroll">
         <div class="detail-top">
           <div id="d-warnings" class="warn-box"></div>
-          <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:4px;">
+          <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;">
             <textarea id="d-title" class="detail-title-input" rows="1" style="flex:1;min-width:0;margin-bottom:0;" required placeholder="What needs to happen?" oninput="autoGrow(this, 220)" onkeydown="if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); }"></textarea>
             <button id="d-downstream-btn" type="button" class="mini-btn" style="display:none;padding:7px 10px;font-size:13px;border-radius:999px;" onclick="toggleDownstreamPanel()" title="Show tasks waiting on this task"></button>
           </div>
-          <textarea id="d-desc" class="detail-desc-input" rows="1" placeholder="Add short summary..." oninput="autoGrow(this, 180)"></textarea>
           <div id="d-downstream-panel" class="downstream-panel">
             <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.03em;">Needed by</div>
             <div id="d-unblocks-list"></div>
