@@ -3,6 +3,7 @@
 import {
   applyCompactMode,
   applyShowIds,
+  applyTheme,
   closeActivitySheet,
   closeHelpSheet,
   closeNotificationsSheet,
@@ -485,6 +486,7 @@ export function boot(): void {
   setActiveUser(app.activeUser);
   applyCompactMode();
   applyShowIds();
+  applyTheme();
   updateConnectionUI();
   render();
   checkAndConsumeAuthBootstrap().then((authed) => {

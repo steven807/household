@@ -139,8 +139,9 @@ Repeating tasks roll forward **in place** — when you check one off, Household 
 
 - **Who is using this device?** Sets your active member identity (remembered on this device) for default **Who** assignment, push alerts, Morning Briefing, and Agent sessions.
 - **List density (`Detailed` / `Compact`):**
-  - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker metadata pills, and full-size cards.
+  - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker details, and full-size cards.
   - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
+- **Theme (`Linen` / `Sage` / `Plum` / `Classic`):** Pick your preferred color palette on this device (all four themes support both Light and Dark mode automatically).
 - **Push Alerts (this device):** Tap **Enable Alerts** to turn on push notifications for this phone or browser. Once enabled, tap **Alerts On · Test** anytime to send a test alert, or tap **Disable** to turn alerts off on this device.
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.

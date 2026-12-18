@@ -2355,6 +2355,7 @@
     activeTab: "next",
     compactMode: localStorage.getItem("hh_compact_mode") === "true",
     showIds: localStorage.getItem("hh_show_ids") === "true",
+    theme: localStorage.getItem("hh_theme") || "linen",
     filterState: defaultFilterState(),
     isOffline: false,
     isSyncing: false,
@@ -5660,6 +5661,7 @@
     setActiveUser(app.activeUser);
     applyCompactMode();
     applyShowIds();
+    applyTheme();
     updateConnectionUI();
     render();
     checkAndConsumeAuthBootstrap().then((authed) => {
@@ -6224,6 +6226,24 @@
     localStorage.setItem("hh_compact_mode", app.compactMode ? "true" : "false");
     applyCompactMode();
   }
+  var VALID_THEMES = /* @__PURE__ */ new Set(["linen", "sage", "plum", "classic"]);
+  function applyTheme() {
+    const t = VALID_THEMES.has(app.theme) ? app.theme : "linen";
+    app.theme = t;
+    if (t === "linen") {
+      document.body.removeAttribute("data-theme");
+    } else {
+      document.body.setAttribute("data-theme", t);
+    }
+    for (const name of VALID_THEMES) {
+      maybeById(`theme-${name}`)?.classList.toggle("active", name === t);
+    }
+  }
+  function setTheme(name) {
+    app.theme = VALID_THEMES.has(name) ? name : "linen";
+    localStorage.setItem("hh_theme", app.theme);
+    applyTheme();
+  }
   function applyShowIds() {
     document.body.classList.toggle("show-ids", app.showIds);
     const cb = maybeInputEl("dev-show-ids");
@@ -6736,6 +6756,7 @@
     setHelpTab,
     setActiveUser,
     setCompactMode,
+    setTheme,
     setShowIds,
     saveDigestPrefs,
     handleAlertsClick,

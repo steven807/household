@@ -78,6 +78,7 @@ export const app = {
   activeTab: "next" as ActiveTab,
   compactMode: localStorage.getItem("hh_compact_mode") === "true",
   showIds: localStorage.getItem("hh_show_ids") === "true",
+  theme: localStorage.getItem("hh_theme") || "linen",
   filterState: defaultFilterState(),
   isOffline: false,
   isSyncing: false,
