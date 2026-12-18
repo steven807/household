@@ -33,6 +33,7 @@ import {
   checkAndConsumeAuthBootstrap,
   enqueueAgentMessage,
   isConnectivityError,
+  recheckAuthIfLocked,
   setOffline,
   shortAgentError,
   updateConnectionUI,
@@ -452,12 +453,14 @@ export function boot(): void {
     setOffline(true);
   });
   window.addEventListener("online", () => {
+    recheckAuthIfLocked();
     probeConnection();
     connectLiveUpdates();
     syncAndRefresh(false);
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
+      recheckAuthIfLocked();
       probeConnection();
       connectLiveUpdates();
       syncAndRefresh(false);

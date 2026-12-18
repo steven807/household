@@ -36,6 +36,30 @@ export function closeAuthModal(): void {
   if (inp) inp.value = "";
 }
 
+export async function recheckAuthIfLocked(): Promise<void> {
+  if (!maybeById("auth-modal")?.classList.contains("open")) return;
+  try {
+    const res = await fetch("/api/auth/status", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      enabled?: boolean;
+      authenticated?: boolean;
+      via_tailnet?: boolean;
+    };
+    authEnabled = Boolean(data.enabled);
+    authViaTailnet = Boolean(data.via_tailnet);
+    updateSignOutButton();
+    if (!authEnabled || data.authenticated) {
+      closeAuthModal();
+      loadHouseholdConfig();
+      syncAndRefresh(false);
+      connectLiveUpdates();
+    }
+  } catch {
+    // Still offline — leave modal state alone
+  }
+}
+
 function extractAndStripUrlToken(): string | null {
   try {
     let token: string | null = null;

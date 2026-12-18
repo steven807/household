@@ -1694,6 +1694,24 @@
     const inp = maybeInputEl("auth-passphrase");
     if (inp) inp.value = "";
   }
+  async function recheckAuthIfLocked() {
+    if (!maybeById("auth-modal")?.classList.contains("open")) return;
+    try {
+      const res = await fetch("/api/auth/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      authEnabled = Boolean(data.enabled);
+      authViaTailnet = Boolean(data.via_tailnet);
+      updateSignOutButton();
+      if (!authEnabled || data.authenticated) {
+        closeAuthModal();
+        loadHouseholdConfig();
+        syncAndRefresh(false);
+        connectLiveUpdates();
+      }
+    } catch {
+    }
+  }
   function extractAndStripUrlToken() {
     try {
       let token = null;
@@ -5613,12 +5631,14 @@
       setOffline(true);
     });
     window.addEventListener("online", () => {
+      recheckAuthIfLocked();
       probeConnection();
       connectLiveUpdates();
       syncAndRefresh(false);
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
+        recheckAuthIfLocked();
         probeConnection();
         connectLiveUpdates();
         syncAndRefresh(false);

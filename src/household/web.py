@@ -405,7 +405,11 @@ def create_app(
         if cfg is None:
             return await call_next(request)
         if is_trusted_tailnet_request(cfg, request.headers):
-            return await call_next(request)
+            response = await call_next(request)
+            valid, should_renew = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
+            if not valid or should_renew:
+                _set_session_cookie(response, create_session_token(cfg), request)
+            return response
         cookie = request.cookies.get(SESSION_COOKIE_NAME)
         valid, should_renew = verify_session_token(cfg, cookie)
         if not valid:
@@ -427,28 +431,28 @@ def create_app(
     # --- Optional Auth routes ---
 
     @app.get("/api/auth/status")
-    def api_auth_status(request: Request) -> dict[str, Any]:
+    def api_auth_status(request: Request) -> Response:
         enabled = is_auth_enabled(auth_path)
         if not enabled:
-            return {
+            return JSONResponse({
                 "enabled": False,
                 "authenticated": True,
                 "via_tailnet": False,
                 "trust_tailnet": False,
-            }
+            })
         cfg = load_auth_config(auth_path) or {}
         via_tailnet = is_trusted_tailnet_request(cfg, request.headers)
-        if via_tailnet:
-            authenticated = True
-        else:
-            valid, _ = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
-            authenticated = valid
-        return {
+        valid, should_renew = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
+        authenticated = via_tailnet or valid
+        resp = JSONResponse({
             "enabled": True,
             "authenticated": authenticated,
             "via_tailnet": via_tailnet,
             "trust_tailnet": bool(cfg.get("trust_tailnet", False)),
-        }
+        })
+        if via_tailnet and (not valid or should_renew):
+            _set_session_cookie(resp, create_session_token(cfg), request)
+        return resp
 
     @app.post("/api/auth/login")
     def api_auth_login(body: AuthLogin, request: Request) -> Response:

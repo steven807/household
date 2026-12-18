@@ -830,12 +830,7 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
     assert client.post("/api/agent", json={"message": "hi", "sender": "Alice"}).status_code == 401
     assert client.post("/api/gmail/test-query", json={"query": "in:inbox"}).status_code == 401
 
-    # 3. Trusted Tailscale tailnet peer (no Funnel header) bypasses auth automatically
-    r_ts = client.get("/api/tasks", headers={"Tailscale-User-Login": "alice@example.com"})
-    assert r_ts.status_code == 200
-    assert client.get("/api/auth/status", headers={"Tailscale-User-Login": "alice@example.com"}).json()["via_tailnet"] is True
-
-    # Public Funnel traffic NEVER bypasses auth (even if headers are present)
+    # 3. Public Funnel traffic with NO cookie NEVER bypasses auth (even if headers are present)
     r_funnel = client.get(
         "/api/tasks",
         headers={
@@ -844,6 +839,16 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
         },
     )
     assert r_funnel.status_code == 401
+
+    # Trusted Tailscale tailnet peer (no Funnel header) bypasses auth AND silently receives
+    # a session cookie so a subsequent Wi-Fi->cellular Funnel handoff stays authenticated
+    ts_client = TestClient(app)
+    r_ts = ts_client.get("/api/tasks", headers={"Tailscale-User-Login": "alice@example.com"})
+    assert r_ts.status_code == 200
+    assert f"{SESSION_COOKIE_NAME}=" in r_ts.headers.get("set-cookie", "")
+    assert ts_client.get("/api/auth/status", headers={"Tailscale-User-Login": "alice@example.com"}).json()["via_tailnet"] is True
+    # Handoff to public Funnel on the same device succeeds seamlessly via the auto-issued cookie
+    assert ts_client.get("/api/tasks", headers={"Tailscale-Funnel-Request": "?1"}).status_code == 200
 
     # 4. Rate limiting on bad logins per X-Forwarded-For IP
     for _ in range(5):
