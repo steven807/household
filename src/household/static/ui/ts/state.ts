@@ -79,6 +79,7 @@ export const app = {
   compactMode: localStorage.getItem("hh_compact_mode") === "true",
   showIds: localStorage.getItem("hh_show_ids") === "true",
   theme: localStorage.getItem("hh_theme") || "linen",
+  mode: localStorage.getItem("hh_mode") || "auto",
   filterState: defaultFilterState(),
   isOffline: false,
   isSyncing: false,

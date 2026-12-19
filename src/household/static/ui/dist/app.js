@@ -2356,6 +2356,7 @@
     compactMode: localStorage.getItem("hh_compact_mode") === "true",
     showIds: localStorage.getItem("hh_show_ids") === "true",
     theme: localStorage.getItem("hh_theme") || "linen",
+    mode: localStorage.getItem("hh_mode") || "auto",
     filterState: defaultFilterState(),
     isOffline: false,
     isSyncing: false,
@@ -3264,6 +3265,10 @@
     s = s.replace(
       /\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|tel:[^\s)]+)\)/g,
       (_, label, url) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    );
+    s = s.replace(
+      /&lt;(https?:\/\/[^\s]+?)&gt;/g,
+      (_, url) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)
     );
     const docSlugMap = {
       "walkthroughs.md": "walkthroughs",
@@ -5661,7 +5666,13 @@
     setActiveUser(app.activeUser);
     applyCompactMode();
     applyShowIds();
+    applyMode();
     applyTheme();
+    if (window.matchMedia) {
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        if (app.mode === "auto") applyMode();
+      });
+    }
     updateConnectionUI();
     render();
     checkAndConsumeAuthBootstrap().then((authed) => {
@@ -6211,6 +6222,8 @@
     app.activeTab = tab;
     syncTabHighlights();
     render();
+    const scrollArea = maybeById("scroll-area");
+    if (scrollArea) scrollArea.scrollTop = 0;
     const stale = !app.stateCache.lastSyncedAt || Date.now() - new Date(app.stateCache.lastSyncedAt).getTime() > 3e4;
     if (!app.isOffline && stale) refresh();
   }
@@ -6227,6 +6240,29 @@
     applyCompactMode();
   }
   var VALID_THEMES = /* @__PURE__ */ new Set(["linen", "sage", "plum", "classic"]);
+  var VALID_MODES = /* @__PURE__ */ new Set(["auto", "light", "dark"]);
+  function updateThemeColorMeta() {
+    const meta = maybeById("meta-theme-color");
+    if (!meta) return;
+    const bg = getComputedStyle(document.body).getPropertyValue("--bg").trim();
+    if (bg) meta.setAttribute("content", bg);
+  }
+  function applyMode() {
+    const m = VALID_MODES.has(app.mode) ? app.mode : "auto";
+    app.mode = m;
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const dark = m === "dark" || m === "auto" && prefersDark;
+    document.documentElement.setAttribute("data-mode", dark ? "dark" : "light");
+    for (const name of VALID_MODES) {
+      maybeById(`mode-${name}`)?.classList.toggle("active", name === m);
+    }
+    updateThemeColorMeta();
+  }
+  function setMode(name) {
+    app.mode = VALID_MODES.has(name) ? name : "auto";
+    localStorage.setItem("hh_mode", app.mode);
+    applyMode();
+  }
   function applyTheme() {
     const t = VALID_THEMES.has(app.theme) ? app.theme : "linen";
     app.theme = t;
@@ -6238,6 +6274,7 @@
     for (const name of VALID_THEMES) {
       maybeById(`theme-${name}`)?.classList.toggle("active", name === t);
     }
+    updateThemeColorMeta();
   }
   function setTheme(name) {
     app.theme = VALID_THEMES.has(name) ? name : "linen";
@@ -6757,6 +6794,7 @@
     setActiveUser,
     setCompactMode,
     setTheme,
+    setMode,
     setShowIds,
     saveDigestPrefs,
     handleAlertsClick,

@@ -79,6 +79,12 @@ export function renderInlineMarkdown(escapedLine: string): string {
     (_, label: string, url: string) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`)
   );
 
+  // 2a. Angle-bracket autolinks <https://example.com> (input is already HTML-escaped: &lt; ... &gt;)
+  s = s.replace(
+    /&lt;(https?:\/\/[^\s]+?)&gt;/g,
+    (_, url: string) => stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)
+  );
+
   // 2b. Relative Markdown doc links [label](DOC.md#optional-anchor)
   const docSlugMap: Record<string, string> = {
     "walkthroughs.md": "walkthroughs",

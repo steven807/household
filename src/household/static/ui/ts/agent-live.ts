@@ -3,6 +3,7 @@
 import {
   applyCompactMode,
   applyShowIds,
+  applyMode,
   applyTheme,
   closeActivitySheet,
   closeHelpSheet,
@@ -486,7 +487,13 @@ export function boot(): void {
   setActiveUser(app.activeUser);
   applyCompactMode();
   applyShowIds();
+  applyMode();
   applyTheme();
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+      if (app.mode === "auto") applyMode();
+    });
+  }
   updateConnectionUI();
   render();
   checkAndConsumeAuthBootstrap().then((authed) => {

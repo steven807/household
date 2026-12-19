@@ -639,6 +639,8 @@ export function setTab(tab: ActiveTab): void {
   app.activeTab = tab;
   syncTabHighlights();
   render();
+  const scrollArea = maybeById("scroll-area");
+  if (scrollArea) scrollArea.scrollTop = 0;
   const stale =
     !app.stateCache.lastSyncedAt || Date.now() - new Date(app.stateCache.lastSyncedAt).getTime() > 30000;
   if (!app.isOffline && stale) refresh();
@@ -659,6 +661,32 @@ export function setCompactMode(flag: boolean): void {
 }
 
 const VALID_THEMES = new Set(["linen", "sage", "plum", "classic"]);
+const VALID_MODES = new Set(["auto", "light", "dark"]);
+
+function updateThemeColorMeta(): void {
+  const meta = maybeById("meta-theme-color");
+  if (!meta) return;
+  const bg = getComputedStyle(document.body).getPropertyValue("--bg").trim();
+  if (bg) meta.setAttribute("content", bg);
+}
+
+export function applyMode(): void {
+  const m = VALID_MODES.has(app.mode) ? app.mode : "auto";
+  app.mode = m;
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = m === "dark" || (m === "auto" && prefersDark);
+  document.documentElement.setAttribute("data-mode", dark ? "dark" : "light");
+  for (const name of VALID_MODES) {
+    maybeById(`mode-${name}`)?.classList.toggle("active", name === m);
+  }
+  updateThemeColorMeta();
+}
+
+export function setMode(name: string): void {
+  app.mode = VALID_MODES.has(name) ? name : "auto";
+  localStorage.setItem("hh_mode", app.mode);
+  applyMode();
+}
 
 export function applyTheme(): void {
   const t = VALID_THEMES.has(app.theme) ? app.theme : "linen";
@@ -671,6 +699,7 @@ export function applyTheme(): void {
   for (const name of VALID_THEMES) {
     maybeById(`theme-${name}`)?.classList.toggle("active", name === t);
   }
+  updateThemeColorMeta();
 }
 
 export function setTheme(name: string): void {

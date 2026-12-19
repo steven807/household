@@ -1,7 +1,7 @@
     :root {
-      color-scheme: light dark;
+      color-scheme: light;
       /* Default theme: Warm Linen (soft alabaster + terracotta clay) */
-      --bg: #f6f3ee;
+      --bg: #ece6dc;
       --surface: #ffffff;
       --surface-bar: rgba(252, 250, 247, 0.86);
       --border: rgba(31, 28, 24, 0.09);
@@ -14,6 +14,7 @@
       --pill-active-bg: #221f1b;
       --pill-active-text: #ffffff;
       --card-high-bg: #fffbf9;
+      --card-low-bg: rgba(255, 255, 255, 0.58);
       --member-0: #2b6f65;
       --member-0-bg: #edf6f4;
       --member-1: #6e4e8a;
@@ -53,7 +54,7 @@
     }
 
     body[data-theme="sage"] {
-      --bg: #f2f6f3;
+      --bg: #e5ede8;
       --surface: #ffffff;
       --surface-bar: rgba(248, 251, 249, 0.86);
       --border: rgba(24, 38, 30, 0.09);
@@ -64,12 +65,11 @@
       --accent-border: #b6d9cc;
       --accent-text: #225948;
       --pill-active-bg: #1b2620;
-      --card-high-bg: #fffbfa;
       --check-border: #bfcdc5;
     }
 
     body[data-theme="plum"] {
-      --bg: #f6f3f7;
+      --bg: #ebe5ee;
       --surface: #ffffff;
       --surface-bar: rgba(251, 249, 252, 0.86);
       --border: rgba(38, 24, 44, 0.09);
@@ -80,12 +80,11 @@
       --accent-border: #d9c0e2;
       --accent-text: #653b73;
       --pill-active-bg: #251d29;
-      --card-high-bg: #fffafb;
       --check-border: #ccc0d1;
     }
 
     body[data-theme="classic"] {
-      --bg: #f5f7fa;
+      --bg: #e8ecf2;
       --surface: #ffffff;
       --surface-bar: rgba(250, 251, 253, 0.88);
       --border: rgba(17, 24, 39, 0.08);
@@ -96,12 +95,12 @@
       --accent-border: #c3d4fa;
       --accent-text: #2c4fb5;
       --pill-active-bg: #111827;
-      --card-high-bg: #fffafb;
       --check-border: #cbd5e1;
     }
 
-    @media (prefers-color-scheme: dark) {
-      :root {
+    /* Dark mode is applied via <html data-mode="dark"> (set from Auto/Light/Dark preference). */
+    html[data-mode="dark"] {
+        color-scheme: dark;
         --bg: #161412;
         --surface: #211e1b;
         --surface-bar: rgba(28, 25, 22, 0.88);
@@ -115,6 +114,7 @@
         --pill-active-bg: #f3efe9;
         --pill-active-text: #161412;
         --card-high-bg: #2a1d1b;
+        --card-low-bg: rgba(33, 30, 27, 0.55);
         --member-0: #6fd3c4;
         --member-0-bg: rgba(111, 211, 196, 0.14);
         --member-1: #cbb3e8;
@@ -152,7 +152,7 @@
         --shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
       }
 
-      body[data-theme="sage"] {
+      html[data-mode="dark"] body[data-theme="sage"] {
         --bg: #121916;
         --surface: #1b2420;
         --surface-bar: rgba(22, 30, 26, 0.88);
@@ -168,7 +168,7 @@
         --check-border: #3d4d45;
       }
 
-      body[data-theme="plum"] {
+      html[data-mode="dark"] body[data-theme="plum"] {
         --bg: #17131a;
         --surface: #221c26;
         --surface-bar: rgba(28, 23, 32, 0.88);
@@ -184,7 +184,7 @@
         --check-border: #4a3f52;
       }
 
-      body[data-theme="classic"] {
+      html[data-mode="dark"] body[data-theme="classic"] {
         --bg: #0f172a;
         --surface: #1e293b;
         --surface-bar: rgba(30, 41, 59, 0.88);
@@ -199,7 +199,6 @@
         --pill-active-text: #0f172a;
         --check-border: #475569;
       }
-    }
 
     * { box-sizing: border-box; }
     html, body {
@@ -543,7 +542,14 @@
     }
 
     .card-low {
+      background: var(--card-low-bg);
       border-left: 3px solid var(--low-border);
+      box-shadow: none;
+    }
+
+    .card-low .card-title {
+      color: var(--muted);
+      font-weight: 500;
     }
 
     .shared-icon {
@@ -690,8 +696,8 @@
     .badge-neutral { background: var(--low-bg); color: var(--muted); }
     .badge-due { background: var(--danger-bg); color: var(--danger); font-weight: 600; }
     .badge-high { background: var(--high-bg); color: var(--high-text); font-weight: 600; }
-    .badge-medium { background: var(--low-bg); color: var(--muted); }
-    .badge-low { background: var(--low-bg); color: var(--low-text); }
+    .badge-medium { background: var(--accent-soft); color: var(--accent-text); }
+    .badge-low { background: var(--low-bg); color: var(--low-text); border: 1px solid var(--low-border); }
     .badge-notes { background: var(--low-bg); color: var(--muted); }
     .badge-repeat { background: var(--repeat-bg); color: var(--repeat-text); }
     .badge-remind { background: var(--remind-bg); color: var(--remind-text); }
