@@ -34,6 +34,8 @@ def test_schema_v7_creates_member_presence(tmp_path: Path) -> None:
     try:
         v = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
         assert v == SCHEMA_VERSION == 7
+        # SQLite WAL recommended setting: NORMAL (1) avoids per-commit fsync stalls.
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
         tables = {
             r["name"]
             for r in conn.execute(
