@@ -14,6 +14,9 @@ import json
 import os
 import re
 import secrets
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -481,6 +484,239 @@ def set_manual_presence(
         db_path=db_path,
     )
     return {**saved, "stale": False}
+
+
+def _redact_url(raw_url: str) -> str:
+    """Return scheme://host/path without query parameters, credentials, or fragments."""
+    try:
+        parsed = urllib.parse.urlsplit(raw_url)
+    except Exception:
+        return "<invalid-url>"
+    host = parsed.hostname or ""
+    if parsed.port is not None:
+        host = f"{host}:{parsed.port}"
+    return f"{parsed.scheme}://{host}{parsed.path}"
+
+
+def add_geofency_forward(
+    member: str,
+    url: str,
+    *,
+    name: str = "hubitat",
+    method: str = "POST",
+    path: Path | None = None,
+) -> dict[str, Any]:
+    """Configure (or replace) a webhook forwarding target for a member in data/webhooks.json."""
+    canonical = resolve_member(member)
+    if canonical is None:
+        valid = ", ".join(get_members())
+        raise ValueError(f"Unknown household member {member!r}. Valid members: {valid}")
+    clean_url = (url or "").strip()
+    parsed = urllib.parse.urlsplit(clean_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Forward URL must start with http:// or https:// and include a host.")
+    clean_name = normalize_place_slug(name)
+    clean_method = (method or "POST").strip().upper()
+    if clean_method not in ("POST", "GET"):
+        raise ValueError("Forward method must be POST or GET.")
+
+    resolved = path or get_webhooks_path()
+    data = dict(load_webhooks_config(resolved))
+    raw_fwd = data.get("geofency_forward")
+    fwd_map: dict[str, Any] = dict(raw_fwd) if isinstance(raw_fwd, dict) else {}
+    existing = fwd_map.get(canonical)
+    entries: list[dict[str, Any]] = (
+        [dict(e) for e in existing if isinstance(e, dict)] if isinstance(existing, list) else []
+    )
+    entries = [e for e in entries if str(e.get("name") or "").lower() != clean_name.lower()]
+    now = _utc_now_iso()
+    entries.append(
+        {
+            "name": clean_name,
+            "url": clean_url,
+            "method": clean_method,
+            "updated_at": now,
+        }
+    )
+    fwd_map[canonical] = entries
+    data["geofency_forward"] = fwd_map
+    _write_webhooks_file(resolved, data)
+    return {
+        "member": canonical,
+        "name": clean_name,
+        "method": clean_method,
+        "url_redacted": _redact_url(clean_url),
+        "updated_at": now,
+    }
+
+
+def remove_geofency_forward(
+    member: str,
+    *,
+    name: str | None = None,
+    path: Path | None = None,
+) -> int:
+    """Remove forwarding target(s) for a member. Returns count removed."""
+    resolved = path or get_webhooks_path()
+    data = dict(load_webhooks_config(resolved))
+    raw_fwd = data.get("geofency_forward")
+    if not isinstance(raw_fwd, dict):
+        return 0
+    canonical = resolve_member(member) or member.strip()
+    target_name = normalize_place_slug(name) if name is not None else None
+    removed = 0
+    new_map: dict[str, Any] = {}
+    for key, val in raw_fwd.items():
+        if key.lower() != canonical.lower():
+            new_map[key] = val
+            continue
+        if not isinstance(val, list):
+            continue
+        kept: list[dict[str, Any]] = []
+        for entry in val:
+            if not isinstance(entry, dict):
+                continue
+            if target_name is None or str(entry.get("name") or "").lower() == target_name.lower():
+                removed += 1
+            else:
+                kept.append(entry)
+        if kept:
+            new_map[key] = kept
+    if removed:
+        data["geofency_forward"] = new_map
+        _write_webhooks_file(resolved, data)
+    return removed
+
+
+def list_geofency_forwards(
+    *,
+    member: str | None = None,
+    path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """List configured forwarding targets with query parameters/tokens redacted."""
+    data = load_webhooks_config(path)
+    raw_fwd = data.get("geofency_forward")
+    if not isinstance(raw_fwd, dict):
+        return []
+    want_member = (resolve_member(member) or member.strip()).lower() if member else None
+    out: list[dict[str, Any]] = []
+    for raw_member, entries in raw_fwd.items():
+        if want_member and str(raw_member).lower() != want_member:
+            continue
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            out.append(
+                {
+                    "member": str(raw_member),
+                    "name": str(entry.get("name") or "target"),
+                    "method": str(entry.get("method") or "POST").upper(),
+                    "url_redacted": _redact_url(str(entry.get("url") or "")),
+                    "updated_at": entry.get("updated_at"),
+                }
+            )
+    return out
+
+
+def get_geofency_forward_targets(member: str, *, path: Path | None = None) -> list[dict[str, Any]]:
+    """Return raw forwarding target definitions for internal background delivery only."""
+    data = load_webhooks_config(path)
+    raw_fwd = data.get("geofency_forward")
+    if not isinstance(raw_fwd, dict):
+        return []
+    canonical = resolve_member(member) or member.strip()
+    for key, val in raw_fwd.items():
+        if key.lower() == canonical.lower() and isinstance(val, list):
+            return [e for e in val if isinstance(e, dict) and e.get("url")]
+    return []
+
+
+def forward_geofency_webhook(
+    member: str,
+    place: str,
+    *,
+    event_action: str,
+    raw_body: bytes,
+    content_type: str,
+    targets: list[dict[str, Any]],
+    db_path: Path | str | None = None,
+    timeout: float = 5.0,
+) -> list[dict[str, Any]]:
+    """Best-effort tee of an incoming Geofency webhook to configured downstream targets.
+
+    Forwards the raw payload strictly in memory (never persisting GPS/token data) and
+    logs redacted delivery status to ``activity_log``.
+    """
+    results: list[dict[str, Any]] = []
+    for target in targets:
+        name = str(target.get("name") or "target")
+        url = str(target.get("url") or "")
+        method = str(target.get("method") or "POST").upper()
+        redacted = _redact_url(url)
+        now = _utc_now_iso()
+        ok = False
+        status_code: int | None = None
+        err_msg = ""
+        try:
+            headers: dict[str, str] = {"User-Agent": "Household-Webhook-Tee/1.0"}
+            req_data: bytes | None = None
+            if method == "POST":
+                req_data = raw_body
+                if content_type:
+                    headers["Content-Type"] = content_type
+            req = urllib.request.Request(url, data=req_data, headers=headers, method=method)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status_code = int(getattr(resp, "status", 200))
+                ok = 200 <= status_code < 400
+        except urllib.error.HTTPError as exc:
+            status_code = int(exc.code)
+            err_msg = f"HTTP {exc.code}"
+        except Exception as exc:
+            # Never leak full URL/query token in exception strings.
+            err_msg = type(exc).__name__
+
+        note = (
+            f"Tee {name} ({event_action} {place}): HTTP {status_code}"
+            if ok
+            else f"Tee {name} ({event_action} {place}) failed: {err_msg or f'HTTP {status_code}'}"
+        )
+        details: dict[str, Any] = {
+            "member": member,
+            "place": place,
+            "target": name,
+            "target_url": redacted,
+            "event_action": event_action,
+            "note": note,
+        }
+        if status_code is not None:
+            details["status"] = status_code
+        if err_msg:
+            details["error"] = err_msg
+        try:
+            init_db(db_path)
+            conn = connect(db_path)
+            try:
+                with conn:
+                    conn.execute(
+                        "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            "presence",
+                            f"{member}:{place}",
+                            "forward_ok" if ok else "forward_error",
+                            f"tee:{name}",
+                            json.dumps(details, ensure_ascii=False),
+                            now,
+                        ),
+                    )
+            finally:
+                conn.close()
+        except Exception:
+            pass
+        results.append({"name": name, "ok": ok, "status": status_code, "error": err_msg})
+    return results
 
 
 def list_presence(

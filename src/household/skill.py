@@ -130,6 +130,9 @@ def build_skill_data() -> dict[str, Any]:
                 "token_set": "hh presence token set <member> [--token TOKEN]",
                 "token_revoke": "hh presence token revoke <member>",
                 "token_status": "hh presence token status",
+                "forward_add": "hh presence forward add <member> <url> [--name NAME] [--method POST|GET]",
+                "forward_remove": "hh presence forward remove <member> [--name NAME]",
+                "forward_list": "hh presence forward list [--member M]",
             },
         },
         "web": {

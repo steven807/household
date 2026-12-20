@@ -16,7 +16,7 @@ from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -42,6 +42,8 @@ from household.notifications import (
     update_vapid_subject,
 )
 from household.presence import (
+    forward_geofency_webhook,
+    get_geofency_forward_targets,
     list_presence,
     parse_geofency_event,
     record_presence,
@@ -660,7 +662,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/webhooks/geofency")
-    async def api_webhook_geofency(request: Request) -> Response:
+    async def api_webhook_geofency(request: Request, background_tasks: BackgroundTasks) -> Response:
         client_ip = extract_client_ip(
             request.headers,
             request.client.host if request.client else None,
@@ -732,7 +734,22 @@ def create_app(
             device_date=event["device_date"],
             db_path=db_path,
         )
-        return JSONResponse(status_code=200, content={"ok": True, **saved})
+        targets = get_geofency_forward_targets(member, path=webhooks_path)
+        if targets:
+            background_tasks.add_task(
+                forward_geofency_webhook,
+                member,
+                event["place"],
+                event_action="enter" if event["present"] else "exit",
+                raw_body=raw_body,
+                content_type=request.headers.get("content-type", ""),
+                targets=targets,
+                db_path=db_path,
+            )
+        return JSONResponse(
+            status_code=200,
+            content={"ok": True, **saved, **({"forwarding": len(targets)} if targets else {})},
+        )
 
     @app.get("/api/events")
     async def api_events(request: Request) -> StreamingResponse:

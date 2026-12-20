@@ -43,8 +43,11 @@ from household.monitor import (
 )
 from household.notifications import NotificationService
 from household.presence import (
+    add_geofency_forward,
     get_geofency_status,
+    list_geofency_forwards,
     list_presence,
+    remove_geofency_forward,
     revoke_geofency_token,
     set_geofency_token,
 )
@@ -453,6 +456,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_ptok_rev = pres_tok_sub.add_parser("revoke", help="Revoke a member's Geofency webhook token")
     p_ptok_rev.add_argument("member", help="Household member name")
     pres_tok_sub.add_parser("status", help="Show which members have Geofency tokens configured")
+    p_pres_fwd = pres_sub.add_parser("forward", help="Manage Geofency webhook tee forwarding targets (e.g. Hubitat)")
+    pres_fwd_sub = p_pres_fwd.add_subparsers(dest="forward_action", required=True)
+    p_pfwd_add = pres_fwd_sub.add_parser("add", help="Add or replace a forwarding target for a member")
+    p_pfwd_add.add_argument("member", help="Household member name")
+    p_pfwd_add.add_argument("url", help="Downstream webhook URL (stored in data/webhooks.json, mode 0600)")
+    p_pfwd_add.add_argument("--name", default="hubitat", help="Target label (default: hubitat)")
+    p_pfwd_add.add_argument("--method", default="POST", choices=["POST", "GET"], help="HTTP method (default: POST)")
+    p_pfwd_rm = pres_fwd_sub.add_parser("remove", help="Remove forwarding target(s) for a member")
+    p_pfwd_rm.add_argument("member", help="Household member name")
+    p_pfwd_rm.add_argument("--name", default=None, help="Target label to remove (removes all if omitted)")
+    p_pfwd_ls = pres_fwd_sub.add_parser("list", help="List configured forwarding targets (tokens redacted)")
+    p_pfwd_ls.add_argument("--member", default=None, help="Filter by household member")
 
     # hh skill
     p_skill = sub.add_parser("skill", help="Print agent skill guide for using hh (Markdown, or JSON with --json)")
@@ -1323,6 +1338,37 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"  {m}: {state}")
                         return 0
                     _print_output(status, as_json=True)
+            elif args.subcommand == "forward":
+                if args.forward_action == "add":
+                    added = add_geofency_forward(
+                        args.member,
+                        args.url,
+                        name=args.name,
+                        method=args.method,
+                    )
+                    if not args.json:
+                        print(
+                            f"Configured Geofency forward '{added['name']}' for {added['member']}: "
+                            f"{added['method']} {added['url_redacted']}"
+                        )
+                        return 0
+                    _print_output(added, as_json=True)
+                elif args.forward_action == "remove":
+                    removed_count = remove_geofency_forward(args.member, name=args.name)
+                    if not args.json:
+                        print(f"Removed {removed_count} forwarding target(s) for {args.member}.")
+                        return 0
+                    _print_output({"removed": removed_count}, as_json=True)
+                elif args.forward_action == "list":
+                    fwd_rows = list_geofency_forwards(member=args.member)
+                    if not args.json:
+                        if not fwd_rows:
+                            print("(no Geofency forwarding targets configured)")
+                            return 0
+                        for f in fwd_rows:
+                            print(f"{f['member']:<12} | {f['name']:<12} | {f['method']:<4} | {f['url_redacted']}")
+                        return 0
+                    _print_output(fwd_rows, as_json=True)
 
         elif args.command == "web":
             return _handle_web_command(args)

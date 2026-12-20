@@ -441,3 +441,122 @@ def test_place_inheritance_and_manual_presence_override(tmp_path: Path) -> None:
     )
     assert r_hook.status_code == 200
     assert r_hook.json()["present"] is False
+
+
+def test_geofency_webhook_tee_forwarding_and_redaction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import urllib.request
+    from household.presence import (
+        add_geofency_forward,
+        list_geofency_forwards,
+        remove_geofency_forward,
+    )
+
+    db_path = tmp_path / "household.db"
+    hooks_path = tmp_path / "webhooks.json"
+    monkeypatch.setenv("HOUSEHOLD_WEBHOOKS_PATH", str(hooks_path))
+    _, alice_tok = set_geofency_token("Alice", path=hooks_path)
+
+    secret_downstream = "super-secret-hubitat-token-xyz"
+    fwd_url = f"http://192.0.2.10/apps/api/1/location/alice?access_token={secret_downstream}"
+    added = add_geofency_forward("alice", fwd_url, name="Hubitat", method="POST", path=hooks_path)
+    assert added["member"] == "Alice"
+    assert added["name"] == "hubitat"
+    assert secret_downstream not in json.dumps(added)
+    assert added["url_redacted"] == "http://192.0.2.10/apps/api/1/location/alice"
+
+    # list_geofency_forwards must redact query params/tokens.
+    listed = list_geofency_forwards(path=hooks_path)
+    assert len(listed) == 1
+    assert secret_downstream not in json.dumps(listed)
+
+    # Rotating token must preserve forwarding targets.
+    _, alice_tok = set_geofency_token("Alice", path=hooks_path)
+    assert len(list_geofency_forwards(path=hooks_path)) == 1
+
+    # Mock urllib.request.urlopen to capture forwarded requests.
+    seen_calls: list[dict[str, object]] = []
+
+    class _FakeResp:
+        status = 200
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def _fake_urlopen(req: urllib.request.Request, timeout: float = 5.0) -> _FakeResp:
+        seen_calls.append(
+            {
+                "url": req.full_url,
+                "method": req.get_method(),
+                "data": req.data,
+                "content_type": req.get_header("Content-type"),
+            }
+        )
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    app = create_app(db_path=db_path, webhooks_path=hooks_path)
+    client = TestClient(app)
+
+    # ?test=1 ping must NOT forward to Hubitat.
+    r_test = client.post(
+        "/api/webhooks/geofency?test=1",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json={"entry": "1", "name": "Home"},
+    )
+    assert r_test.status_code == 200
+    assert seen_calls == []
+
+    # Real event forwards raw body (including GPS only in memory) while DB still discards GPS.
+    raw_event = {"entry": "1", "name": "Home", "latitude": "37.7749", "longitude": "-122.4194"}
+    r_real = client.post(
+        "/api/webhooks/geofency",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json=raw_event,
+    )
+    assert r_real.status_code == 200
+    assert r_real.json()["forwarding"] == 1
+    assert len(seen_calls) == 1
+    assert seen_calls[0]["url"] == fwd_url
+    assert seen_calls[0]["method"] == "POST"
+    sent_data = seen_calls[0]["data"]
+    assert isinstance(sent_data, bytes)
+    assert json.loads(sent_data) == raw_event
+
+    # Verify activity_log logged forward_ok without leaking secret token or GPS coords.
+    engine = HouseholdEngine(db_path=db_path)
+    events = engine.list_activity(entity_type="presence", limit=10)
+    assert any(ev["action"] == "forward_ok" for ev in events)
+    blob = json.dumps(events)
+    assert secret_downstream not in blob
+    assert "37.7749" not in blob
+
+    # Forward failure still returns 200 to Geofency and logs redacted forward_error.
+    def _failing_urlopen(req: urllib.request.Request, timeout: float = 5.0) -> _FakeResp:
+        raise OSError(f"boom {fwd_url}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", _failing_urlopen)
+    r_fail = client.post(
+        "/api/webhooks/geofency",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json={"entry": "0", "name": "Home"},
+    )
+    assert r_fail.status_code == 200
+    events_after = engine.list_activity(entity_type="presence", limit=10)
+    assert any(ev["action"] == "forward_error" for ev in events_after)
+    assert secret_downstream not in json.dumps(events_after)
+
+    # CLI forward list/remove smoke check.
+    assert cli_main(["--db", str(db_path), "--json", "presence", "forward", "list"]) == 0
+    cli_out = capsys.readouterr().out
+    assert "hubitat" in cli_out
+    assert secret_downstream not in cli_out
+    assert remove_geofency_forward("Alice", name="hubitat", path=hooks_path) == 1
+    assert list_geofency_forwards(path=hooks_path) == []
