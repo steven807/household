@@ -1372,9 +1372,9 @@ class HouseholdEngine:
                         actor=actor,
                         details={"title": pre_title, "project_id": pre_proj, "scope": pre_scope, "blocker_for": tid},
                     )
-                    did = self._next_seq_id(conn, "dep", "d")
+                    did = self._next_seq_id(conn, "dependency", "d")
                     while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
-                        did = self._next_seq_id(conn, "dep", "d")
+                        did = self._next_seq_id(conn, "dependency", "d")
                     conn.execute(
                         "INSERT INTO dependencies (id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
                         "VALUES (?, ?, 'task', ?, NULL, ?, '', 'pending', '{}', ?)",
@@ -1388,9 +1388,9 @@ class HouseholdEngine:
                     if not t_row:
                         raise KeyError(f"Task not found: {target_id}")
                     desc = str(raw_b.get("description") or t_row["title"])
-                    did = self._next_seq_id(conn, "dep", "d")
+                    did = self._next_seq_id(conn, "dependency", "d")
                     while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
-                        did = self._next_seq_id(conn, "dep", "d")
+                        did = self._next_seq_id(conn, "dependency", "d")
                     conn.execute(
                         "INSERT INTO dependencies (id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
                         "VALUES (?, ?, 'task', ?, NULL, ?, '', 'pending', '{}', ?)",
@@ -1401,9 +1401,9 @@ class HouseholdEngine:
                     if not unlock_at:
                         raise ValueError("Date blocker requires unlock_at.")
                     desc = str(raw_b.get("description") or f"Until {unlock_at}")
-                    did = self._next_seq_id(conn, "dep", "d")
+                    did = self._next_seq_id(conn, "dependency", "d")
                     while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
-                        did = self._next_seq_id(conn, "dep", "d")
+                        did = self._next_seq_id(conn, "dependency", "d")
                     conn.execute(
                         "INSERT INTO dependencies (id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
                         "VALUES (?, ?, 'date', NULL, ?, ?, '', 'pending', '{}', ?)",
@@ -1412,9 +1412,9 @@ class HouseholdEngine:
                 elif dep_type in ("email", "external"):
                     source_query = str(raw_b.get("source_query") or "").strip()
                     desc = str(raw_b.get("description") or source_query or "Waiting")
-                    did = self._next_seq_id(conn, "dep", "d")
+                    did = self._next_seq_id(conn, "dependency", "d")
                     while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
-                        did = self._next_seq_id(conn, "dep", "d")
+                        did = self._next_seq_id(conn, "dependency", "d")
                     conn.execute(
                         "INSERT INTO dependencies (id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
                         "VALUES (?, ?, ?, NULL, NULL, ?, ?, 'pending', '{}', ?)",
@@ -1941,9 +1941,9 @@ class HouseholdEngine:
                 for idx in range(1, len(created_ids)):
                     prev_id = created_ids[idx - 1]
                     prev_title = created_titles[idx - 1]
-                    did = self._next_seq_id(conn, "dep", "d")
+                    did = self._next_seq_id(conn, "dependency", "d")
                     while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
-                        did = self._next_seq_id(conn, "dep", "d")
+                        did = self._next_seq_id(conn, "dependency", "d")
                     conn.execute(
                         "INSERT INTO dependencies (id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
                         "VALUES (?, ?, 'task', ?, NULL, ?, '', 'pending', '{}', ?)",
@@ -2487,6 +2487,7 @@ class HouseholdEngine:
     ) -> DependencyDict:
         dep_type_norm = dep_type.strip().lower()
         with self._conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             if not conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
                 raise KeyError(f"Task not found: {task_id}")
 
@@ -2514,6 +2515,8 @@ class HouseholdEngine:
                     description = f"Blocked until {unlock_at}"
 
             did = self._next_seq_id(conn, "dependency", "d")
+            while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
+                did = self._next_seq_id(conn, "dependency", "d")
             now = utc_now_iso()
             conn.execute(
                 "INSERT INTO dependencies "

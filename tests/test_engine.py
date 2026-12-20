@@ -868,6 +868,85 @@ def test_v6_migration_and_description_folding_into_notes(tmp_path: Path) -> None
     assert t3["metadata"]["notes"] == "Call Acme Roofing\n\nPolicy #42"
 
 
+def test_dependency_counter_consistency_collision_skip_and_concurrency(tmp_path: Path) -> None:
+    """Ensure graph create, checklist explode, and add_dependency share the 'dependency' counter."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from household.db import connect, init_db
+
+    db_path = tmp_path / "dep_seq.db"
+    init_db(db_path)
+    eng = HouseholdEngine(db_path)
+
+    base = eng.create_task("Base task", scope="Alice")
+    # 1. create_task_graph with task_new + existing task + date + email blockers
+    graph = eng.create_task_graph(
+        "Parent task",
+        scope="Alice",
+        blockers=[
+            {"dep_type": "task_new", "title": "Prereq task"},
+            {"dep_type": "task", "target_task_id": base["id"]},
+            {"dep_type": "date", "unlock_at": "2030-01-01"},
+            {"dep_type": "email", "source_query": "from:vendor@example.com", "description": "Reply"},
+        ],
+    )
+    assert len(graph["task"]["dependencies"]) == 4
+
+    # 2. explode_checklist(ordered=True) creates chained dependencies
+    seq_task = eng.create_task("Sequential task", scope="Alice")
+    eng.apply_checklist_ops(
+        seq_task["id"],
+        [
+            {"op": "set_ordered", "ordered": True},
+            {"op": "add", "text": "Step 1"},
+            {"op": "add", "text": "Step 2"},
+            {"op": "add", "text": "Step 3"},
+        ],
+        actor="Alice",
+    )
+    eng.explode_checklist(seq_task["id"], actor="Alice")
+
+    # No split 'dep' counter row should ever exist
+    conn = connect(db_path)
+    try:
+        rows = {r["name"]: r["value"] for r in conn.execute("SELECT name, value FROM counters").fetchall()}
+        assert "dep" not in rows
+        assert rows["dependency"] == 6
+    finally:
+        conn.close()
+
+    # 3. add_dependency works immediately after graph/explode and skips stale counter collisions
+    target = eng.create_task("Main task", scope="Alice")
+    b1 = eng.create_task("Blocker 1", scope="Alice")
+    b2 = eng.create_task("Blocker 2", scope="Alice")
+    b3 = eng.create_task("Blocker 3", scope="Alice")
+
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute("UPDATE counters SET value = 1 WHERE name = 'dependency'")
+    finally:
+        conn.close()
+
+    dep = eng.add_dependency(target["id"], "task", target_task_id=b1["id"], actor="Alice")
+    assert dep["id"] == "d-7"
+
+    # 4. Concurrent add_dependency calls serialize cleanly without UNIQUE or BUSY errors
+    t_conc = eng.create_task("Concurrent target", scope="Alice")
+    blockers = [b1["id"], b2["id"], b3["id"]]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(
+            pool.map(
+                lambda bid: eng.add_dependency(t_conc["id"], "task", target_task_id=bid, actor="Alice"),
+                blockers,
+            )
+        )
+    assert len({r["id"] for r in results}) == 3
+    loaded = _must(eng.get_task(t_conc["id"]))
+    assert {b["target_task_id"] for b in loaded["dependencies"]} == set(blockers)
+
+
+
 
 
 
