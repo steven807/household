@@ -578,6 +578,44 @@ export function openClearBlockerConfirm(depId: string, depType: string, descript
   byId("confirm-modal").classList.add("open");
 }
 
+export function openExplodeChecklistConfirm(): void {
+  if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || !detailState.target.id) {
+    return;
+  }
+  if (detailState.target.isQueuedCreate) {
+    toast("Save this task online first before turning it into a project");
+    return;
+  }
+  if (app.isOffline) {
+    toast("Turning a checklist into a project requires a connection");
+    return;
+  }
+  const unchecked = detailState.checklist.filter((i) => !i.done && i.text.trim());
+  const skipped = detailState.checklist.filter((i) => i.done).length;
+  if (!unchecked.length) {
+    toast("Add at least one unchecked item first");
+    return;
+  }
+  const title = textareaEl("d-title").value.trim() || detailState.target.id;
+  const ordered = detailState.checklistOrdered;
+  const skipNote = skipped ? ` ${skipped} checked item${skipped === 1 ? "" : "s"} will be skipped.` : "";
+  const msg = ordered
+    ? `Promote "${title}" to a new Project with ${unchecked.length} sequential step${unchecked.length === 1 ? "" : "s"} linked as blockers? Only step 1 starts in Next.${skipNote} The original task moves to Trash.`
+    : `Promote "${title}" to a new Project with ${unchecked.length} parallel task${unchecked.length === 1 ? "" : "s"}?${skipNote} The original task moves to Trash.`;
+  detailState.pendingConfirmAction = { type: "explode_checklist", id: detailState.target.id, title };
+  const confirmTitle = byId("confirm-title");
+  confirmTitle.textContent = "Turn into Project?";
+  confirmTitle.style.color = "var(--text)";
+  byId("confirm-message").textContent = msg;
+  byId("confirm-cascade-wrap").style.display = "none";
+  const btn = document.querySelector<HTMLButtonElement>("#confirm-modal .danger-solid-btn");
+  if (btn) {
+    btn.textContent = "Create Project";
+    btn.style.background = "var(--accent)";
+  }
+  byId("confirm-modal").classList.add("open");
+}
+
 export function closeDeleteConfirm(cancelled = true): void {
   const action = detailState.pendingConfirmAction;
   if (cancelled && action && action.type === "complete_project" && action.selectEl && action.prevStatus) {
@@ -604,6 +642,36 @@ export async function confirmDelete(): Promise<void> {
       ...action.payload,
       complete_open_tasks: checked,
     });
+    return;
+  }
+  if (action.type === "explode_checklist" && action.id) {
+    const taskId = action.id;
+    try {
+      await flushPendingChecklistOps();
+      const res = await api<{ project?: Project; tasks?: Task[]; ordered?: boolean }>(
+        `/api/tasks/${encodeURIComponent(taskId)}/explode-checklist`,
+        {
+          method: "POST",
+          body: JSON.stringify({ actor: app.activeUser }),
+        }
+      );
+      const count = (res.tasks || []).length;
+      const projTitle = res.project?.title || action.title || "New Project";
+      toast(`Created project "${projTitle}" (${count} ${res.ordered ? "linked steps" : "tasks"})`);
+      closeDetailModal();
+      await refresh();
+      if (res.project?.id) {
+        openProjectTasks(res.project.id);
+      }
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        toast("Turning a checklist into a project requires a connection");
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
     return;
   }
   if (action.type === "clear_blocker" && action.depId) {

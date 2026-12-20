@@ -1129,6 +1129,17 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/tasks/{task_id}/explode-checklist", status_code=201)
+    async def api_explode_checklist(
+        task_id: str, body: TaskComplete
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().explode_checklist(task_id, actor=body.actor)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/api/tasks/{task_id}/dependencies", status_code=201)
     async def api_add_dependency(task_id: str, body: DependencyCreate) -> DependencyDict:
         try:

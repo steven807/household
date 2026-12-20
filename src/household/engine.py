@@ -1536,6 +1536,182 @@ class HouseholdEngine:
 
         return self.get_task(task_id)  # type: ignore[return-value]
 
+    def explode_checklist(
+        self,
+        task_id: str,
+        *,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Atomically promote a task with a checklist into a new Project with tasks.
+
+        - Only unchecked checklist items become tasks (checked items are skipped).
+        - The new Project inherits the task's scope, base effective priority (not
+          due-soon escalation), effective place, and notes.
+        - New tasks inherit priority and place from the new Project.
+        - If ``checklist_ordered`` is True (Steps mode), tasks are chained with
+          pending ``task`` dependencies (step 2 waits on step 1, etc.) and any
+          pending downstream blockers waiting on the original task are re-pointed
+          to the final step.
+        - The original task is soft-deleted (moved to Trash).
+        """
+        now_iso = utc_now_iso()
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                "p.status AS project_status, p.priority AS project_priority, "
+                "p.metadata AS project_metadata "
+                "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
+                "WHERE t.id = ? AND t.deleted_at IS NULL",
+                (task_id,),
+            ).fetchone()
+            if not row:
+                raise KeyError(f"Task not found: {task_id}")
+            meta = _loads_json(row["metadata"])
+            raw_items = meta.get("checklist")
+            if not isinstance(raw_items, list):
+                raw_items = []
+            items = normalize_checklist(raw_items)
+            ordered = bool(meta.get("checklist_ordered", False))
+            unchecked = [it for it in items if not it["done"] and it["text"].strip()]
+            skipped_checked = sum(1 for it in items if it["done"])
+            if not unchecked:
+                raise ValueError("No unchecked checklist items to turn into tasks.")
+
+            own_priority = normalize_priority(row["priority"], allow_inherit=True)
+            has_project = row["project_id"] is not None
+            proj_priority = (
+                normalize_priority(row["project_priority"], allow_inherit=False)
+                if has_project
+                else "medium"
+            )
+            base_priority = proj_priority if own_priority == "inherit" else own_priority
+
+            proj_meta_src = (
+                _loads_json(row["project_metadata"])
+                if has_project and "project_metadata" in row.keys()
+                else {}
+            )
+            src_proj_place = normalize_project_place(proj_meta_src.get("place")) if has_project else None
+            own_place = normalize_task_place(meta.get("place"))
+            eff_place = resolve_effective_place(own_place, src_proj_place, has_project=has_project)
+
+            new_proj_meta: dict[str, Any] = {"promoted_from_task_id": task_id}
+            notes_text = str(meta.get("notes") or "").strip()
+            if notes_text:
+                new_proj_meta["notes"] = notes_text
+            if eff_place:
+                new_proj_meta["place"] = eff_place
+
+            new_pid = self._next_seq_id(conn, "project", "p")
+            while conn.execute("SELECT 1 FROM projects WHERE id = ?", (new_pid,)).fetchone():
+                new_pid = self._next_seq_id(conn, "project", "p")
+
+            conn.execute(
+                "INSERT INTO projects (id, title, description, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    new_pid,
+                    str(row["title"]),
+                    "",
+                    str(row["scope"]),
+                    "active",
+                    base_priority,
+                    _dumps_json(new_proj_meta),
+                    now_iso,
+                    now_iso,
+                ),
+            )
+
+            created_ids: list[str] = []
+            created_titles: list[str] = []
+            for it in unchecked:
+                tid = self._next_seq_id(conn, "task", "t")
+                while conn.execute("SELECT 1 FROM tasks WHERE id = ?", (tid,)).fetchone():
+                    tid = self._next_seq_id(conn, "task", "t")
+                title = it["text"].strip()
+                conn.execute(
+                    "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        tid,
+                        new_pid,
+                        title,
+                        "",
+                        str(row["scope"]),
+                        "todo",
+                        "inherit",
+                        None,
+                        None,
+                        "{}",
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                created_ids.append(tid)
+                created_titles.append(title)
+
+            if ordered and len(created_ids) > 1:
+                for idx in range(1, len(created_ids)):
+                    prev_id = created_ids[idx - 1]
+                    prev_title = created_titles[idx - 1]
+                    did = self._next_seq_id(conn, "dep", "d")
+                    while conn.execute("SELECT 1 FROM dependencies WHERE id = ?", (did,)).fetchone():
+                        did = self._next_seq_id(conn, "dep", "d")
+                    conn.execute(
+                        "INSERT INTO dependencies (id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
+                        "VALUES (?, ?, 'task', ?, NULL, ?, '', 'pending', '{}', ?)",
+                        (did, created_ids[idx], prev_id, prev_title, now_iso),
+                    )
+                last_id = created_ids[-1]
+                conn.execute(
+                    "UPDATE dependencies SET target_task_id = ?, description = ? "
+                    "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
+                    (last_id, created_titles[-1], task_id),
+                )
+
+            conn.execute(
+                "UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?",
+                (now_iso, now_iso, task_id),
+            )
+            self._log(
+                conn,
+                "project",
+                new_pid,
+                "promoted_from_checklist",
+                actor=actor,
+                details={
+                    "source_task_id": task_id,
+                    "title": str(row["title"]),
+                    "ordered": ordered,
+                    "created_task_ids": created_ids,
+                    "skipped_checked": skipped_checked,
+                    "note": (
+                        f"Promoted {task_id} into project {new_pid} with "
+                        f"{len(created_ids)} {'sequential' if ordered else 'parallel'} task(s)"
+                    ),
+                },
+            )
+
+        new_project = self.get_project(new_pid)
+        now_dt = utc_now()
+        with self._conn() as conn:
+            t_rows = conn.execute(
+                "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                "p.status AS project_status, p.priority AS project_priority, "
+                "p.metadata AS project_metadata "
+                "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
+                f"WHERE t.id IN ({','.join('?' for _ in created_ids)}) ORDER BY t.rowid ASC",
+                created_ids,
+            ).fetchall()
+            created_tasks = [self._enrich_task(conn, r, now_dt) for r in t_rows]
+        return {
+            "project": new_project,
+            "tasks": created_tasks,
+            "ordered": ordered,
+            "source_task_id": task_id,
+            "skipped_checked": skipped_checked,
+        }
+
     def complete_task(
         self,
         task_id: str,

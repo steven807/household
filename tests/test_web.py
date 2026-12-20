@@ -1129,6 +1129,104 @@ run().catch((err) => {{
     assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
+def test_explode_checklist_parallel_and_ordered_steps(tmp_path: Path) -> None:
+    db_path = tmp_path / "explode.db"
+    app = create_app(db_path=db_path)
+    client = TestClient(app)
+
+    # 1. Parent project with high priority & home place -> propagates to promoted project!
+    parent_proj = client.post(
+        "/api/projects",
+        json={"title": "House", "scope": "Shared", "priority": "high", "place": "home"},
+    ).json()
+
+    # Parallel (unordered) checklist task inheriting priority & place from parent project
+    t_par = client.post(
+        "/api/tasks",
+        json={
+            "title": "Spring cleanup",
+            "project_id": parent_proj["id"],
+            "scope": "Shared",
+            "priority": "inherit",
+            "metadata": {"notes": "Do over a weekend"},
+        },
+    ).json()
+    client.post(
+        f"/api/tasks/{t_par['id']}/checklist",
+        json={
+            "actor": "Alice",
+            "ops": [
+                {"op": "add", "text": "Already done"},
+                {"op": "toggle", "text": "Already done", "done": True},
+                {"op": "add", "text": "Rake leaves"},
+                {"op": "add", "text": "Clean gutters"},
+            ],
+        },
+    )
+
+    res_par = client.post(f"/api/tasks/{t_par['id']}/explode-checklist", json={"actor": "Alice"})
+    assert res_par.status_code == 201
+    data_par = res_par.json()
+    assert data_par["ordered"] is False
+    assert data_par["skipped_checked"] == 1
+    new_proj = data_par["project"]
+    assert new_proj["title"] == "Spring cleanup"
+    assert new_proj["scope"] == "Shared"
+    assert new_proj["priority"] == "high"
+    assert new_proj["place"] == "home"
+    assert new_proj["metadata"]["notes"] == "Do over a weekend"
+    assert [t["title"] for t in data_par["tasks"]] == ["Rake leaves", "Clean gutters"]
+    assert all(t["is_actionable"] for t in data_par["tasks"])
+    assert all(t["priority"] == "inherit" and t["effective_priority"] == "high" for t in data_par["tasks"])
+    assert all(t["place"] == "inherit" and t["effective_place"] == "home" for t in data_par["tasks"])
+    # Original task is moved to Trash.
+    assert t_par["id"] in [t["id"] for t in client.get("/api/trash").json()["tasks"]]
+
+    # 2. Ordered Steps checklist -> chains blockers & re-points downstream dependency!
+    t_ord = client.post(
+        "/api/tasks",
+        json={"title": "Service water heater", "scope": "Alice", "priority": "medium"},
+    ).json()
+    t_after = client.post(
+        "/api/tasks",
+        json={"title": "Check for leaks next day", "scope": "Alice"},
+    ).json()
+    client.post(
+        f"/api/tasks/{t_after['id']}/dependencies",
+        json={"dep_type": "task", "target_task_id": t_ord["id"], "actor": "Alice"},
+    )
+    client.post(
+        f"/api/tasks/{t_ord['id']}/checklist",
+        json={
+            "actor": "Alice",
+            "ops": [
+                {"op": "set_ordered", "ordered": True},
+                {"op": "add", "text": "Drain tank"},
+                {"op": "add", "text": "Replace anode rod"},
+                {"op": "add", "text": "Refill tank"},
+            ],
+        },
+    )
+
+    res_ord = client.post(f"/api/tasks/{t_ord['id']}/explode-checklist", json={"actor": "Alice"})
+    assert res_ord.status_code == 201
+    steps = res_ord.json()["tasks"]
+    assert [t["title"] for t in steps] == ["Drain tank", "Replace anode rod", "Refill tank"]
+    assert steps[0]["is_actionable"] is True
+    assert steps[1]["is_actionable"] is False
+    assert steps[2]["is_actionable"] is False
+    assert steps[1]["blockers"][0]["target_task_id"] == steps[0]["id"]
+    assert steps[2]["blockers"][0]["target_task_id"] == steps[1]["id"]
+    # Downstream task now waits on the final step instead of the trashed original task.
+    after_now = {t["id"]: t for t in client.get("/api/tasks").json()}[t_after["id"]]
+    assert after_now["blockers"][0]["target_task_id"] == steps[2]["id"]
+
+    # 3. Errors: all-checked / empty checklist -> 400; missing task -> 404.
+    t_empty = client.post("/api/tasks", json={"title": "Empty", "scope": "Alice"}).json()
+    assert client.post(f"/api/tasks/{t_empty['id']}/explode-checklist", json={}).status_code == 400
+    assert client.post("/api/tasks/t-999999/explode-checklist", json={}).status_code == 404
+
+
 
 
 

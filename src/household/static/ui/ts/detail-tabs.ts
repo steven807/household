@@ -363,10 +363,25 @@ export function renderDetailChecklist(): void {
       : "Add item(s), comma-separated...";
   }
   const doneCount = detailState.checklist.filter((i) => i.done).length;
+  const uncheckedCount = detailState.checklist.filter((i) => !i.done && i.text.trim()).length;
+  const canExplode =
+    Boolean(detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && !detailState.target.isQueuedCreate && detailState.target.id) &&
+    uncheckedCount > 0;
+  const showClear = !detailState.checklistOrdered && doneCount > 0;
+  const explodeBtn = maybeById("d-explode-checklist-btn");
   updateDetailTabBadges();
-  if (footer && clearBtn) {
-    footer.style.display = !detailState.checklistOrdered && doneCount > 0 ? "block" : "none";
+  if (footer) {
+    footer.style.display = showClear || canExplode ? "flex" : "none";
+  }
+  if (clearBtn) {
+    clearBtn.style.display = showClear ? "" : "none";
     clearBtn.textContent = `Clear checked (${doneCount})`;
+  }
+  if (explodeBtn) {
+    explodeBtn.style.display = canExplode ? "" : "none";
+    explodeBtn.textContent = detailState.checklistOrdered
+      ? `Turn into Project (${uncheckedCount} steps)…`
+      : `Turn into Project (${uncheckedCount})…`;
   }
   if (!detailState.checklist.length) {
     box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;

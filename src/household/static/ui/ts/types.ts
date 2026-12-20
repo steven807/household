@@ -284,7 +284,7 @@ export interface DetailTarget {
 }
 
 export interface PendingConfirmAction {
-  type: "delete" | "clear_blocker" | "complete_project" | "complete_project_detail";
+  type: "delete" | "clear_blocker" | "complete_project" | "complete_project_detail" | "explode_checklist";
   kind?: "task" | "project";
   id?: string;
   title?: string;

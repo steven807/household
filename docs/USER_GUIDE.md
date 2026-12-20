@@ -91,6 +91,7 @@ Below the quick properties are four tabs:
   - **1. Steps** *(in sequence)*: For step-by-step procedures — items stay numbered in order as you check them off, with **↑ / ↓** buttons to reorder.
 - Add multiple items at once by separating them with commas (e.g., `paper towels, olive oil, eggs`), and tap any item to rename it inline.
 - Each checkmark is saved individually, so two people checking off items at the same time won't overwrite each other.
+- **Turn into Project:** When a checklist has unchecked items, tap **Turn into Project…** at the bottom of the **Checklist** tab to atomically promote the task into a new Project (inheriting its priority, place, scope, and notes; skipping already-checked items; moving the original task to **Trash**). **• List** items become parallel tasks; **1. Steps** become sequential tasks chained with blockers (only step 1 starts in **Next**).
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
