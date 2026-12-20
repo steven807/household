@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
 import uvicorn
@@ -37,6 +38,13 @@ from household.notifications import (
     notify_task_assigned,
     notify_tasks_unblocked_by_completion,
     update_vapid_subject,
+)
+from household.presence import (
+    list_presence,
+    parse_geofency_event,
+    record_presence,
+    record_presence_test,
+    verify_geofency_token,
 )
 from household.ui import get_cached_index_html
 from household.types import (
@@ -353,6 +361,7 @@ def create_app(
     db_path: Path | str | None = None,
     vapid_keys_path: Path | None = None,
     auth_path: Path | None = None,
+    webhooks_path: Path | None = None,
     openclaw_runner: OpenClawRunner | None = None,
     openclaw_resetter: OpenClawResetter | None = None,
 ) -> FastAPI:
@@ -368,6 +377,7 @@ def create_app(
     runner = openclaw_runner or default_openclaw_runner
     resetter = openclaw_resetter or default_openclaw_resetter
     rate_limiter = LoginRateLimiter()
+    webhook_rate_limiter = LoginRateLimiter(max_attempts=10, window_seconds=300)
 
     def _is_secure_request(request: Request) -> bool:
         if request.url.scheme == "https":
@@ -395,6 +405,7 @@ def create_app(
         if (
             not path.startswith("/api/")
             or path == "/api/health"
+            or path == "/api/webhooks/geofency"
             or path.startswith("/api/auth/")
             or path == "/api/auth"
         ):
@@ -579,6 +590,98 @@ def create_app(
     @app.get("/api/version")
     async def api_version() -> dict[str, str]:
         return {"version": get_engine().state_version()}
+
+    # --- Presence & Geofency Webhook ---
+
+    def _extract_webhook_token(request: Request) -> str | None:
+        auth_header = request.headers.get("authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            tok = auth_header[7:].strip()
+            if tok:
+                return tok
+        header_tok = request.headers.get("x-webhook-token", "").strip()
+        if header_tok:
+            return header_tok
+        query_tok = request.query_params.get("token", "").strip()
+        return query_tok or None
+
+    @app.get("/api/presence")
+    async def api_list_presence(
+        member: str | None = Query(default=None),
+        place: str | None = Query(default=None),
+    ) -> list[dict[str, Any]]:
+        return list_presence(member=member, place=place, db_path=db_path)
+
+    @app.post("/api/webhooks/geofency")
+    async def api_webhook_geofency(request: Request) -> Response:
+        client_ip = extract_client_ip(
+            request.headers,
+            request.client.host if request.client else None,
+        )
+        allowed, retry_after = webhook_rate_limiter.check_allowed(client_ip)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many failed webhook attempts."},
+                headers={"Retry-After": str(retry_after)},
+            )
+        token = _extract_webhook_token(request)
+        member = verify_geofency_token(token, path=webhooks_path)
+        if member is None:
+            webhook_rate_limiter.record_failure(client_ip)
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Invalid or missing webhook token"},
+            )
+        webhook_rate_limiter.record_success(client_ip)
+
+        raw_body = await request.body()
+        if len(raw_body) > 16384:
+            raise HTTPException(status_code=413, detail="Webhook payload too large.")
+
+        content_type = request.headers.get("content-type", "").lower()
+        payload: dict[str, Any] = {}
+        if raw_body:
+            if "application/json" in content_type or raw_body.lstrip().startswith(b"{"):
+                try:
+                    parsed_json = json.loads(raw_body.decode("utf-8"))
+                except Exception as exc:
+                    raise HTTPException(status_code=400, detail="Invalid JSON payload.") from exc
+                if not isinstance(parsed_json, dict):
+                    raise HTTPException(status_code=400, detail="Webhook JSON payload must be an object.")
+                payload = parsed_json
+            else:
+                try:
+                    form_data = parse_qs(raw_body.decode("utf-8"), keep_blank_values=False)
+                except Exception as exc:
+                    raise HTTPException(status_code=400, detail="Invalid form payload.") from exc
+                payload = {k: vals[0] for k, vals in form_data.items() if vals}
+
+        is_test_query = request.query_params.get("test", "").strip().lower() in ("1", "true", "yes")
+        try:
+            event = parse_geofency_event(payload, is_test_query=is_test_query)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if event["is_test"]:
+            result = record_presence_test(
+                member,
+                place=event["place"],
+                source="geofency",
+                device_date=event["device_date"],
+                db_path=db_path,
+            )
+            return JSONResponse(status_code=200, content=result)
+
+        saved = record_presence(
+            member,
+            event["place"],
+            present=bool(event["present"]),
+            source="geofency",
+            device_date=event["device_date"],
+            db_path=db_path,
+        )
+        return JSONResponse(status_code=200, content={"ok": True, **saved})
 
     @app.get("/api/events")
     async def api_events(request: Request) -> StreamingResponse:

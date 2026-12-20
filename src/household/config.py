@@ -42,6 +42,14 @@ def get_auth_path() -> Path:
     return get_project_root() / "data" / "web_auth.json"
 
 
+def get_webhooks_path() -> Path:
+    """Return the secret webhook token config path (data/webhooks.json)."""
+    env_hooks = os.environ.get("HOUSEHOLD_WEBHOOKS_PATH")
+    if env_hooks:
+        return Path(env_hooks).expanduser().resolve()
+    return get_project_root() / "data" / "webhooks.json"
+
+
 def _load_file_config() -> dict[str, Any]:
     path = get_config_path()
     if not path.exists():

@@ -122,6 +122,16 @@ def build_skill_data() -> dict[str, Any]:
                 "restore": "hh backup restore <backup_file> [--no-safety-backup]",
             },
         },
+        "presence": {
+            "summary": "Inspect place-based member presence and manage Geofency webhook tokens (data/webhooks.json)",
+            "subcommands": {
+                "status": "hh presence status [--member M] [--place P]",
+                "log": "hh presence log [-n LIMIT]",
+                "token_set": "hh presence token set <member> [--token TOKEN]",
+                "token_revoke": "hh presence token revoke <member>",
+                "token_status": "hh presence token status",
+            },
+        },
         "web": {
             "summary": "Manage the background hh-web PWA server (macOS launchd / Linux systemd)",
             "subcommands": {

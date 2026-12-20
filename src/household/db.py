@@ -8,7 +8,7 @@ from pathlib import Path
 
 from household.config import get_db_path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -99,6 +99,15 @@ CREATE TABLE IF NOT EXISTS processed_emails (
     created_task_ids TEXT NOT NULL DEFAULT '[]',
     processed_at TEXT NOT NULL,
     PRIMARY KEY (member, message_id)
+);
+
+CREATE TABLE IF NOT EXISTS member_presence (
+    member TEXT NOT NULL,
+    place TEXT NOT NULL,
+    present INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'webhook',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (member, place)
 );
 
 CREATE INDEX IF NOT EXISTS idx_projects_deleted_at ON projects(deleted_at);

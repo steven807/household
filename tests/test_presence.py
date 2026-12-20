@@ -1,0 +1,284 @@
+"""Tests for Phase 0 place-based presence tracking, Geofency webhook, and CLI."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from household.auth import enable_web_auth
+from household.cli import main as cli_main
+from household.db import SCHEMA_VERSION, connect, init_db
+from household.engine import HouseholdEngine
+from household.presence import (
+    get_geofency_status,
+    list_presence,
+    normalize_place_slug,
+    parse_geofency_event,
+    revoke_geofency_token,
+    set_geofency_token,
+    verify_geofency_token,
+)
+from household.web import create_app
+
+
+def test_schema_v7_creates_member_presence(tmp_path: Path) -> None:
+    db_path = tmp_path / "household.db"
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        v = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
+        assert v == SCHEMA_VERSION == 7
+        tables = {
+            r["name"]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        assert "member_presence" in tables
+    finally:
+        conn.close()
+
+
+def test_webhook_token_storage_hashing_and_verification(tmp_path: Path) -> None:
+    hooks_path = tmp_path / "webhooks.json"
+
+    with pytest.raises(ValueError, match="Unknown household member"):
+        set_geofency_token("Nobody", path=hooks_path)
+    with pytest.raises(ValueError, match="at least 16 characters"):
+        set_geofency_token("Alice", token="short", path=hooks_path)
+
+    status, alice_tok = set_geofency_token("alice", path=hooks_path)
+    _, bob_tok = set_geofency_token("Bob", path=hooks_path)
+    assert alice_tok != bob_tok
+    assert status["members"]["Alice"]["configured"] is True
+    assert status["members"]["Bob"]["configured"] is False
+
+    # Plaintext tokens must never be written to disk.
+    raw = hooks_path.read_text(encoding="utf-8")
+    assert alice_tok not in raw
+    assert bob_tok not in raw
+    mode = stat.S_IMODE(os.stat(hooks_path).st_mode)
+    assert mode == 0o600
+
+    # Status never exposes hashes or plaintext tokens.
+    safe_status = get_geofency_status(hooks_path)
+    safe_json = json.dumps(safe_status)
+    assert "token_sha256" not in safe_json
+    assert alice_tok not in safe_json
+
+    assert verify_geofency_token(alice_tok, path=hooks_path) == "Alice"
+    assert verify_geofency_token(bob_tok, path=hooks_path) == "Bob"
+    assert verify_geofency_token("wrong-token-value", path=hooks_path) is None
+    assert verify_geofency_token("", path=hooks_path) is None
+
+    assert revoke_geofency_token("Alice", path=hooks_path) is True
+    assert revoke_geofency_token("Alice", path=hooks_path) is False
+    assert verify_geofency_token(alice_tok, path=hooks_path) is None
+    assert verify_geofency_token(bob_tok, path=hooks_path) == "Bob"
+
+
+def test_parse_geofency_event_and_normalize_place() -> None:
+    assert normalize_place_slug("  My Home! ") == "my-home"
+    with pytest.raises(ValueError):
+        normalize_place_slug("!!!")
+
+    ev_enter = parse_geofency_event(
+        {
+            "entry": "1",
+            "name": "Home",
+            "date": "2026-12-19T16:20:00Z",
+            "latitude": "37.7749",
+            "longitude": "-122.4194",
+            "wifiBSSID": "aa:bb:cc:dd:ee:ff",
+            "address": "123 Main St",
+        }
+    )
+    assert ev_enter == {
+        "is_test": False,
+        "present": True,
+        "place": "home",
+        "device_date": "2026-12-19T16:20:00Z",
+    }
+
+    ev_exit = parse_geofency_event({"entry": 0, "name": "Work Office"})
+    assert ev_exit["present"] is False
+    assert ev_exit["place"] == "work-office"
+
+    ev_trigger = parse_geofency_event({"trigger": "enter", "location": "Garage"})
+    assert ev_trigger["present"] is True
+    assert ev_trigger["place"] == "garage"
+
+    ev_test = parse_geofency_event({"entry": "1", "name": "Home"}, is_test_query=True)
+    assert ev_test["is_test"] is True
+    assert ev_test["present"] is None
+
+
+def test_geofency_webhook_auth_bypass_payloads_scrubbing_and_logging(tmp_path: Path) -> None:
+    db_path = tmp_path / "household.db"
+    auth_path = tmp_path / "web_auth.json"
+    hooks_path = tmp_path / "webhooks.json"
+    _, passphrase = enable_web_auth(trust_tailnet=False, path=auth_path)
+    _, alice_tok = set_geofency_token("Alice", path=hooks_path)
+    _, bob_tok = set_geofency_token("Bob", path=hooks_path)
+
+    app = create_app(db_path=db_path, auth_path=auth_path, webhooks_path=hooks_path)
+    client = TestClient(app)
+
+    # /api/presence still requires normal web auth.
+    assert client.get("/api/presence").status_code == 401
+
+    # Webhook bypasses cookie auth, but requires a valid per-member token.
+    assert client.post("/api/webhooks/geofency", json={"entry": "1", "name": "Home"}).status_code == 401
+    assert (
+        client.post(
+            "/api/webhooks/geofency",
+            headers={"Authorization": "Bearer not-a-valid-token"},
+            json={"entry": "1", "name": "Home"},
+        ).status_code
+        == 401
+    )
+
+    # Oversized body rejected cleanly.
+    big_payload = {"entry": "1", "name": "Home", "padding": "x" * 20000}
+    resp_big = client.post(
+        "/api/webhooks/geofency",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json=big_payload,
+    )
+    assert resp_big.status_code == 413
+
+    # Test Connection ping logs to activity_log without modifying member_presence.
+    resp_test = client.post(
+        "/api/webhooks/geofency?test=1",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json={"entry": "1", "name": "Home", "latitude": "37.77", "longitude": "-122.41"},
+    )
+    assert resp_test.status_code == 200
+    assert resp_test.json()["test"] is True
+    assert list_presence(db_path=db_path) == []
+
+    # JSON enter via Authorization Bearer (GPS fields must be discarded).
+    resp_enter = client.post(
+        "/api/webhooks/geofency",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json={
+            "entry": "1",
+            "name": "Home",
+            "date": "2026-12-19T16:25:00Z",
+            "latitude": "37.7749",
+            "longitude": "-122.4194",
+            "address": "123 Secret Ln",
+            "wifiBSSID": "00:11:22:33:44:55",
+        },
+    )
+    assert resp_enter.status_code == 200
+    assert resp_enter.json()["member"] == "Alice"
+    assert resp_enter.json()["place"] == "home"
+    assert resp_enter.json()["present"] is True
+    assert resp_enter.json()["changed"] is True
+
+    # Duplicate enter reports changed=False but is still logged.
+    resp_dup = client.post(
+        "/api/webhooks/geofency",
+        headers={"X-Webhook-Token": alice_tok},
+        json={"entry": "1", "name": "Home"},
+    )
+    assert resp_dup.status_code == 200
+    assert resp_dup.json()["changed"] is False
+
+    # Form-encoded exit via query-param token fallback for Bob.
+    resp_bob = client.post(
+        f"/api/webhooks/geofency?token={bob_tok}",
+        data={"entry": "0", "name": "Work"},
+    )
+    assert resp_bob.status_code == 200
+    assert resp_bob.json()["member"] == "Bob"
+    assert resp_bob.json()["place"] == "work"
+    assert resp_bob.json()["present"] is False
+
+    # Verify authenticated /api/presence returns both rows and /api/config leaks no secrets.
+    assert client.post("/api/auth/login", json={"passphrase": passphrase}).status_code == 200
+    cfg_json = json.dumps(client.get("/api/config").json())
+    assert alice_tok not in cfg_json
+    assert "webhook" not in cfg_json.lower()
+
+    rows = client.get("/api/presence").json()
+    assert [(r["member"], r["place"], r["present"]) for r in rows] == [
+        ("Alice", "home", True),
+        ("Bob", "work", False),
+    ]
+
+    # Verify activity_log captured all 4 webhook calls with zero GPS/secret leakage.
+    engine = HouseholdEngine(db_path=db_path)
+    events = engine.list_activity(entity_type="presence", limit=10)
+    assert len(events) == 4
+    blob = json.dumps(events)
+    for forbidden in ("37.7749", "-122.4194", "123 Secret Ln", "00:11:22:33:44:55", alice_tok, bob_tok):
+        assert forbidden not in blob
+
+
+def test_geofency_webhook_rate_limits_invalid_tokens(tmp_path: Path) -> None:
+    db_path = tmp_path / "household.db"
+    hooks_path = tmp_path / "webhooks.json"
+    set_geofency_token("Alice", path=hooks_path)
+    app = create_app(db_path=db_path, webhooks_path=hooks_path)
+    client = TestClient(app)
+
+    for _ in range(10):
+        r = client.post(
+            "/api/webhooks/geofency",
+            headers={"Authorization": "Bearer bad-token", "X-Forwarded-For": "203.0.113.7"},
+            json={"entry": "1", "name": "Home"},
+        )
+        assert r.status_code == 401
+
+    blocked = client.post(
+        "/api/webhooks/geofency",
+        headers={"Authorization": "Bearer bad-token", "X-Forwarded-For": "203.0.113.7"},
+        json={"entry": "1", "name": "Home"},
+    )
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
+
+
+def test_presence_cli_commands(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    db_path = tmp_path / "household.db"
+    hooks_path = tmp_path / "webhooks.json"
+    monkeypatch.setenv("HOUSEHOLD_WEBHOOKS_PATH", str(hooks_path))
+
+    rc = cli_main(["--db", str(db_path), "--json", "presence", "token", "set", "Alice"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"]["members"]["Alice"]["configured"] is True
+    assert len(out["token"]) >= 32
+
+    rc = cli_main(["--db", str(db_path), "--json", "presence", "token", "status"])
+    assert rc == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["members"]["Alice"]["configured"] is True
+
+    rc = cli_main(["--db", str(db_path), "--json", "presence", "status"])
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+    rc = cli_main(["--db", str(db_path), "--json", "presence", "log"])
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+    rc = cli_main(["--db", str(db_path), "--json", "presence", "token", "revoke", "Alice"])
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["revoked"] is True
+
+    rc = cli_main(["--json", "skill"])
+    assert rc == 0
+    skill_data = json.loads(capsys.readouterr().out)
+    assert "presence" in skill_data["commands"]

@@ -1,0 +1,429 @@
+"""Generic place-based member presence tracking and Geofency webhook helpers.
+
+Webhook tokens are stored as SHA-256 hex digests in a separate secret file
+(``data/webhooks.json``, mode ``0600``) so ``data/household_config.json`` and
+``GET /api/config`` never expose credentials. GPS coordinates and raw network
+identifiers sent by Geofency are discarded immediately and never persisted.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from household.config import get_members, get_webhooks_path, resolve_member
+from household.db import connect, init_db
+
+_WEBHOOKS_CACHE: dict[Path, tuple[int, dict[str, Any]]] = {}
+
+_NON_SLUG_RE = re.compile(r"[^a-z0-9]+")
+_TRUTHY_TEST_VALUES = {"1", "true", "yes", "test"}
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def generate_webhook_token() -> str:
+    """Generate a high-entropy URL-safe webhook bearer token (256 bits)."""
+    return secrets.token_urlsafe(32)
+
+
+def normalize_place_slug(raw: str | None) -> str:
+    """Normalize a place name (e.g. 'Home', 'My Office') to a lowercase slug."""
+    if raw is None:
+        raise ValueError("Place name is required.")
+    slug = _NON_SLUG_RE.sub("-", str(raw).strip().lower()).strip("-")
+    if not slug:
+        raise ValueError("Place name must contain letters or digits.")
+    if len(slug) > 64:
+        slug = slug[:64].rstrip("-")
+    return slug
+
+
+def _write_webhooks_file(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    _WEBHOOKS_CACHE.pop(path.resolve(), None)
+
+
+def load_webhooks_config(path: Path | None = None) -> dict[str, Any]:
+    """Load data/webhooks.json if present (cached by mtime). Returns {} if missing."""
+    resolved = (path or get_webhooks_path()).resolve()
+    if not resolved.exists():
+        _WEBHOOKS_CACHE.pop(resolved, None)
+        return {}
+    try:
+        mtime_ns = resolved.stat().st_mtime_ns
+    except OSError:
+        return {}
+    cached = _WEBHOOKS_CACHE.get(resolved)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1]
+    try:
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    _WEBHOOKS_CACHE[resolved] = (mtime_ns, raw)
+    return raw
+
+
+def set_geofency_token(
+    member: str,
+    *,
+    token: str | None = None,
+    path: Path | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Set or rotate a member's Geofency webhook token. Returns (status, plaintext_token)."""
+    canonical = resolve_member(member)
+    if canonical is None:
+        valid = ", ".join(get_members())
+        raise ValueError(f"Unknown household member {member!r}. Valid members: {valid}")
+    plain = (token or "").strip() or generate_webhook_token()
+    if len(plain) < 16:
+        raise ValueError("Webhook token must be at least 16 characters long.")
+    resolved = path or get_webhooks_path()
+    data = dict(load_webhooks_config(resolved))
+    geofency_map = data.get("geofency")
+    if not isinstance(geofency_map, dict):
+        geofency_map = {}
+    else:
+        geofency_map = dict(geofency_map)
+    geofency_map[canonical] = {
+        "token_sha256": _hash_token(plain),
+        "updated_at": _utc_now_iso(),
+    }
+    data["geofency"] = geofency_map
+    _write_webhooks_file(resolved, data)
+    return (get_geofency_status(resolved), plain)
+
+
+def revoke_geofency_token(member: str, *, path: Path | None = None) -> bool:
+    """Revoke a member's Geofency webhook token. Returns True if a token was removed."""
+    resolved = path or get_webhooks_path()
+    data = dict(load_webhooks_config(resolved))
+    geofency_map = data.get("geofency")
+    if not isinstance(geofency_map, dict):
+        return False
+    canonical = resolve_member(member) or member.strip()
+    removed = False
+    new_map: dict[str, Any] = {}
+    for key, val in geofency_map.items():
+        if key.lower() == canonical.lower():
+            removed = True
+        else:
+            new_map[key] = val
+    if not removed:
+        return False
+    data["geofency"] = new_map
+    _write_webhooks_file(resolved, data)
+    return True
+
+
+def get_geofency_status(path: Path | None = None) -> dict[str, Any]:
+    """Return safe status metadata for configured Geofency webhook tokens (no secrets)."""
+    resolved = (path or get_webhooks_path()).resolve()
+    data = load_webhooks_config(resolved)
+    raw_geofency = data.get("geofency")
+    geofency_map: dict[str, Any] = raw_geofency if isinstance(raw_geofency, dict) else {}
+    members_status: dict[str, dict[str, Any]] = {}
+    configured_lookup = {str(k).lower(): v for k, v in geofency_map.items() if isinstance(v, dict)}
+    for m in get_members():
+        entry = configured_lookup.get(m.lower())
+        has_hash = bool(entry and entry.get("token_sha256"))
+        members_status[m] = {
+            "configured": has_hash,
+            "updated_at": entry.get("updated_at") if has_hash and entry else None,
+        }
+    return {
+        "path": str(resolved),
+        "members": members_status,
+    }
+
+
+def verify_geofency_token(token: str | None, *, path: Path | None = None) -> str | None:
+    """Verify a plaintext token against configured member digests. Returns canonical member or None."""
+    if not token or not isinstance(token, str):
+        return None
+    stripped = token.strip()
+    if not stripped:
+        return None
+    data = load_webhooks_config(path)
+    geofency_map = data.get("geofency")
+    if not isinstance(geofency_map, dict) or not geofency_map:
+        return None
+    candidate_digest = _hash_token(stripped)
+    matched: str | None = None
+    # Iterate all entries without early exit to avoid leaking member order via timing.
+    for raw_member, entry in geofency_map.items():
+        if not isinstance(entry, dict):
+            continue
+        expected = entry.get("token_sha256")
+        if not expected or not isinstance(expected, str):
+            continue
+        if hmac.compare_digest(candidate_digest, expected):
+            resolved = resolve_member(str(raw_member))
+            if resolved is not None and matched is None:
+                matched = resolved
+    return matched
+
+
+def parse_geofency_event(
+    payload: Mapping[str, Any],
+    *,
+    is_test_query: bool = False,
+) -> dict[str, Any]:
+    """Parse a Geofency webhook payload while discarding GPS coordinates and device identifiers.
+
+    Accepts classic ``entry`` (``"1"``/``"0"``/``1``/``0``/bool) as well as ``trigger``
+    (``"enter"``/``"exit"``/``"test"``). Returns a sanitized dict with keys:
+    ``is_test``, ``present`` (bool | None), ``place`` (str | None), ``device_date`` (str | None).
+    """
+    raw_test = payload.get("test")
+    is_test = is_test_query or (
+        raw_test is True
+        or (isinstance(raw_test, str) and raw_test.strip().lower() in _TRUTHY_TEST_VALUES)
+    )
+
+    raw_name = payload.get("name")
+    if raw_name is None:
+        raw_name = payload.get("location")
+    place: str | None = None
+    if raw_name is not None and str(raw_name).strip():
+        place = normalize_place_slug(str(raw_name))
+
+    raw_date = payload.get("date")
+    device_date: str | None = None
+    if raw_date is not None and str(raw_date).strip():
+        device_date = str(raw_date).strip()[:64]
+
+    raw_trigger = str(payload.get("trigger") or "").strip().lower()
+    if raw_trigger == "test":
+        is_test = True
+
+    if is_test:
+        return {
+            "is_test": True,
+            "present": None,
+            "place": place,
+            "device_date": device_date,
+        }
+
+    present: bool | None = None
+    if "entry" in payload and payload.get("entry") is not None:
+        raw_entry = payload.get("entry")
+        if isinstance(raw_entry, bool):
+            present = raw_entry
+        elif isinstance(raw_entry, (int, float)) and raw_entry in (0, 1):
+            present = bool(int(raw_entry))
+        else:
+            s = str(raw_entry).strip().lower()
+            if s in ("1", "true", "enter", "entry"):
+                present = True
+            elif s in ("0", "false", "exit", "leave"):
+                present = False
+            elif s == "test":
+                return {
+                    "is_test": True,
+                    "present": None,
+                    "place": place,
+                    "device_date": device_date,
+                }
+            else:
+                raise ValueError(f"Invalid Geofency entry value: {raw_entry!r}")
+    elif raw_trigger in ("enter", "entry"):
+        present = True
+    elif raw_trigger in ("exit", "leave"):
+        present = False
+
+    if present is None:
+        raise ValueError("Geofency payload must include 'entry' (1/0) or 'trigger' (enter/exit).")
+    if place is None:
+        raise ValueError("Geofency payload must include a non-empty location 'name'.")
+
+    return {
+        "is_test": False,
+        "present": present,
+        "place": place,
+        "device_date": device_date,
+    }
+
+
+def record_presence(
+    member: str,
+    place: str,
+    *,
+    present: bool,
+    source: str = "geofency",
+    device_date: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Upsert a member's presence for a place and append an audit event to activity_log."""
+    canonical = resolve_member(member)
+    if canonical is None:
+        raise ValueError(f"Unknown household member: {member!r}")
+    slug = normalize_place_slug(place)
+    now = _utc_now_iso()
+    present_int = 1 if present else 0
+    action = "enter" if present else "exit"
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        with conn:
+            prev = conn.execute(
+                "SELECT present FROM member_presence WHERE member = ? AND place = ?",
+                (canonical, slug),
+            ).fetchone()
+            changed = prev is None or int(prev["present"]) != present_int
+            conn.execute(
+                """
+                INSERT INTO member_presence (member, place, present, source, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(member, place) DO UPDATE SET
+                    present = excluded.present,
+                    source = excluded.source,
+                    updated_at = excluded.updated_at
+                """,
+                (canonical, slug, present_int, source, now),
+            )
+            note = f"{source.title()} {action}: {slug}" + ("" if changed else " (unchanged)")
+            if device_date:
+                note = f"{note} (device: {device_date})"
+            details: dict[str, Any] = {
+                "member": canonical,
+                "place": slug,
+                "present": bool(present),
+                "changed": changed,
+                "note": note,
+            }
+            if device_date:
+                details["device_date"] = device_date
+            conn.execute(
+                "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    "presence",
+                    f"{canonical}:{slug}",
+                    action,
+                    source,
+                    json.dumps(details, ensure_ascii=False),
+                    now,
+                ),
+            )
+    finally:
+        conn.close()
+    return {
+        "member": canonical,
+        "place": slug,
+        "present": bool(present),
+        "source": source,
+        "updated_at": now,
+        "changed": changed,
+    }
+
+
+def record_presence_test(
+    member: str,
+    *,
+    place: str | None = None,
+    source: str = "geofency",
+    device_date: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Log a Geofency test ping to activity_log without modifying member_presence."""
+    canonical = resolve_member(member)
+    if canonical is None:
+        raise ValueError(f"Unknown household member: {member!r}")
+    slug = normalize_place_slug(place) if place else None
+    now = _utc_now_iso()
+    note = f"{source.title()} test ping" + (f": {slug}" if slug else "")
+    if device_date:
+        note = f"{note} (device: {device_date})"
+    details: dict[str, Any] = {"member": canonical, "note": note}
+    if slug:
+        details["place"] = slug
+    if device_date:
+        details["device_date"] = device_date
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    "presence",
+                    f"{canonical}:{slug}" if slug else canonical,
+                    "test",
+                    source,
+                    json.dumps(details, ensure_ascii=False),
+                    now,
+                ),
+            )
+    finally:
+        conn.close()
+    return {
+        "ok": True,
+        "test": True,
+        "member": canonical,
+        "place": slug,
+        "received_at": now,
+    }
+
+
+def list_presence(
+    *,
+    member: str | None = None,
+    place: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """List current presence records ordered by member and place."""
+    init_db(db_path)
+    clauses: list[str] = []
+    params: list[Any] = []
+    if member is not None:
+        canonical = resolve_member(member)
+        if canonical is None:
+            return []
+        clauses.append("member = ?")
+        params.append(canonical)
+    if place is not None:
+        clauses.append("place = ?")
+        params.append(normalize_place_slug(place))
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    conn = connect(db_path)
+    try:
+        rows = conn.execute(
+            f"SELECT member, place, present, source, updated_at FROM member_presence {where} "
+            "ORDER BY member, place",
+            params,
+        ).fetchall()
+    finally:
+        conn.close()
+    return [
+        {
+            "member": str(r["member"]),
+            "place": str(r["place"]),
+            "present": bool(r["present"]),
+            "source": str(r["source"]),
+            "updated_at": str(r["updated_at"]),
+        }
+        for r in rows
+    ]

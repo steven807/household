@@ -42,6 +42,12 @@ from household.monitor import (
     run_monitor_loop,
 )
 from household.notifications import NotificationService
+from household.presence import (
+    get_geofency_status,
+    list_presence,
+    revoke_geofency_token,
+    set_geofency_token,
+)
 from household.skill import (
     build_engine_api_summary,
     build_skill_data,
@@ -430,6 +436,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     web_auth_sub.add_parser("disable", help="Disable web auth")
     web_auth_sub.add_parser("status", help="Show web auth status")
+
+    # hh presence
+    p_pres = sub.add_parser("presence", help="Inspect presence state and manage Geofency webhook tokens")
+    pres_sub = p_pres.add_subparsers(dest="subcommand", required=True)
+    p_pres_status = pres_sub.add_parser("status", help="Show current recorded presence by member and place")
+    p_pres_status.add_argument("--member", default=None, help="Filter by household member")
+    p_pres_status.add_argument("--place", default=None, help="Filter by place slug")
+    p_pres_log = pres_sub.add_parser("log", help="Show recent presence / Geofency events from activity_log")
+    p_pres_log.add_argument("-n", "--limit", type=int, default=30)
+    p_pres_tok = pres_sub.add_parser("token", help="Manage per-member Geofency webhook tokens (data/webhooks.json)")
+    pres_tok_sub = p_pres_tok.add_subparsers(dest="token_action", required=True)
+    p_ptok_set = pres_tok_sub.add_parser("set", help="Generate (or set) a Geofency webhook token for a member")
+    p_ptok_set.add_argument("member", help="Household member name")
+    p_ptok_set.add_argument("--token", default=None, help="Custom token (>= 16 chars); auto-generated if omitted")
+    p_ptok_rev = pres_tok_sub.add_parser("revoke", help="Revoke a member's Geofency webhook token")
+    p_ptok_rev.add_argument("member", help="Household member name")
+    pres_tok_sub.add_parser("status", help="Show which members have Geofency tokens configured")
 
     # hh skill
     p_skill = sub.add_parser("skill", help="Print agent skill guide for using hh (Markdown, or JSON with --json)")
@@ -1245,6 +1268,60 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"Pre-restore safety backup saved to {res['safety_backup']}")
                     return 0
                 _print_output(res, as_json=True)
+
+        elif args.command == "presence":
+            if args.subcommand == "status":
+                presence_rows = list_presence(member=args.member, place=args.place, db_path=args.db)
+                if not args.json:
+                    if not presence_rows:
+                        print("(no presence events recorded yet)")
+                        return 0
+                    for pr in presence_rows:
+                        state = "present" if pr["present"] else "away"
+                        print(f"{pr['member']:<12} | {pr['place']:<12} | {state:<7} | {pr['source']} | {pr['updated_at']}")
+                    return 0
+                _print_output(presence_rows, as_json=True)
+            elif args.subcommand == "log":
+                entries = engine.list_activity(entity_type="presence", limit=args.limit)
+                if not args.json:
+                    if not entries:
+                        print("(no presence activity logged yet)")
+                        return 0
+                    for ev in entries:
+                        note = ev.get("details", {}).get("note") or ev.get("action")
+                        print(f"{ev['created_at']} | {ev['entity_id']:<20} | {note}")
+                    return 0
+                _print_output(entries, as_json=True)
+            elif args.subcommand == "token":
+                if args.token_action == "set":
+                    status, plain = set_geofency_token(args.member, token=args.token)
+                    if not args.json:
+                        print(f"Geofency webhook token configured for {args.member} (stored hashed in {status['path']}).")
+                        print(f"Token (shown once — store safely):\n  {plain}")
+                        print("Send POST to /api/webhooks/geofency with header:")
+                        print(f"  Authorization: Bearer {plain}")
+                        print("(Fallback query param: /api/webhooks/geofency?token=<TOKEN>)")
+                        return 0
+                    _print_output({"status": status, "token": plain}, as_json=True)
+                elif args.token_action == "revoke":
+                    removed = revoke_geofency_token(args.member)
+                    status = get_geofency_status()
+                    if not args.json:
+                        if removed:
+                            print(f"Revoked Geofency webhook token for {args.member}.")
+                        else:
+                            print(f"No Geofency webhook token was configured for {args.member}.")
+                        return 0
+                    _print_output({"revoked": removed, "status": status}, as_json=True)
+                elif args.token_action == "status":
+                    status = get_geofency_status()
+                    if not args.json:
+                        print(f"Webhooks file: {status['path']}")
+                        for m, info in status["members"].items():
+                            state = f"configured (updated {info['updated_at']})" if info["configured"] else "not configured"
+                            print(f"  {m}: {state}")
+                        return 0
+                    _print_output(status, as_json=True)
 
         elif args.command == "web":
             return _handle_web_command(args)

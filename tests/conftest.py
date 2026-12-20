@@ -22,3 +22,5 @@ def pytest_configure() -> None:
         os.environ["HOUSEHOLD_CONFIG_PATH"] = str(cfg_path)
     if not os.environ.get("HOUSEHOLD_AUTH_PATH") and _TEST_CONFIG_DIR is not None:
         os.environ["HOUSEHOLD_AUTH_PATH"] = str(Path(_TEST_CONFIG_DIR.name) / "web_auth.json")
+    if not os.environ.get("HOUSEHOLD_WEBHOOKS_PATH") and _TEST_CONFIG_DIR is not None:
+        os.environ["HOUSEHOLD_WEBHOOKS_PATH"] = str(Path(_TEST_CONFIG_DIR.name) / "webhooks.json")
