@@ -4044,23 +4044,28 @@
     const isSavedTask = Boolean(
       detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && !detailState.target.isQueuedCreate && detailState.target.id
     );
-    const canExplode = isSavedTask && uncheckedCount > 0;
+    const showExplode = Boolean(detailState.target && detailState.target.kind === "task") && uncheckedCount > 0;
     const showClear = !detailState.checklistOrdered && doneCount > 0;
     const explodeBtn = maybeButtonEl("d-explode-checklist-btn");
     const checklistHint = maybeById("d-checklist-autosave-hint");
     if (checklistHint) checklistHint.style.display = isSavedTask ? "block" : "none";
     updateDetailTabBadges();
     if (footer) {
-      footer.style.display = showClear || canExplode ? "flex" : "none";
+      footer.style.display = showClear || showExplode ? "flex" : "none";
     }
     if (clearBtn) {
       clearBtn.style.display = showClear ? "" : "none";
       clearBtn.textContent = `Clear checked (${doneCount})`;
     }
     if (explodeBtn) {
-      explodeBtn.style.display = canExplode ? "" : "none";
-      explodeBtn.disabled = app.isOffline;
-      explodeBtn.textContent = (detailState.checklistOrdered ? `Turn into Project (${uncheckedCount} steps)\u2026` : `Turn into Project (${uncheckedCount})\u2026`) + (app.isOffline ? " (Offline)" : "");
+      explodeBtn.style.display = showExplode ? "" : "none";
+      explodeBtn.disabled = !isSavedTask || app.isOffline;
+      explodeBtn.style.opacity = !isSavedTask || app.isOffline ? "0.55" : "";
+      if (!isSavedTask) {
+        explodeBtn.textContent = "Turn into Project (save first)";
+      } else {
+        explodeBtn.textContent = (detailState.checklistOrdered ? `Turn into Project (${uncheckedCount} steps)\u2026` : `Turn into Project (${uncheckedCount})\u2026`) + (app.isOffline ? " (Offline)" : "");
+      }
     }
     if (!detailState.checklist.length) {
       box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
@@ -4217,9 +4222,16 @@
     );
     const askBtn = maybeButtonEl("b-email-ask-agent-btn");
     if (askBtn) {
-      askBtn.style.display = isSavedTask ? "" : "none";
-      askBtn.disabled = app.isOffline;
-      askBtn.textContent = app.isOffline ? "Ask Agent to set up email blocker\u2026 (Offline)" : "Ask Agent to set up email blocker\u2026";
+      askBtn.style.display = "";
+      askBtn.disabled = !isSavedTask || app.isOffline;
+      askBtn.style.opacity = !isSavedTask || app.isOffline ? "0.55" : "";
+      if (!isSavedTask) {
+        askBtn.textContent = "Ask Agent to set up email blocker (save first)";
+      } else if (app.isOffline) {
+        askBtn.textContent = "Ask Agent to set up email blocker\u2026 (Offline)";
+      } else {
+        askBtn.textContent = "Ask Agent to set up email blocker\u2026";
+      }
     }
     const testBtn = maybeButtonEl("b-email-test-btn");
     if (testBtn) {
