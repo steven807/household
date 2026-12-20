@@ -5768,32 +5768,49 @@
       requestAnimationFrame(scrollFocusedInputIntoView);
     }
   }
+  var DISMISSIBLE_OVERLAYS = [
+    { id: "confirm-modal", close: () => closeDeleteConfirm(true) },
+    { id: "qr-modal", close: () => closeQrModal() },
+    { id: "detail-modal", close: () => closeDetailModal() },
+    { id: "prefs-modal", close: () => closePrefsModal() },
+    { id: "chat-sheet", close: () => closeChatSheet() },
+    { id: "help-sheet", close: () => closeHelpSheet() },
+    { id: "notifications-sheet", close: () => closeNotificationsSheet() },
+    { id: "activity-sheet", close: () => closeActivitySheet() },
+    { id: "trash-sheet", close: () => closeTrashSheet() }
+  ];
+  function getTopOpenOverlay() {
+    for (const entry of DISMISSIBLE_OVERLAYS) {
+      if (maybeById(entry.id)?.classList.contains("open")) {
+        return entry;
+      }
+    }
+    return null;
+  }
+  function initEscapeKeyDismissal() {
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      const tagBox = maybeById("d-tag-suggestions");
+      if (tagBox?.classList.contains("open")) {
+        tagBox.classList.remove("open");
+        e.preventDefault();
+        return;
+      }
+      const top = getTopOpenOverlay();
+      if (!top) return;
+      e.preventDefault();
+      top.close();
+    });
+  }
   function initAndroidBackNavigation() {
     if (typeof window.history?.pushState !== "function" || typeof MutationObserver === "undefined") {
       return;
     }
-    const overlays = [
-      { id: "confirm-modal", close: () => closeDeleteConfirm(true) },
-      { id: "qr-modal", close: () => closeQrModal() },
-      { id: "detail-modal", close: () => closeDetailModal() },
-      { id: "prefs-modal", close: () => closePrefsModal() },
-      { id: "chat-sheet", close: () => closeChatSheet() },
-      { id: "help-sheet", close: () => closeHelpSheet() },
-      { id: "notifications-sheet", close: () => closeNotificationsSheet() },
-      { id: "activity-sheet", close: () => closeActivitySheet() },
-      { id: "trash-sheet", close: () => closeTrashSheet() }
-    ];
     let hasSentinel = false;
-    const getTopOpen = () => {
-      for (const entry of overlays) {
-        if (maybeById(entry.id)?.classList.contains("open")) {
-          return entry;
-        }
-      }
-      return null;
-    };
     const ensureSentinel = () => {
-      if (!hasSentinel && getTopOpen()) {
+      if (!hasSentinel && getTopOpenOverlay()) {
         window.history.pushState({ hhOverlay: true }, "");
         hasSentinel = true;
       }
@@ -5801,7 +5818,7 @@
     const observer = new MutationObserver(() => {
       ensureSentinel();
     });
-    for (const entry of overlays) {
+    for (const entry of DISMISSIBLE_OVERLAYS) {
       const el = maybeById(entry.id);
       if (el) {
         observer.observe(el, { attributes: true, attributeFilter: ["class"] });
@@ -5809,7 +5826,7 @@
     }
     window.addEventListener("popstate", () => {
       hasSentinel = false;
-      const top = getTopOpen();
+      const top = getTopOpenOverlay();
       if (top) {
         top.close();
         ensureSentinel();
@@ -5819,6 +5836,7 @@
   function boot() {
     initPullToRefresh();
     initAndroidBackNavigation();
+    initEscapeKeyDismissal();
     setInterval(async () => {
       if (document.visibilityState === "hidden") return;
       if (!app.isOffline && app.outbox.length === 0) return;
