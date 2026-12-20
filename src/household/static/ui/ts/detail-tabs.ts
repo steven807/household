@@ -3,7 +3,7 @@
 import { refresh } from "./actions";
 import { sendAgentMessage } from "./agent-live";
 import { closeDetailModal, openClearBlockerConfirm } from "./detail-modal";
-import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, textareaEl } from "./dom";
+import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, selectEl, textareaEl } from "./dom";
 import {
   blockerStateNoteHtml,
   blockerTypeIcon,
@@ -733,6 +733,31 @@ export function renderDetailBlockersList(item: Task | null): void {
   }
 }
 
+export function onBlockerTaskSearchInput(): void {
+  if (detailState.selectedBlockerTaskId) {
+    detailState.selectedBlockerTaskId = null;
+    detailState.selectedBlockerTaskTitle = "";
+    const sel = maybeById("b-task-selected");
+    if (sel) {
+      sel.style.display = "none";
+      sel.textContent = "";
+    }
+  }
+  renderBlockerTaskPicker();
+}
+
+function quickBlockerContextHint(): string {
+  const parts: string[] = [];
+  const projId = maybeInputEl("d-project")?.value || (document.getElementById("d-project") as HTMLSelectElement | null)?.value || "";
+  if (projId) {
+    const proj = (app.stateCache.projects || []).find((p) => p.id === projId);
+    if (proj) parts.push(proj.title);
+  }
+  const scopeVal = (document.getElementById("d-scope") as HTMLSelectElement | null)?.value || app.activeUser;
+  if (scopeVal) parts.push(scopeVal);
+  return parts.length ? parts.join(" · ") : "";
+}
+
 export function renderBlockerTaskPicker(): void {
   const picker = byId("b-task-picker");
   const raw = (inputEl("b-task-search").value || "").trim();
@@ -764,26 +789,35 @@ export function renderBlockerTaskPicker(): void {
     }
   }
   candidates.sort((a, b) => b.score - a.score);
+  const hasExactMatch =
+    Boolean(raw) && candidates.some(({ t }) => t.title.trim().toLowerCase() === raw.toLowerCase());
+  const hint = quickBlockerContextHint();
+  const createRowHtml =
+    raw && !hasExactMatch
+      ? `<div class="picker-item" style="font-weight:600;color:var(--accent-text);border-bottom:${candidates.length ? "1px solid var(--border)" : "none"};" onclick="quickCreateBlockerTask()">+ Create "${escapeHtml(raw)}" as blocker${hint ? ` <span style="font-weight:400;color:var(--muted);">(${escapeHtml(hint)})</span>` : ""}</div>`
+      : "";
   if (!raw && !candidates.length) {
     picker.style.display = "none";
     return;
   }
-  if (!candidates.length) {
+  if (!candidates.length && !createRowHtml) {
     picker.style.display = "block";
     picker.innerHTML = `<div class="picker-item" style="color:var(--muted);">No matching open tasks</div>`;
     return;
   }
   picker.style.display = "block";
-  picker.innerHTML = candidates
-    .slice(0, 12)
-    .map(
-      ({ t }) => `
+  picker.innerHTML =
+    createRowHtml +
+    candidates
+      .slice(0, 12)
+      .map(
+        ({ t }) => `
     <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeHtml(t.id)}', '${escapeHtml(t.title).replace(/'/g, "\\'")}')">
       ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
     </div>
   `
-    )
-    .join("");
+      )
+      .join("");
 }
 
 export function selectBlockerTask(taskId: string, title: string): void {
@@ -868,13 +902,111 @@ export function blockerPreviewLabel(payload: PendingBlockerPayload): string {
   return payload.description || payload.source_query || "Email";
 }
 
+export async function quickCreateBlockerTask(): Promise<void> {
+  if (isSubmittingBlocker) return;
+  if (!detailState.target || detailState.target.kind !== "task") return;
+  const title = (inputEl("b-task-search").value || "").trim();
+  if (!title) {
+    toast("Type a task name first");
+    return;
+  }
+  if (app.isOffline) {
+    toast("Creating a new blocker task requires a connection");
+    return;
+  }
+  const projId = selectEl("d-project").value || null;
+  const scopeVal = selectEl("d-scope").value || app.activeUser;
+  const priorityVal = inputEl("d-priority").value || "inherit";
+  const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+  const newTaskPayload: Record<string, unknown> = {
+    title,
+    project_id: projId,
+    scope: scopeVal,
+    priority: priorityVal,
+    actor: app.activeUser,
+  };
+  if (app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit") {
+    newTaskPayload.place = dPlaceEl.value;
+  }
+
+  const btn = maybeButtonEl("b-add-task-btn");
+  isSubmittingBlocker = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "…";
+  }
+  try {
+    const createdTask = await api<Task>("/api/tasks", {
+      method: "POST",
+      body: JSON.stringify(newTaskPayload),
+    });
+    const depPayload: PendingBlockerPayload = {
+      dep_type: "task",
+      target_task_id: createdTask.id,
+      actor: app.activeUser,
+    };
+    if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
+      detailState.pendingBlockers.push({ payload: depPayload, label: createdTask.title || title });
+      if (detailState.target.isQueuedCreate) {
+        const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+        if (entry) {
+          entry.pendingBlockers = detailState.pendingBlockers.slice();
+          saveOutbox();
+        }
+      }
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      toast(`Created "${title}" & staged as blocker`);
+      refresh();
+      return;
+    }
+    const taskId = detailState.target.id;
+    const createdDep = await api<Dependency>(`/api/tasks/${encodeURIComponent(taskId)}/dependencies`, {
+      method: "POST",
+      body: JSON.stringify(depPayload),
+    });
+    detailState.blockers.push({
+      id: createdDep && createdDep.id ? createdDep.id : "",
+      task_id: taskId,
+      dep_type: "task",
+      description: (createdDep && createdDep.description) || createdTask.title || title,
+      status: "pending",
+    });
+    resetBlockerInputs();
+    renderDetailBlockersRows();
+    toast(`Created "${title}" as blocker`);
+    refresh();
+  } catch (rawErr) {
+    const err = rawErr as ApiError;
+    if (isConnectivityError(err)) {
+      setOffline(true);
+      toast("Creating a new blocker task requires a connection");
+    } else {
+      toast(`Error: ${err.message}`);
+    }
+  } finally {
+    isSubmittingBlocker = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "+ Add";
+    }
+  }
+}
+
 export async function submitAddBlocker(): Promise<void> {
   if (isSubmittingBlocker) return;
   if (!detailState.target || detailState.target.kind !== "task") return;
   const depType = inputEl("b-type").value;
+  if (depType === "task" && !detailState.selectedBlockerTaskId) {
+    const typed = (inputEl("b-task-search").value || "").trim();
+    if (typed) {
+      await quickCreateBlockerTask();
+      return;
+    }
+  }
   const payload = buildPendingBlockerPayload();
   if (!payload) {
-    if (depType === "task") toast("Select a prerequisite task first");
+    if (depType === "task") toast("Type a task name or pick an existing task");
     else if (depType === "date") toast("Pick a date first");
     else toast("Enter a description or Gmail query, or tap Ask Agent");
     return;
