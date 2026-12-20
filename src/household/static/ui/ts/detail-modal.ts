@@ -99,7 +99,9 @@ export function onDetailProjectChange(): void {
     }
     if (detailState.target.kind === "task") {
       const inList = isListProject(projId);
-      byId("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+      const taskOpt = selectEl("d-kind").querySelector<HTMLOptionElement>('option[value="task"]');
+      if (taskOpt) taskOpt.textContent = inList ? "Item" : "Task";
+      byId("detail-heading").textContent = "Add";
       textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
     }
   }
@@ -193,18 +195,20 @@ export function syncUnifiedKind(): void {
   const uiKind = selectEl("d-kind").value;
   const isProjLike = uiKind === "project" || uiKind === "list";
   detailState.target.kind = isProjLike ? "project" : "task";
+  byId("detail-heading").textContent = "Add";
+  const taskOpt = selectEl("d-kind").querySelector<HTMLOptionElement>('option[value="task"]');
   if (uiKind === "list") {
+    if (taskOpt) taskOpt.textContent = "Task";
     selectEl("dp-type").value = "list";
-    byId("detail-heading").textContent = "Add List";
     textareaEl("d-title").placeholder = "List name";
   } else if (uiKind === "project") {
+    if (taskOpt) taskOpt.textContent = "Task";
     selectEl("dp-type").value = "project";
     selectEl("dp-status").value = "active";
-    byId("detail-heading").textContent = "Add Project";
     textareaEl("d-title").placeholder = "Project name";
   } else {
     const inList = isListProject(selectEl("d-project").value);
-    byId("detail-heading").textContent = inList ? "Add Item" : "Add Task";
+    if (taskOpt) taskOpt.textContent = inList ? "Item" : "Task";
     textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
   }
   byId("d-task-quick-props").style.display = isProjLike ? "none" : "block";
@@ -248,8 +252,7 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   byId("d-delete-btn").style.display = "none";
   const dpTasksBtn = maybeById("dp-tasks-btn");
   if (dpTasksBtn) dpTasksBtn.style.display = "none";
-  byId("detail-heading").textContent =
-    uiKind === "list" ? "Add List" : uiKind === "project" ? "Add Project" : "Add Task";
+  byId("detail-heading").textContent = "Add";
   textareaEl("d-title").value = "";
   textareaEl("d-notes").value = "";
   toggleNotesEdit(true);
