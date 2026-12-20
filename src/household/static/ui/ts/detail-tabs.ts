@@ -2,7 +2,7 @@
 
 import { refresh } from "./actions";
 import { sendAgentMessage } from "./agent-live";
-import { closeDetailModal, openClearBlockerConfirm } from "./detail-modal";
+import { closeDetailModal, isDetailDirty, openClearBlockerConfirm, openDirtyExternalActionConfirm } from "./detail-modal";
 import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, selectEl, textareaEl } from "./dom";
 import {
   blockerStateNoteHtml,
@@ -364,11 +364,18 @@ export function renderDetailChecklist(): void {
   }
   const doneCount = detailState.checklist.filter((i) => i.done).length;
   const uncheckedCount = detailState.checklist.filter((i) => !i.done && i.text.trim()).length;
-  const canExplode =
-    Boolean(detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && !detailState.target.isQueuedCreate && detailState.target.id) &&
-    uncheckedCount > 0;
+  const isSavedTask = Boolean(
+    detailState.target &&
+      detailState.target.mode === "edit" &&
+      detailState.target.kind === "task" &&
+      !detailState.target.isQueuedCreate &&
+      detailState.target.id
+  );
+  const canExplode = isSavedTask && uncheckedCount > 0;
   const showClear = !detailState.checklistOrdered && doneCount > 0;
-  const explodeBtn = maybeById("d-explode-checklist-btn");
+  const explodeBtn = maybeButtonEl("d-explode-checklist-btn");
+  const checklistHint = maybeById("d-checklist-autosave-hint");
+  if (checklistHint) checklistHint.style.display = isSavedTask ? "block" : "none";
   updateDetailTabBadges();
   if (footer) {
     footer.style.display = showClear || canExplode ? "flex" : "none";
@@ -379,9 +386,11 @@ export function renderDetailChecklist(): void {
   }
   if (explodeBtn) {
     explodeBtn.style.display = canExplode ? "" : "none";
-    explodeBtn.textContent = detailState.checklistOrdered
-      ? `Turn into Project (${uncheckedCount} steps)…`
-      : `Turn into Project (${uncheckedCount})…`;
+    explodeBtn.disabled = app.isOffline;
+    explodeBtn.textContent =
+      (detailState.checklistOrdered
+        ? `Turn into Project (${uncheckedCount} steps)…`
+        : `Turn into Project (${uncheckedCount})…`) + (app.isOffline ? " (Offline)" : "");
   }
   if (!detailState.checklist.length) {
     box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
@@ -555,6 +564,31 @@ export function clearCheckedItems(): void {
   }
 }
 
+export function syncBlockerContextControls(): void {
+  const isSavedTask = Boolean(
+    detailState.target &&
+      detailState.target.mode === "edit" &&
+      detailState.target.kind === "task" &&
+      !detailState.target.isQueuedCreate &&
+      detailState.target.id
+  );
+  const askBtn = maybeButtonEl("b-email-ask-agent-btn");
+  if (askBtn) {
+    askBtn.style.display = isSavedTask ? "" : "none";
+    askBtn.disabled = app.isOffline;
+    askBtn.textContent = app.isOffline
+      ? "Ask Agent to set up email blocker… (Offline)"
+      : "Ask Agent to set up email blocker…";
+  }
+  const testBtn = maybeButtonEl("b-email-test-btn");
+  if (testBtn) {
+    testBtn.disabled = app.isOffline;
+    testBtn.textContent = app.isOffline ? "Offline" : "Test";
+  }
+  const blockerHint = maybeById("d-blockers-autosave-hint");
+  if (blockerHint) blockerHint.style.display = isSavedTask ? "block" : "none";
+}
+
 export function setBlockerType(type: string): void {
   const t = type || "task";
   inputEl("b-type").value = t;
@@ -564,6 +598,7 @@ export function setBlockerType(type: string): void {
   byId("b-task-wrap").style.display = t === "task" ? "block" : "none";
   byId("b-date-wrap").style.display = t === "date" ? "block" : "none";
   byId("b-email-wrap").style.display = t === "email" ? "block" : "none";
+  syncBlockerContextControls();
 }
 
 export function resetBlockerInputs(): void {
@@ -685,16 +720,18 @@ export function renderDetailBlockersRows(): void {
     })
     .join("");
   const pendingHtml = detailState.pendingBlockers
-    .map(
-      (p, idx) => `
+    .map((p, idx) => {
+      const icon = p.payload.dep_type === "task_new" ? "🆕" : blockerTypeIcon(p.payload.dep_type);
+      return `
     <div class="checklist-row">
-      <span>${blockerTypeIcon(p.payload.dep_type)} ${escapeHtml(p.label)}</span>
+      <span>${icon} ${escapeHtml(p.label)}</span>
       <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">×</button>
     </div>
-  `
-    )
+  `;
+    })
     .join("");
   listEl.innerHTML = savedHtml + pendingHtml;
+  syncBlockerContextControls();
 }
 
 export function removePendingBlocker(idx: number): void {
@@ -863,11 +900,21 @@ export function handleChatKeydown(e: KeyboardEvent, inputId: string): void {
   }
 }
 
-export function askOpenClawForEmailBlocker(): void {
-  if (!detailState.target || detailState.target.kind !== "task") return;
-  const title = textareaEl("d-title").value.trim() || detailState.target.id || "";
-  const taskId = detailState.target.id || "";
-  closeDetailModal();
+export function launchAskOpenClawForEmailBlocker(): void {
+  if (
+    !detailState.target ||
+    detailState.target.mode !== "edit" ||
+    detailState.target.kind !== "task" ||
+    detailState.target.isQueuedCreate ||
+    !detailState.target.id
+  ) {
+    toast("Save this task first to ask the Agent");
+    return;
+  }
+  const taskId = detailState.target.id;
+  const cached = (app.stateCache.allTasks || []).find((t) => t.id === taskId);
+  const title = textareaEl("d-title").value.trim() || cached?.title || taskId;
+  closeDetailModal(true);
   openChatSheet();
   const chatInput = textareaEl("chat-input");
   chatInput.value = `Block task "${title}" (${taskId}) until `;
@@ -877,6 +924,28 @@ export function askOpenClawForEmailBlocker(): void {
     chatInput.focus();
     chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
   }, 60);
+}
+
+export function askOpenClawForEmailBlocker(): void {
+  if (
+    !detailState.target ||
+    detailState.target.mode !== "edit" ||
+    detailState.target.kind !== "task" ||
+    detailState.target.isQueuedCreate ||
+    !detailState.target.id
+  ) {
+    toast("Save this task first to ask the Agent");
+    return;
+  }
+  if (app.isOffline) {
+    toast("Asking the Agent requires a connection");
+    return;
+  }
+  if (isDetailDirty()) {
+    openDirtyExternalActionConfirm("ask_agent");
+    return;
+  }
+  launchAskOpenClawForEmailBlocker();
 }
 
 export function buildPendingBlockerPayload(): PendingBlockerPayload | null {
@@ -925,24 +994,54 @@ export async function quickCreateBlockerTask(): Promise<void> {
     toast("Type a task name first");
     return;
   }
-  if (app.isOffline) {
-    toast("Creating a new blocker task requires a connection");
-    return;
-  }
   const projId = selectEl("d-project").value || null;
   const scopeVal = selectEl("d-scope").value || app.activeUser;
   const priorityVal = selectEl("d-priority").value || "inherit";
   const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+  const placeVal =
+    app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit"
+      ? dPlaceEl.value
+      : undefined;
+
+  // In Create mode (or editing an offline-queued draft), stage locally so Cancel/Esc leaves ZERO orphans!
+  if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
+    const depPayload: PendingBlockerPayload = {
+      dep_type: "task_new",
+      title,
+      project_id: projId,
+      scope: scopeVal,
+      priority: priorityVal,
+      ...(placeVal ? { place: placeVal } : {}),
+      actor: app.activeUser,
+    };
+    const hint = quickBlockerContextHint();
+    const label = hint ? `${title} · New task (${hint})` : `${title} · New task`;
+    detailState.pendingBlockers.push({ payload: depPayload, label });
+    if (detailState.target.isQueuedCreate) {
+      const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+      if (entry) {
+        entry.pendingBlockers = detailState.pendingBlockers.slice();
+        saveOutbox();
+      }
+    }
+    resetBlockerInputs();
+    renderDetailBlockersRows();
+    toast(`Staged "${title}" as new blocker`);
+    return;
+  }
+
+  if (app.isOffline) {
+    toast("Creating a new blocker task requires a connection");
+    return;
+  }
   const newTaskPayload: Record<string, unknown> = {
     title,
     project_id: projId,
     scope: scopeVal,
     priority: priorityVal,
     actor: app.activeUser,
+    ...(placeVal ? { place: placeVal } : {}),
   };
-  if (app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit") {
-    newTaskPayload.place = dPlaceEl.value;
-  }
 
   const btn = maybeButtonEl("b-add-task-btn");
   isSubmittingBlocker = true;
@@ -960,21 +1059,6 @@ export async function quickCreateBlockerTask(): Promise<void> {
       target_task_id: createdTask.id,
       actor: app.activeUser,
     };
-    if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
-      detailState.pendingBlockers.push({ payload: depPayload, label: createdTask.title || title });
-      if (detailState.target.isQueuedCreate) {
-        const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
-        if (entry) {
-          entry.pendingBlockers = detailState.pendingBlockers.slice();
-          saveOutbox();
-        }
-      }
-      resetBlockerInputs();
-      renderDetailBlockersRows();
-      toast(`Created "${title}" & staged as blocker`);
-      refresh();
-      return;
-    }
     const taskId = detailState.target.id;
     const createdDep = await api<Dependency>(`/api/tasks/${encodeURIComponent(taskId)}/dependencies`, {
       method: "POST",

@@ -208,11 +208,16 @@ export interface ToastOptions {
 }
 
 export interface PendingBlockerPayload {
-  dep_type: DependencyType | string;
+  dep_type: DependencyType | "task_new" | string;
   description?: string;
   target_task_id?: string;
   unlock_at?: string;
   source_query?: string;
+  title?: string;
+  project_id?: string | null;
+  scope?: string;
+  priority?: string;
+  place?: string;
   actor?: string;
 }
 
@@ -284,7 +289,15 @@ export interface DetailTarget {
 }
 
 export interface PendingConfirmAction {
-  type: "delete" | "clear_blocker" | "complete_project" | "complete_project_detail" | "explode_checklist";
+  type:
+    | "delete"
+    | "clear_blocker"
+    | "complete_project"
+    | "complete_project_detail"
+    | "explode_checklist"
+    | "discard_detail"
+    | "dirty_external_action";
+  externalAction?: "ask_agent" | "explode_checklist";
   kind?: "task" | "project";
   id?: string;
   title?: string;

@@ -1227,6 +1227,74 @@ def test_explode_checklist_parallel_and_ordered_steps(tmp_path: Path) -> None:
     assert client.post("/api/tasks/t-999999/explode-checklist", json={}).status_code == 404
 
 
+def test_create_task_graph_with_deferred_prereqs_and_errors(tmp_path: Path) -> None:
+    db_path = tmp_path / "graph.db"
+    app = create_app(db_path=db_path)
+    client = TestClient(app)
+
+    proj = client.post(
+        "/api/projects",
+        json={"title": "Garage", "scope": "Shared", "priority": "high", "place": "home"},
+    ).json()
+    existing = client.post(
+        "/api/tasks",
+        json={"title": "Clear workbench", "project_id": proj["id"], "scope": "Shared"},
+    ).json()
+
+    # Atomic create with: 1 deferred new prereq task, 1 existing task blocker, 1 date blocker, 1 email blocker.
+    res = client.post(
+        "/api/tasks/graph",
+        json={
+            "title": "Paint garage trim",
+            "project_id": proj["id"],
+            "scope": "Shared",
+            "priority": "inherit",
+            "tags": ["paint"],
+            "metadata": {"notes": "Exterior white", "checklist": [{"id": "c1", "text": "Tape glass", "done": False}]},
+            "blockers": [
+                {"dep_type": "task_new", "title": "Buy primer"},
+                {"dep_type": "task", "target_task_id": existing["id"]},
+                {"dep_type": "date", "unlock_at": "2099-01-01"},
+                {"dep_type": "email", "description": "HOA approval", "source_query": "from:hoa@example.com"},
+            ],
+            "actor": "Alice",
+        },
+    )
+    assert res.status_code == 201
+    data = res.json()
+    parent = data["task"]
+    prereqs = data["created_prereqs"]
+    assert len(prereqs) == 1
+    assert prereqs[0]["title"] == "Buy primer"
+    assert prereqs[0]["id"].startswith("t-")
+    assert prereqs[0]["project_id"] == proj["id"]
+    assert prereqs[0]["scope"] == "Shared"
+    assert prereqs[0]["effective_priority"] == "high"
+    assert prereqs[0]["effective_place"] == "home"
+    assert prereqs[0]["is_actionable"] is True
+
+    assert parent["id"].startswith("t-")
+    assert parent["is_actionable"] is False
+    assert len(parent["blockers"]) == 4
+    blocker_targets = {b.get("target_task_id") for b in parent["blockers"] if b["dep_type"] == "task"}
+    assert blocker_targets == {prereqs[0]["id"], existing["id"]}
+    assert parent["tags"] == ["paint"]
+    assert len(parent["metadata"]["checklist"]) == 1
+
+    # Invalid prereq (empty title) rolls back the entire transaction — parent is NOT created!
+    before_count = len(client.get("/api/tasks").json())
+    bad = client.post(
+        "/api/tasks/graph",
+        json={
+            "title": "Should rollback",
+            "scope": "Alice",
+            "blockers": [{"dep_type": "task_new", "title": "   "}],
+        },
+    )
+    assert bad.status_code == 400
+    assert len(client.get("/api/tasks").json()) == before_count
+
+
 
 
 

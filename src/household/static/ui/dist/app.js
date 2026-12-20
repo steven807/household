@@ -2090,17 +2090,19 @@
       const item = app.outbox[0];
       try {
         if (item.kind === "create_task") {
-          const created = await api("/api/tasks", {
-            method: "POST",
-            body: JSON.stringify(item.payload)
-          });
-          if (created && created.id && Array.isArray(item.pendingBlockers)) {
-            for (const bp of item.pendingBlockers) {
-              await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
-                method: "POST",
-                body: JSON.stringify(bp.payload || bp)
-              });
-            }
+          if (Array.isArray(item.pendingBlockers) && item.pendingBlockers.length > 0) {
+            await api("/api/tasks/graph", {
+              method: "POST",
+              body: JSON.stringify({
+                ...item.payload,
+                blockers: item.pendingBlockers.map((bp) => bp.payload || bp)
+              })
+            });
+          } else {
+            await api("/api/tasks", {
+              method: "POST",
+              body: JSON.stringify(item.payload)
+            });
           }
         } else if (item.kind === "create_project") {
           await api("/api/projects", { method: "POST", body: JSON.stringify(item.payload) });
@@ -4037,9 +4039,14 @@
     }
     const doneCount = detailState.checklist.filter((i) => i.done).length;
     const uncheckedCount = detailState.checklist.filter((i) => !i.done && i.text.trim()).length;
-    const canExplode = Boolean(detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && !detailState.target.isQueuedCreate && detailState.target.id) && uncheckedCount > 0;
+    const isSavedTask = Boolean(
+      detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && !detailState.target.isQueuedCreate && detailState.target.id
+    );
+    const canExplode = isSavedTask && uncheckedCount > 0;
     const showClear = !detailState.checklistOrdered && doneCount > 0;
-    const explodeBtn = maybeById("d-explode-checklist-btn");
+    const explodeBtn = maybeButtonEl("d-explode-checklist-btn");
+    const checklistHint = maybeById("d-checklist-autosave-hint");
+    if (checklistHint) checklistHint.style.display = isSavedTask ? "block" : "none";
     updateDetailTabBadges();
     if (footer) {
       footer.style.display = showClear || canExplode ? "flex" : "none";
@@ -4050,7 +4057,8 @@
     }
     if (explodeBtn) {
       explodeBtn.style.display = canExplode ? "" : "none";
-      explodeBtn.textContent = detailState.checklistOrdered ? `Turn into Project (${uncheckedCount} steps)\u2026` : `Turn into Project (${uncheckedCount})\u2026`;
+      explodeBtn.disabled = app.isOffline;
+      explodeBtn.textContent = (detailState.checklistOrdered ? `Turn into Project (${uncheckedCount} steps)\u2026` : `Turn into Project (${uncheckedCount})\u2026`) + (app.isOffline ? " (Offline)" : "");
     }
     if (!detailState.checklist.length) {
       box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
@@ -4201,6 +4209,24 @@
       toast("Cleared checked items");
     }
   }
+  function syncBlockerContextControls() {
+    const isSavedTask = Boolean(
+      detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && !detailState.target.isQueuedCreate && detailState.target.id
+    );
+    const askBtn = maybeButtonEl("b-email-ask-agent-btn");
+    if (askBtn) {
+      askBtn.style.display = isSavedTask ? "" : "none";
+      askBtn.disabled = app.isOffline;
+      askBtn.textContent = app.isOffline ? "Ask Agent to set up email blocker\u2026 (Offline)" : "Ask Agent to set up email blocker\u2026";
+    }
+    const testBtn = maybeButtonEl("b-email-test-btn");
+    if (testBtn) {
+      testBtn.disabled = app.isOffline;
+      testBtn.textContent = app.isOffline ? "Offline" : "Test";
+    }
+    const blockerHint = maybeById("d-blockers-autosave-hint");
+    if (blockerHint) blockerHint.style.display = isSavedTask ? "block" : "none";
+  }
   function setBlockerType(type) {
     const t = type || "task";
     inputEl("b-type").value = t;
@@ -4210,6 +4236,7 @@
     byId("b-task-wrap").style.display = t === "task" ? "block" : "none";
     byId("b-date-wrap").style.display = t === "date" ? "block" : "none";
     byId("b-email-wrap").style.display = t === "email" ? "block" : "none";
+    syncBlockerContextControls();
   }
   function resetBlockerInputs() {
     detailState.selectedBlockerTaskId = null;
@@ -4311,15 +4338,17 @@
         </div>
       </div>`;
     }).join("");
-    const pendingHtml = detailState.pendingBlockers.map(
-      (p, idx) => `
+    const pendingHtml = detailState.pendingBlockers.map((p, idx) => {
+      const icon = p.payload.dep_type === "task_new" ? "\u{1F195}" : blockerTypeIcon(p.payload.dep_type);
+      return `
     <div class="checklist-row">
-      <span>${blockerTypeIcon(p.payload.dep_type)} ${escapeHtml(p.label)}</span>
+      <span>${icon} ${escapeHtml(p.label)}</span>
       <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">\xD7</button>
     </div>
-  `
-    ).join("");
+  `;
+    }).join("");
     listEl.innerHTML = savedHtml + pendingHtml;
+    syncBlockerContextControls();
   }
   function removePendingBlocker(idx) {
     detailState.pendingBlockers.splice(idx, 1);
@@ -4460,11 +4489,15 @@
       sendAgentMessage(e, inputId);
     }
   }
-  function askOpenClawForEmailBlocker() {
-    if (!detailState.target || detailState.target.kind !== "task") return;
-    const title = textareaEl("d-title").value.trim() || detailState.target.id || "";
-    const taskId = detailState.target.id || "";
-    closeDetailModal();
+  function launchAskOpenClawForEmailBlocker() {
+    if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || detailState.target.isQueuedCreate || !detailState.target.id) {
+      toast("Save this task first to ask the Agent");
+      return;
+    }
+    const taskId = detailState.target.id;
+    const cached = (app.stateCache.allTasks || []).find((t) => t.id === taskId);
+    const title = textareaEl("d-title").value.trim() || cached?.title || taskId;
+    closeDetailModal(true);
     openChatSheet();
     const chatInput = textareaEl("chat-input");
     chatInput.value = `Block task "${title}" (${taskId}) until `;
@@ -4474,6 +4507,21 @@
       chatInput.focus();
       chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
     }, 60);
+  }
+  function askOpenClawForEmailBlocker() {
+    if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || detailState.target.isQueuedCreate || !detailState.target.id) {
+      toast("Save this task first to ask the Agent");
+      return;
+    }
+    if (app.isOffline) {
+      toast("Asking the Agent requires a connection");
+      return;
+    }
+    if (isDetailDirty()) {
+      openDirtyExternalActionConfirm("ask_agent");
+      return;
+    }
+    launchAskOpenClawForEmailBlocker();
   }
   function buildPendingBlockerPayload() {
     const depType = inputEl("b-type").value;
@@ -4518,24 +4566,48 @@
       toast("Type a task name first");
       return;
     }
-    if (app.isOffline) {
-      toast("Creating a new blocker task requires a connection");
-      return;
-    }
     const projId = selectEl("d-project").value || null;
     const scopeVal = selectEl("d-scope").value || app.activeUser;
     const priorityVal = selectEl("d-priority").value || "inherit";
     const dPlaceEl = document.getElementById("d-place");
+    const placeVal = app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit" ? dPlaceEl.value : void 0;
+    if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
+      const depPayload = {
+        dep_type: "task_new",
+        title,
+        project_id: projId,
+        scope: scopeVal,
+        priority: priorityVal,
+        ...placeVal ? { place: placeVal } : {},
+        actor: app.activeUser
+      };
+      const hint = quickBlockerContextHint();
+      const label = hint ? `${title} \xB7 New task (${hint})` : `${title} \xB7 New task`;
+      detailState.pendingBlockers.push({ payload: depPayload, label });
+      if (detailState.target.isQueuedCreate) {
+        const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
+        if (entry) {
+          entry.pendingBlockers = detailState.pendingBlockers.slice();
+          saveOutbox();
+        }
+      }
+      resetBlockerInputs();
+      renderDetailBlockersRows();
+      toast(`Staged "${title}" as new blocker`);
+      return;
+    }
+    if (app.isOffline) {
+      toast("Creating a new blocker task requires a connection");
+      return;
+    }
     const newTaskPayload = {
       title,
       project_id: projId,
       scope: scopeVal,
       priority: priorityVal,
-      actor: app.activeUser
+      actor: app.activeUser,
+      ...placeVal ? { place: placeVal } : {}
     };
-    if (app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit") {
-      newTaskPayload.place = dPlaceEl.value;
-    }
     const btn = maybeButtonEl("b-add-task-btn");
     isSubmittingBlocker = true;
     if (btn) {
@@ -4552,21 +4624,6 @@
         target_task_id: createdTask.id,
         actor: app.activeUser
       };
-      if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
-        detailState.pendingBlockers.push({ payload: depPayload, label: createdTask.title || title });
-        if (detailState.target.isQueuedCreate) {
-          const entry = app.outbox.find((o) => o.id === detailState.target?.id && o.kind === "create_task");
-          if (entry) {
-            entry.pendingBlockers = detailState.pendingBlockers.slice();
-            saveOutbox();
-          }
-        }
-        resetBlockerInputs();
-        renderDetailBlockersRows();
-        toast(`Created "${title}" & staged as blocker`);
-        refresh();
-        return;
-      }
       const taskId = detailState.target.id;
       const createdDep = await api(`/api/tasks/${encodeURIComponent(taskId)}/dependencies`, {
         method: "POST",
@@ -4748,6 +4805,95 @@
       setDetailTab("notes");
     }
   }
+  var initialDraftSig = "";
+  function computeDetailDraftSig() {
+    const target = detailState.target;
+    if (!target) return "";
+    const base = {
+      kind: target.kind,
+      mode: target.mode,
+      title: textareaEl("d-title").value.trim(),
+      notes: textareaEl("d-notes").value
+    };
+    if (target.kind === "project") {
+      const dpPlaceEl = document.getElementById("dp-place");
+      return JSON.stringify({
+        ...base,
+        scope: selectEl("dp-scope").value,
+        priority: selectEl("dp-priority").value,
+        type: selectEl("dp-type").value,
+        status: selectEl("dp-status").value,
+        place: dpPlaceEl ? dpPlaceEl.value : ""
+      });
+    }
+    const dPlaceEl = document.getElementById("d-place");
+    const taskState = {
+      ...base,
+      scope: selectEl("d-scope").value,
+      priority: selectEl("d-priority").value,
+      project: selectEl("d-project").value,
+      due: inputEl("d-due").value,
+      defer: inputEl("d-defer").value,
+      remind: inputEl("d-remind").value,
+      place: dPlaceEl ? dPlaceEl.value : "",
+      repeat: readRepeatFromForm("d"),
+      tags: detailState.tags.slice()
+    };
+    if (target.mode === "create") {
+      taskState.checklist = detailState.checklist;
+      taskState.checklistOrdered = detailState.checklistOrdered;
+      taskState.pendingBlockers = detailState.pendingBlockers;
+    }
+    return JSON.stringify(taskState);
+  }
+  function isDetailDirty() {
+    if (!detailState.target) return false;
+    return computeDetailDraftSig() !== initialDraftSig;
+  }
+  function syncDetailSaveButtonLabel() {
+    const saveBtn = maybeButtonEl("d-save-btn");
+    if (!saveBtn || isSubmittingDetail) return;
+    const target = detailState.target;
+    if (!target || target.mode !== "create") {
+      saveBtn.textContent = "Save";
+      return;
+    }
+    const uiKind = selectEl("d-kind").value;
+    if (uiKind === "list") {
+      saveBtn.textContent = "Create List";
+    } else if (uiKind === "project") {
+      saveBtn.textContent = "Create Project";
+    } else {
+      saveBtn.textContent = isListProject(selectEl("d-project").value) ? "Create Item" : "Create Task";
+    }
+  }
+  function openDirtyExternalActionConfirm(action) {
+    const target = detailState.target;
+    if (!target || !target.id) return;
+    detailState.pendingConfirmAction = {
+      type: "dirty_external_action",
+      id: target.id,
+      externalAction: action
+    };
+    const confirmTitle = byId("confirm-title");
+    confirmTitle.textContent = "Unsaved changes";
+    confirmTitle.style.color = "var(--text)";
+    byId("confirm-message").textContent = action === "ask_agent" ? "Save your edits before opening the Agent, or discard them and continue?" : "Save your edits before turning this checklist into a project, or discard them and continue?";
+    byId("confirm-cascade-wrap").style.display = "none";
+    const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+    if (cancelBtn) cancelBtn.textContent = "Cancel";
+    const secBtn = maybeButtonEl("confirm-secondary-btn");
+    if (secBtn) {
+      secBtn.textContent = "Discard & Continue";
+      secBtn.style.display = "inline-block";
+    }
+    const btn = maybeButtonEl("confirm-primary-btn");
+    if (btn) {
+      btn.textContent = "Save & Continue";
+      btn.style.background = "var(--accent)";
+    }
+    byId("confirm-modal").classList.add("open");
+  }
   function onDetailProjectChange() {
     syncPriorityInheritLabel();
     syncPlaceControls();
@@ -4766,6 +4912,7 @@
         byId("detail-heading").textContent = "Add";
         textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
       }
+      syncDetailSaveButtonLabel();
     }
   }
   function setDetailPriority(val) {
@@ -4870,13 +5017,15 @@
     byId("dp-type-wrap").style.display = "none";
     byId("dp-status-wrap").style.display = "none";
     if (isProjLike) setDetailTab("notes");
+    syncBlockerContextControls();
+    syncDetailSaveButtonLabel();
   }
   async function undoLastRepeatCompletion() {
     if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || !detailState.target.id) {
       return;
     }
     const taskId = detailState.target.id;
-    closeDetailModal();
+    closeDetailModal(true);
     await reopenTask(taskId);
   }
   function openAddModal(forcedKind = null, preselectedProjectId = null) {
@@ -4935,6 +5084,7 @@
     updateDetailTabBadges();
     syncUnifiedKind();
     byId("detail-modal").classList.add("open");
+    initialDraftSig = computeDetailDraftSig();
     resizeDetailHeaderFields();
     setTimeout(() => textareaEl("d-title").focus(), 40);
   }
@@ -5070,18 +5220,41 @@
       toggleDownstreamPanel(false);
       setDetailTab("notes");
     }
+    syncBlockerContextControls();
+    syncDetailSaveButtonLabel();
     byId("detail-modal").classList.add("open");
+    initialDraftSig = computeDetailDraftSig();
     resizeDetailHeaderFields();
   }
   function openTasksFromProjectModal() {
     if (!detailState.target || detailState.target.kind !== "project" || !detailState.target.id) return;
     const pid = detailState.target.id;
-    closeDetailModal();
+    closeDetailModal(true);
     openProjectTasks(pid);
   }
-  function closeDetailModal() {
+  function closeDetailModal(force = false) {
+    if (!force && isDetailDirty()) {
+      detailState.pendingConfirmAction = { type: "discard_detail" };
+      const confirmTitle = byId("confirm-title");
+      confirmTitle.textContent = "Discard changes?";
+      confirmTitle.style.color = "var(--text)";
+      byId("confirm-message").textContent = "You have unsaved edits. Discard them and close?";
+      byId("confirm-cascade-wrap").style.display = "none";
+      const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+      if (cancelBtn) cancelBtn.textContent = "Keep Editing";
+      const secBtn = maybeButtonEl("confirm-secondary-btn");
+      if (secBtn) secBtn.style.display = "none";
+      const btn = maybeButtonEl("confirm-primary-btn");
+      if (btn) {
+        btn.textContent = "Discard";
+        btn.style.background = "var(--danger)";
+      }
+      byId("confirm-modal").classList.add("open");
+      return;
+    }
     byId("detail-modal").classList.remove("open");
     detailState.target = null;
+    initialDraftSig = "";
   }
   function openDeleteConfirm() {
     const target = detailState.target;
@@ -5139,7 +5312,7 @@
     }
     byId("confirm-modal").classList.add("open");
   }
-  function openExplodeChecklistConfirm() {
+  function openExplodeChecklistConfirm(skipDirtyCheck = false) {
     if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || !detailState.target.id) {
       return;
     }
@@ -5149,6 +5322,10 @@
     }
     if (app.isOffline) {
       toast("Turning a checklist into a project requires a connection");
+      return;
+    }
+    if (!skipDirtyCheck && isDetailDirty()) {
+      openDirtyExternalActionConfirm("explode_checklist");
       return;
     }
     const unchecked = detailState.checklist.filter((i) => !i.done && i.text.trim());
@@ -5179,14 +5356,42 @@
     if (cancelled && action && action.type === "complete_project" && action.selectEl && action.prevStatus) {
       action.selectEl.value = action.prevStatus;
     }
+    const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+    if (cancelBtn) cancelBtn.textContent = "Cancel";
+    const secBtn = maybeButtonEl("confirm-secondary-btn");
+    if (secBtn) secBtn.style.display = "none";
     byId("confirm-modal").classList.remove("open");
     detailState.pendingConfirmAction = null;
+  }
+  function confirmSecondary() {
+    const action = detailState.pendingConfirmAction;
+    closeDeleteConfirm(false);
+    if (!action || action.type !== "dirty_external_action") return;
+    if (action.externalAction === "ask_agent") {
+      launchAskOpenClawForEmailBlocker();
+    } else if (action.externalAction === "explode_checklist") {
+      openExplodeChecklistConfirm(true);
+    }
   }
   async function confirmDelete() {
     const action = detailState.pendingConfirmAction;
     const checked = inputEl("confirm-cascade").checked;
     closeDeleteConfirm(false);
     if (!action) return;
+    if (action.type === "discard_detail") {
+      closeDetailModal(true);
+      return;
+    }
+    if (action.type === "dirty_external_action") {
+      const ok = await submitDetailForm(void 0, true);
+      if (!ok) return;
+      if (action.externalAction === "ask_agent") {
+        launchAskOpenClawForEmailBlocker();
+      } else if (action.externalAction === "explode_checklist") {
+        openExplodeChecklistConfirm(true);
+      }
+      return;
+    }
     if (action.type === "complete_project" && action.projectId) {
       await updateProjectField(action.projectId, {
         status: "completed",
@@ -5215,7 +5420,7 @@
         const count = (res.tasks || []).length;
         const projTitle = res.project?.title || action.title || "New Project";
         toast(`Created project "${projTitle}" (${count} ${res.ordered ? "linked steps" : "tasks"})`);
-        closeDetailModal();
+        closeDetailModal(true);
         await refresh();
         if (res.project?.id) {
           openProjectTasks(res.project.id);
@@ -5244,7 +5449,7 @@
       app.outbox = app.outbox.filter((o) => o.id !== id);
       saveOutbox();
       toast(kind === "project" ? "Removed queued project" : "Removed queued task");
-      closeDetailModal();
+      closeDetailModal(true);
       render();
       return;
     }
@@ -5256,7 +5461,7 @@
       try {
         await api(`/api/projects/${encodeURIComponent(id)}?${q.toString()}`, { method: "DELETE" });
         toast("Project moved to Trash");
-        closeDetailModal();
+        closeDetailModal(true);
         refresh();
       } catch (rawErr) {
         const err = rawErr;
@@ -5264,7 +5469,7 @@
           setOffline(true);
           enqueueAction({ kind: "delete_project", projectId: id, deleteTasks, actor: app.activeUser });
           toast("Saved offline \u2014 will delete project when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
         } else {
           toast(`Error: ${err.message}`);
@@ -5284,7 +5489,7 @@
         );
         const extra = res && Array.isArray(res.downstream_deleted_ids) && res.downstream_deleted_ids.length ? ` (+${res.downstream_deleted_ids.length} dependent)` : "";
         toast(`Task moved to Trash${extra}`);
-        closeDetailModal();
+        closeDetailModal(true);
         refresh();
       } catch (rawErr) {
         const err = rawErr;
@@ -5292,7 +5497,7 @@
           setOffline(true);
           enqueueAction({ kind: "delete_task", taskId: id, deleteDownstream: deleteTasks, actor: app.activeUser });
           toast("Saved offline \u2014 will delete task when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
         } else {
           toast(`Error: ${err.message}`);
@@ -5308,7 +5513,7 @@
         body: JSON.stringify(reqPayload)
       });
       toast("Project saved");
-      closeDetailModal();
+      closeDetailModal(true);
       refresh();
     } catch (rawErr) {
       const err = rawErr;
@@ -5323,7 +5528,7 @@
             body: JSON.stringify(forcePayload)
           });
           toast("Project saved (overwrote newer changes)");
-          closeDetailModal();
+          closeDetailModal(true);
           refresh();
         } else {
           await refresh();
@@ -5337,7 +5542,7 @@
         const { expected_updated_at: _ignored, ...offlinePayload } = reqPayload;
         enqueueAction({ kind: "update_project", projectId: id, payload: offlinePayload });
         toast("Saved offline \u2014 will sync when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
       } else {
         toast(`Error: ${err.message}`);
@@ -5345,11 +5550,16 @@
     }
   }
   var isSubmittingDetail = false;
-  async function submitDetailForm(e) {
-    e.preventDefault();
-    if (isSubmittingDetail || !detailState.target) return;
+  async function submitDetailForm(e, keepOpenOnSuccess = false) {
+    if (e) e.preventDefault();
+    if (isSubmittingDetail || !detailState.target) return false;
     const { mode, kind, id } = detailState.target;
     const title = textareaEl("d-title").value.trim();
+    if (!title) {
+      toast("Title is required");
+      textareaEl("d-title").focus();
+      return false;
+    }
     const description = "";
     const notes = textareaEl("d-notes").value;
     const saveBtn = maybeButtonEl("d-save-btn");
@@ -5379,14 +5589,14 @@
           if (app.isOffline) {
             enqueueAction({ kind: "create_project", payload: payload3 });
             toast("Project queued offline \u2014 will sync when reconnected");
-            closeDetailModal();
+            closeDetailModal(true);
             render();
-            return;
+            return true;
           }
           try {
             await api("/api/projects", { method: "POST", body: JSON.stringify(payload3) });
             toast(status2 === "list" ? "List added" : "Project added");
-            closeDetailModal();
+            closeDetailModal(true);
             refresh();
           } catch (rawErr) {
             const err = rawErr;
@@ -5394,15 +5604,16 @@
               setOffline(true);
               enqueueAction({ kind: "create_project", payload: payload3 });
               toast("Project queued offline \u2014 will sync when reconnected");
-              closeDetailModal();
+              closeDetailModal(true);
               render();
             } else {
               toast(`Error: ${err.message}`);
+              return false;
             }
           }
-          return;
+          return true;
         }
-        if (!id) return;
+        if (!id) return false;
         if (detailState.target.isQueuedCreate) {
           const entry = app.outbox.find((o) => o.id === id && o.kind === "create_project");
           if (entry) {
@@ -5410,9 +5621,9 @@
             saveOutbox();
           }
           toast("Updated queued project");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
-          return;
+          return true;
         }
         const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
         const payload2 = {
@@ -5449,18 +5660,18 @@
               btn.style.background = "var(--accent)";
             }
             byId("confirm-modal").classList.add("open");
-            return;
+            return false;
           }
         }
         if (app.isOffline) {
           enqueueAction({ kind: "update_project", projectId: id, payload: payload2 });
           toast("Saved offline \u2014 will sync when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
-          return;
+          return true;
         }
         await saveProjectPatch(id, payload2);
-        return;
+        return true;
       }
       commitPendingTagInput();
       const dueVal = inputEl("d-due").value || null;
@@ -5500,26 +5711,26 @@
             pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) }))
           });
           toast("Task queued offline \u2014 will sync when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
-          return;
+          return true;
         }
         try {
-          const created = await api("/api/tasks", {
-            method: "POST",
-            body: JSON.stringify(payload2)
-          });
-          if (stagedBlockers.length && created && created.id) {
-            for (const bp of stagedBlockers) {
-              await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
-                method: "POST",
-                body: JSON.stringify(bp)
-              });
-            }
+          if (stagedBlockers.length) {
+            await api("/api/tasks/graph", {
+              method: "POST",
+              body: JSON.stringify({ ...payload2, blockers: stagedBlockers })
+            });
+          } else {
+            await api("/api/tasks", {
+              method: "POST",
+              body: JSON.stringify(payload2)
+            });
           }
           toast(stagedBlockers.length ? "Task & blocker(s) added" : "Task added");
-          closeDetailModal();
+          closeDetailModal(true);
           refresh();
+          return true;
         } catch (rawErr) {
           const err = rawErr;
           if (isConnectivityError(err)) {
@@ -5530,15 +5741,16 @@
               pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) }))
             });
             toast("Task queued offline \u2014 will sync when reconnected");
-            closeDetailModal();
+            closeDetailModal(true);
             render();
+            return true;
           } else {
             toast(`Error: ${err.message}`);
+            return false;
           }
         }
-        return;
       }
-      if (!id) return;
+      if (!id) return false;
       if (detailState.target.isQueuedCreate) {
         const entry = app.outbox.find((o) => o.id === id && o.kind === "create_task");
         if (entry) {
@@ -5567,9 +5779,9 @@
           saveOutbox();
         }
         toast("Updated queued task");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
-        return;
+        return true;
       }
       const payload = {
         title,
@@ -5602,9 +5814,9 @@
           });
         }
         toast("Saved offline \u2014 will sync when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
-        return;
+        return true;
       }
       const onlinePayload = detailState.target.loadedUpdatedAt ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt } : payload;
       try {
@@ -5622,8 +5834,13 @@
           });
         }
         toast(draftBlocker ? "Task & blocker saved" : "Task saved");
-        closeDetailModal();
+        if (keepOpenOnSuccess) {
+          initialDraftSig = computeDetailDraftSig();
+        } else {
+          closeDetailModal(true);
+        }
         refresh();
+        return true;
       } catch (rawErr) {
         const err = rawErr;
         if (err && err.status === 409) {
@@ -5642,7 +5859,7 @@
               });
             }
             toast("Task saved (overwrote newer changes)");
-            closeDetailModal();
+            closeDetailModal(true);
             refresh();
           } else {
             await refresh();
@@ -5660,7 +5877,7 @@
             });
           }
           toast("Saved offline \u2014 will sync when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
         } else {
           toast(`Error: ${err.message}`);
@@ -5670,9 +5887,10 @@
       isSubmittingDetail = false;
       if (saveBtn) {
         saveBtn.disabled = false;
-        saveBtn.textContent = "Save";
+        syncDetailSaveButtonLabel();
       }
     }
+    return true;
   }
 
   // src/household/static/ui/ts/agent-live.ts
@@ -7274,6 +7492,7 @@
     openClearBlockerConfirm,
     closeDeleteConfirm,
     confirmDelete,
+    confirmSecondary,
     // Tags & checklist & blockers inside detail modal
     addDetailTag,
     removeDetailTag,

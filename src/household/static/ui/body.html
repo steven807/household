@@ -416,6 +416,7 @@
               <button type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="addChecklistItem()">+ Add</button>
             </div>
             <div id="d-checklist-items" style="margin-bottom:8px;"></div>
+            <div id="d-checklist-autosave-hint" style="display:none;font-size:11px;color:var(--muted);margin-bottom:4px;">Checklist changes save automatically.</div>
             <div id="d-checklist-footer" style="display:none;margin-top:10px;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
               <button id="d-explode-checklist-btn" type="button" class="mini-btn" style="display:none;color:var(--accent-text);border-color:var(--accent-border);background:var(--accent-soft);" onclick="openExplodeChecklistConfirm()">Turn into Project…</button>
               <button id="d-clear-checked-btn" type="button" class="mini-btn" style="display:none;" onclick="clearCheckedItems()">Clear checked</button>
@@ -445,18 +446,19 @@
               </div>
             </div>
             <div id="b-email-wrap" style="display:none;margin-bottom:12px;">
-              <button type="button" class="mini-btn" style="width:100%;padding:9px;margin-bottom:8px;background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text);" onclick="askOpenClawForEmailBlocker()">Ask Agent to set up email blocker…</button>
+              <button id="b-email-ask-agent-btn" type="button" class="mini-btn" style="width:100%;padding:9px;margin-bottom:8px;background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text);" onclick="askOpenClawForEmailBlocker()">Ask Agent to set up email blocker…</button>
               <div class="field" style="margin-bottom:6px;">
                 <input id="b-email-desc" type="text" placeholder="Waiting for email (e.g. Reply from adjuster)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" />
               </div>
               <div style="display:flex;gap:6px;">
                 <input id="b-email-query" type="text" placeholder="Optional Gmail query (e.g. from:adjuster@firm.com)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
-                <button type="button" class="mini-btn" style="padding:8px 11px;white-space:nowrap;" onclick="testEmailBlockerQuery()">Test</button>
+                <button id="b-email-test-btn" type="button" class="mini-btn" style="padding:8px 11px;white-space:nowrap;" onclick="testEmailBlockerQuery()">Test</button>
                 <button id="b-add-email-btn" type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="submitAddBlocker()">+ Add</button>
               </div>
             </div>
             <div id="b-email-test-result" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);font-size:12px;color:var(--muted);line-height:1.4;"></div>
             <div id="d-blockers-list" style="margin-bottom:8px;"></div>
+            <div id="d-blockers-autosave-hint" style="display:none;font-size:11px;color:var(--muted);">Blocker changes save automatically.</div>
           </div>
 
           <!-- Tab 4: Schedule -->
@@ -527,8 +529,9 @@
         Also delete all tasks in this project
       </label>
       <div class="modal-actions">
-        <button type="button" class="mini-btn" onclick="closeDeleteConfirm()">Cancel</button>
-        <button type="button" class="danger-solid-btn" onclick="confirmDelete()">Yes, Delete</button>
+        <button id="confirm-cancel-btn" type="button" class="mini-btn" onclick="closeDeleteConfirm()">Cancel</button>
+        <button id="confirm-secondary-btn" type="button" class="mini-btn" style="display:none;" onclick="confirmSecondary()">Discard &amp; Continue</button>
+        <button id="confirm-primary-btn" type="button" class="danger-solid-btn" onclick="confirmDelete()">Yes, Delete</button>
       </div>
     </div>
   </div>

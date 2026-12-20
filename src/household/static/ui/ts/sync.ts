@@ -477,17 +477,19 @@ export async function flushOutbox(): Promise<boolean> {
     const item = app.outbox[0];
     try {
       if (item.kind === "create_task") {
-        const created = await api<{ id?: string }>("/api/tasks", {
-          method: "POST",
-          body: JSON.stringify(item.payload),
-        });
-        if (created && created.id && Array.isArray(item.pendingBlockers)) {
-          for (const bp of item.pendingBlockers) {
-            await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
-              method: "POST",
-              body: JSON.stringify(bp.payload || bp),
-            });
-          }
+        if (Array.isArray(item.pendingBlockers) && item.pendingBlockers.length > 0) {
+          await api("/api/tasks/graph", {
+            method: "POST",
+            body: JSON.stringify({
+              ...item.payload,
+              blockers: item.pendingBlockers.map((bp) => bp.payload || bp),
+            }),
+          });
+        } else {
+          await api("/api/tasks", {
+            method: "POST",
+            body: JSON.stringify(item.payload),
+          });
         }
       } else if (item.kind === "create_project") {
         await api("/api/projects", { method: "POST", body: JSON.stringify(item.payload) });

@@ -47,6 +47,7 @@ import {
   closeDeleteConfirm,
   closeDetailModal,
   confirmDelete,
+  confirmSecondary,
   onDetailProjectChange,
   onDetailProjectTypeChange,
   openAddModal,
@@ -173,6 +174,7 @@ const WINDOW_HANDLERS = {
   openClearBlockerConfirm,
   closeDeleteConfirm,
   confirmDelete,
+  confirmSecondary,
 
   // Tags & checklist & blockers inside detail modal
   addDetailTag,

@@ -8,6 +8,7 @@ import {
   detailState,
   flushPendingChecklistOps,
   hideTagSuggestions,
+  launchAskOpenClawForEmailBlocker,
   renderDetailBlockersList,
   renderDetailBlockersRows,
   renderDetailChecklist,
@@ -16,6 +17,7 @@ import {
   resizeDetailHeaderFields,
   setBlockerType,
   setDetailTab,
+  syncBlockerContextControls,
   syncLocalTaskUpdatedAt,
   toggleDownstreamPanel,
   updateDetailTabBadges,
@@ -107,6 +109,103 @@ function syncListItemChrome(isListItem: boolean): void {
   }
 }
 
+let initialDraftSig = "";
+
+function computeDetailDraftSig(): string {
+  const target = detailState.target;
+  if (!target) return "";
+  const base = {
+    kind: target.kind,
+    mode: target.mode,
+    title: textareaEl("d-title").value.trim(),
+    notes: textareaEl("d-notes").value,
+  };
+  if (target.kind === "project") {
+    const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
+    return JSON.stringify({
+      ...base,
+      scope: selectEl("dp-scope").value,
+      priority: selectEl("dp-priority").value,
+      type: selectEl("dp-type").value,
+      status: selectEl("dp-status").value,
+      place: dpPlaceEl ? dpPlaceEl.value : "",
+    });
+  }
+  const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+  const taskState: Record<string, unknown> = {
+    ...base,
+    scope: selectEl("d-scope").value,
+    priority: selectEl("d-priority").value,
+    project: selectEl("d-project").value,
+    due: inputEl("d-due").value,
+    defer: inputEl("d-defer").value,
+    remind: inputEl("d-remind").value,
+    place: dPlaceEl ? dPlaceEl.value : "",
+    repeat: readRepeatFromForm("d"),
+    tags: detailState.tags.slice(),
+  };
+  if (target.mode === "create") {
+    taskState.checklist = detailState.checklist;
+    taskState.checklistOrdered = detailState.checklistOrdered;
+    taskState.pendingBlockers = detailState.pendingBlockers;
+  }
+  return JSON.stringify(taskState);
+}
+
+export function isDetailDirty(): boolean {
+  if (!detailState.target) return false;
+  return computeDetailDraftSig() !== initialDraftSig;
+}
+
+export function syncDetailSaveButtonLabel(): void {
+  const saveBtn = maybeButtonEl("d-save-btn");
+  if (!saveBtn || isSubmittingDetail) return;
+  const target = detailState.target;
+  if (!target || target.mode !== "create") {
+    saveBtn.textContent = "Save";
+    return;
+  }
+  const uiKind = selectEl("d-kind").value;
+  if (uiKind === "list") {
+    saveBtn.textContent = "Create List";
+  } else if (uiKind === "project") {
+    saveBtn.textContent = "Create Project";
+  } else {
+    saveBtn.textContent = isListProject(selectEl("d-project").value) ? "Create Item" : "Create Task";
+  }
+}
+
+export function openDirtyExternalActionConfirm(action: "ask_agent" | "explode_checklist"): void {
+  const target = detailState.target;
+  if (!target || !target.id) return;
+  detailState.pendingConfirmAction = {
+    type: "dirty_external_action",
+    id: target.id,
+    externalAction: action,
+  };
+  const confirmTitle = byId("confirm-title");
+  confirmTitle.textContent = "Unsaved changes";
+  confirmTitle.style.color = "var(--text)";
+  byId("confirm-message").textContent =
+    action === "ask_agent"
+      ? "Save your edits before opening the Agent, or discard them and continue?"
+      : "Save your edits before turning this checklist into a project, or discard them and continue?";
+  byId("confirm-cascade-wrap").style.display = "none";
+  const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+  if (cancelBtn) cancelBtn.textContent = "Cancel";
+  const secBtn = maybeButtonEl("confirm-secondary-btn");
+  if (secBtn) {
+    secBtn.textContent = "Discard & Continue";
+    secBtn.style.display = "inline-block";
+  }
+  const btn = maybeButtonEl("confirm-primary-btn");
+  if (btn) {
+    btn.textContent = "Save & Continue";
+    btn.style.background = "var(--accent)";
+  }
+  byId("confirm-modal").classList.add("open");
+}
+
 export function onDetailProjectChange(): void {
   syncPriorityInheritLabel();
   syncPlaceControls();
@@ -125,6 +224,7 @@ export function onDetailProjectChange(): void {
       byId("detail-heading").textContent = "Add";
       textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
     }
+    syncDetailSaveButtonLabel();
   }
 }
 
@@ -239,6 +339,8 @@ export function syncUnifiedKind(): void {
   byId("dp-type-wrap").style.display = "none";
   byId("dp-status-wrap").style.display = "none";
   if (isProjLike) setDetailTab("notes");
+  syncBlockerContextControls();
+  syncDetailSaveButtonLabel();
 }
 
 export async function undoLastRepeatCompletion(): Promise<void> {
@@ -251,7 +353,7 @@ export async function undoLastRepeatCompletion(): Promise<void> {
     return;
   }
   const taskId = detailState.target.id;
-  closeDetailModal();
+  closeDetailModal(true);
   await reopenTask(taskId);
 }
 
@@ -329,6 +431,7 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   syncUnifiedKind();
 
   byId("detail-modal").classList.add("open");
+  initialDraftSig = computeDetailDraftSig();
   resizeDetailHeaderFields();
   setTimeout(() => textareaEl("d-title").focus(), 40);
 }
@@ -493,20 +596,43 @@ export function openDetailModal(
     toggleDownstreamPanel(false);
     setDetailTab("notes");
   }
+  syncBlockerContextControls();
+  syncDetailSaveButtonLabel();
   byId("detail-modal").classList.add("open");
+  initialDraftSig = computeDetailDraftSig();
   resizeDetailHeaderFields();
 }
 
 export function openTasksFromProjectModal(): void {
   if (!detailState.target || detailState.target.kind !== "project" || !detailState.target.id) return;
   const pid = detailState.target.id;
-  closeDetailModal();
+  closeDetailModal(true);
   openProjectTasks(pid);
 }
 
-export function closeDetailModal(): void {
+export function closeDetailModal(force = false): void {
+  if (!force && isDetailDirty()) {
+    detailState.pendingConfirmAction = { type: "discard_detail" };
+    const confirmTitle = byId("confirm-title");
+    confirmTitle.textContent = "Discard changes?";
+    confirmTitle.style.color = "var(--text)";
+    byId("confirm-message").textContent = "You have unsaved edits. Discard them and close?";
+    byId("confirm-cascade-wrap").style.display = "none";
+    const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+    if (cancelBtn) cancelBtn.textContent = "Keep Editing";
+    const secBtn = maybeButtonEl("confirm-secondary-btn");
+    if (secBtn) secBtn.style.display = "none";
+    const btn = maybeButtonEl("confirm-primary-btn");
+    if (btn) {
+      btn.textContent = "Discard";
+      btn.style.background = "var(--danger)";
+    }
+    byId("confirm-modal").classList.add("open");
+    return;
+  }
   byId("detail-modal").classList.remove("open");
   detailState.target = null;
+  initialDraftSig = "";
 }
 
 export function openDeleteConfirm(): void {
@@ -578,7 +704,7 @@ export function openClearBlockerConfirm(depId: string, depType: string, descript
   byId("confirm-modal").classList.add("open");
 }
 
-export function openExplodeChecklistConfirm(): void {
+export function openExplodeChecklistConfirm(skipDirtyCheck = false): void {
   if (!detailState.target || detailState.target.mode !== "edit" || detailState.target.kind !== "task" || !detailState.target.id) {
     return;
   }
@@ -588,6 +714,10 @@ export function openExplodeChecklistConfirm(): void {
   }
   if (app.isOffline) {
     toast("Turning a checklist into a project requires a connection");
+    return;
+  }
+  if (!skipDirtyCheck && isDetailDirty()) {
+    openDirtyExternalActionConfirm("explode_checklist");
     return;
   }
   const unchecked = detailState.checklist.filter((i) => !i.done && i.text.trim());
@@ -621,8 +751,23 @@ export function closeDeleteConfirm(cancelled = true): void {
   if (cancelled && action && action.type === "complete_project" && action.selectEl && action.prevStatus) {
     action.selectEl.value = action.prevStatus;
   }
+  const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+  if (cancelBtn) cancelBtn.textContent = "Cancel";
+  const secBtn = maybeButtonEl("confirm-secondary-btn");
+  if (secBtn) secBtn.style.display = "none";
   byId("confirm-modal").classList.remove("open");
   detailState.pendingConfirmAction = null;
+}
+
+export function confirmSecondary(): void {
+  const action = detailState.pendingConfirmAction;
+  closeDeleteConfirm(false);
+  if (!action || action.type !== "dirty_external_action") return;
+  if (action.externalAction === "ask_agent") {
+    launchAskOpenClawForEmailBlocker();
+  } else if (action.externalAction === "explode_checklist") {
+    openExplodeChecklistConfirm(true);
+  }
 }
 
 export async function confirmDelete(): Promise<void> {
@@ -630,6 +775,20 @@ export async function confirmDelete(): Promise<void> {
   const checked = inputEl("confirm-cascade").checked;
   closeDeleteConfirm(false);
   if (!action) return;
+  if (action.type === "discard_detail") {
+    closeDetailModal(true);
+    return;
+  }
+  if (action.type === "dirty_external_action") {
+    const ok = await submitDetailForm(undefined, true);
+    if (!ok) return;
+    if (action.externalAction === "ask_agent") {
+      launchAskOpenClawForEmailBlocker();
+    } else if (action.externalAction === "explode_checklist") {
+      openExplodeChecklistConfirm(true);
+    }
+    return;
+  }
   if (action.type === "complete_project" && action.projectId) {
     await updateProjectField(action.projectId, {
       status: "completed",
@@ -658,7 +817,7 @@ export async function confirmDelete(): Promise<void> {
       const count = (res.tasks || []).length;
       const projTitle = res.project?.title || action.title || "New Project";
       toast(`Created project "${projTitle}" (${count} ${res.ordered ? "linked steps" : "tasks"})`);
-      closeDetailModal();
+      closeDetailModal(true);
       await refresh();
       if (res.project?.id) {
         openProjectTasks(res.project.id);
@@ -688,7 +847,7 @@ export async function confirmDelete(): Promise<void> {
     app.outbox = app.outbox.filter((o) => o.id !== id);
     saveOutbox();
     toast(kind === "project" ? "Removed queued project" : "Removed queued task");
-    closeDetailModal();
+    closeDetailModal(true);
     render();
     return;
   }
@@ -701,7 +860,7 @@ export async function confirmDelete(): Promise<void> {
     try {
       await api(`/api/projects/${encodeURIComponent(id)}?${q.toString()}`, { method: "DELETE" });
       toast("Project moved to Trash");
-      closeDetailModal();
+      closeDetailModal(true);
       refresh();
     } catch (rawErr) {
       const err = rawErr as ApiError;
@@ -709,7 +868,7 @@ export async function confirmDelete(): Promise<void> {
         setOffline(true);
         enqueueAction({ kind: "delete_project", projectId: id, deleteTasks, actor: app.activeUser });
         toast("Saved offline — will delete project when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
       } else {
         toast(`Error: ${err.message}`);
@@ -732,7 +891,7 @@ export async function confirmDelete(): Promise<void> {
           ? ` (+${res.downstream_deleted_ids.length} dependent)`
           : "";
       toast(`Task moved to Trash${extra}`);
-      closeDetailModal();
+      closeDetailModal(true);
       refresh();
     } catch (rawErr) {
       const err = rawErr as ApiError;
@@ -740,7 +899,7 @@ export async function confirmDelete(): Promise<void> {
         setOffline(true);
         enqueueAction({ kind: "delete_task", taskId: id, deleteDownstream: deleteTasks, actor: app.activeUser });
         toast("Saved offline — will delete task when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
       } else {
         toast(`Error: ${err.message}`);
@@ -760,7 +919,7 @@ export async function saveProjectPatch(id: string, payload: Record<string, unkno
       body: JSON.stringify(reqPayload),
     });
     toast("Project saved");
-    closeDetailModal();
+    closeDetailModal(true);
     refresh();
   } catch (rawErr) {
     const err = rawErr as ApiError;
@@ -775,7 +934,7 @@ export async function saveProjectPatch(id: string, payload: Record<string, unkno
           body: JSON.stringify(forcePayload),
         });
         toast("Project saved (overwrote newer changes)");
-        closeDetailModal();
+        closeDetailModal(true);
         refresh();
       } else {
         await refresh();
@@ -789,7 +948,7 @@ export async function saveProjectPatch(id: string, payload: Record<string, unkno
       const { expected_updated_at: _ignored, ...offlinePayload } = reqPayload;
       enqueueAction({ kind: "update_project", projectId: id, payload: offlinePayload });
       toast("Saved offline — will sync when reconnected");
-      closeDetailModal();
+      closeDetailModal(true);
       render();
     } else {
       toast(`Error: ${err.message}`);
@@ -799,11 +958,16 @@ export async function saveProjectPatch(id: string, payload: Record<string, unkno
 
 let isSubmittingDetail = false;
 
-export async function submitDetailForm(e: Event): Promise<void> {
-  e.preventDefault();
-  if (isSubmittingDetail || !detailState.target) return;
+export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Promise<boolean> {
+  if (e) e.preventDefault();
+  if (isSubmittingDetail || !detailState.target) return false;
   const { mode, kind, id } = detailState.target;
   const title = textareaEl("d-title").value.trim();
+  if (!title) {
+    toast("Title is required");
+    textareaEl("d-title").focus();
+    return false;
+  }
   const description = "";
   const notes = textareaEl("d-notes").value;
   const saveBtn = maybeButtonEl("d-save-btn");
@@ -838,14 +1002,14 @@ export async function submitDetailForm(e: Event): Promise<void> {
         if (app.isOffline) {
           enqueueAction({ kind: "create_project", payload });
           toast("Project queued offline — will sync when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
-          return;
+          return true;
         }
         try {
           await api("/api/projects", { method: "POST", body: JSON.stringify(payload) });
           toast(status === "list" ? "List added" : "Project added");
-          closeDetailModal();
+          closeDetailModal(true);
           refresh();
         } catch (rawErr) {
           const err = rawErr as ApiError;
@@ -853,15 +1017,16 @@ export async function submitDetailForm(e: Event): Promise<void> {
             setOffline(true);
             enqueueAction({ kind: "create_project", payload });
             toast("Project queued offline — will sync when reconnected");
-            closeDetailModal();
+            closeDetailModal(true);
             render();
           } else {
             toast(`Error: ${err.message}`);
+            return false;
           }
         }
-        return;
+        return true;
       }
-      if (!id) return;
+      if (!id) return false;
       if (detailState.target.isQueuedCreate) {
         const entry = app.outbox.find((o) => o.id === id && o.kind === "create_project");
         if (entry) {
@@ -869,9 +1034,9 @@ export async function submitDetailForm(e: Event): Promise<void> {
           saveOutbox();
         }
         toast("Updated queued project");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
-        return;
+        return true;
       }
       const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
       const payload = {
@@ -908,18 +1073,18 @@ export async function submitDetailForm(e: Event): Promise<void> {
             btn.style.background = "var(--accent)";
           }
           byId("confirm-modal").classList.add("open");
-          return;
+          return false;
         }
       }
       if (app.isOffline) {
         enqueueAction({ kind: "update_project", projectId: id, payload });
         toast("Saved offline — will sync when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
-        return;
+        return true;
       }
       await saveProjectPatch(id, payload);
-      return;
+      return true;
     }
 
     // Task (create or edit)
@@ -965,26 +1130,26 @@ export async function submitDetailForm(e: Event): Promise<void> {
           pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) })),
         });
         toast("Task queued offline — will sync when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
-        return;
+        return true;
       }
       try {
-        const created = await api<{ id?: string }>("/api/tasks", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-        if (stagedBlockers.length && created && created.id) {
-          for (const bp of stagedBlockers) {
-            await api(`/api/tasks/${encodeURIComponent(created.id)}/dependencies`, {
-              method: "POST",
-              body: JSON.stringify(bp),
-            });
-          }
+        if (stagedBlockers.length) {
+          await api("/api/tasks/graph", {
+            method: "POST",
+            body: JSON.stringify({ ...payload, blockers: stagedBlockers }),
+          });
+        } else {
+          await api("/api/tasks", {
+            method: "POST",
+            body: JSON.stringify(payload),
+          });
         }
         toast(stagedBlockers.length ? "Task & blocker(s) added" : "Task added");
-        closeDetailModal();
+        closeDetailModal(true);
         refresh();
+        return true;
       } catch (rawErr) {
         const err = rawErr as ApiError;
         if (isConnectivityError(err)) {
@@ -995,16 +1160,17 @@ export async function submitDetailForm(e: Event): Promise<void> {
             pendingBlockers: stagedBlockers.map((bp) => ({ payload: bp, label: blockerPreviewLabel(bp) })),
           });
           toast("Task queued offline — will sync when reconnected");
-          closeDetailModal();
+          closeDetailModal(true);
           render();
+          return true;
         } else {
           toast(`Error: ${err.message}`);
+          return false;
         }
       }
-      return;
     }
 
-    if (!id) return;
+    if (!id) return false;
     if (detailState.target.isQueuedCreate) {
       const entry = app.outbox.find((o) => o.id === id && o.kind === "create_task");
       if (entry) {
@@ -1035,9 +1201,9 @@ export async function submitDetailForm(e: Event): Promise<void> {
         saveOutbox();
       }
       toast("Updated queued task");
-      closeDetailModal();
+      closeDetailModal(true);
       render();
-      return;
+      return true;
     }
 
     const payload = {
@@ -1072,9 +1238,9 @@ export async function submitDetailForm(e: Event): Promise<void> {
         });
       }
       toast("Saved offline — will sync when reconnected");
-      closeDetailModal();
+      closeDetailModal(true);
       render();
-      return;
+      return true;
     }
     const onlinePayload = detailState.target.loadedUpdatedAt
       ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt }
@@ -1094,8 +1260,13 @@ export async function submitDetailForm(e: Event): Promise<void> {
         });
       }
       toast(draftBlocker ? "Task & blocker saved" : "Task saved");
-      closeDetailModal();
+      if (keepOpenOnSuccess) {
+        initialDraftSig = computeDetailDraftSig();
+      } else {
+        closeDetailModal(true);
+      }
       refresh();
+      return true;
     } catch (rawErr) {
       const err = rawErr as ApiError;
       if (err && err.status === 409) {
@@ -1114,7 +1285,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
             });
           }
           toast("Task saved (overwrote newer changes)");
-          closeDetailModal();
+          closeDetailModal(true);
           refresh();
         } else {
           await refresh();
@@ -1132,7 +1303,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
           });
         }
         toast("Saved offline — will sync when reconnected");
-        closeDetailModal();
+        closeDetailModal(true);
         render();
       } else {
         toast(`Error: ${err.message}`);
@@ -1142,7 +1313,8 @@ export async function submitDetailForm(e: Event): Promise<void> {
     isSubmittingDetail = false;
     if (saveBtn) {
       saveBtn.disabled = false;
-      saveBtn.textContent = "Save";
+      syncDetailSaveButtonLabel();
     }
   }
+  return true;
 }

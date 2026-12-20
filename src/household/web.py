@@ -146,6 +146,10 @@ class TaskCreate(BaseModel):
     actor: str = "Shared"
 
 
+class TaskGraphCreate(TaskCreate):
+    blockers: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class TaskUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
@@ -828,6 +832,31 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         notify_task_assigned(get_notifier(), task, actor=body.actor, is_reassignment=False)
         return task
+
+    @app.post("/api/tasks/graph", status_code=201)
+    async def api_create_task_graph(body: TaskGraphCreate) -> dict[str, Any]:
+        try:
+            res = get_engine().create_task_graph(
+                body.title,
+                project_id=body.project_id,
+                scope=body.scope,
+                description=body.description,
+                priority=body.priority,
+                place=body.place,
+                due_at=body.due_at,
+                defer_until=body.defer_until,
+                recurrence=body.recurrence,
+                remind_at=body.remind_at,
+                tags=body.tags,
+                metadata=body.metadata,
+                blockers=body.blockers,
+                actor=body.actor,
+            )
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if res.get("task"):
+            notify_task_assigned(get_notifier(), res["task"], actor=body.actor, is_reassignment=False)
+        return res
 
     @app.post("/api/tasks/{task_id}/complete")
     async def api_complete_task(task_id: str, body: TaskComplete) -> CompleteTaskResult:
