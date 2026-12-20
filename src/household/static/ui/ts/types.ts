@@ -65,6 +65,7 @@ export interface Project {
   scope: string;
   status: ProjectStatus | string;
   priority: Priority | string;
+  place?: string | null;
   metadata: ProjectMetadata;
   created_at: string;
   updated_at: string;
@@ -82,12 +83,15 @@ export interface Task {
   project_scope?: string | null;
   project_status?: string | null;
   project_priority?: string | null;
+  project_place?: string | null;
   title: string;
   description: string;
   scope: string;
   status: TaskStatus | string;
   priority: TaskPriority | string;
   effective_priority: Priority | string;
+  place?: string;
+  effective_place?: string | null;
   due_escalated: boolean;
   due_at: string | null;
   defer_until: string | null;
@@ -149,11 +153,25 @@ export interface NotificationEntry {
   created_at: string;
 }
 
+export interface PlaceConfig {
+  slug: string;
+  label: string;
+}
+
+export interface PresenceEntry {
+  member: string;
+  place: string;
+  present: boolean;
+  source: string;
+  updated_at: string;
+}
+
 export interface HouseholdConfig {
   members: string[];
   shared_scope: string;
   scopes: string[];
   admin: string;
+  places?: PlaceConfig[];
 }
 
 export interface FilterState {
@@ -173,6 +191,7 @@ export interface StateCache {
   nextActions: Task[];
   blockedTasks: Task[];
   completedTasks: Task[];
+  presence?: PresenceEntry[];
   lastSyncedAt: string | null;
 }
 

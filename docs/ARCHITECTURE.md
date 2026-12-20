@@ -61,13 +61,14 @@ flowchart TB
 - **Storage:** SQLite in WAL mode (`data/household.db`) with foreign keys and a 5s busy timeout so `hh-web`, `hh-mcp`, `hh` CLI, and the 15-minute cron monitor can safely read and write concurrently.
 - **Anti-Lock-In Schema:**
   - `projects`: `id` (sequential `p-1`, `p-2`, ... with ID-or-title lookup), `title`, `description`, `scope`, `status` (`active`, `list`, `on_hold`, `completed`, `archived`), `priority`, `metadata` (JSON), timestamps, `deleted_at` (soft-delete Trash).
-  - `tasks`: `id` (sequential `t-1`, `t-2`, ...), optional `project_id`, `title`, `description`, `scope`, `status`, `priority`, `due_at`, `defer_until`, `metadata` (JSON: notes, ordered/unordered checklists, `#tags`, recurrence, reminders), timestamps, `deleted_at`.
+  - `tasks`: `id` (sequential `t-1`, `t-2`, ...), optional `project_id`, `title`, `description`, `scope`, `status`, `priority`, `due_at`, `defer_until`, `metadata` (JSON: notes, ordered/unordered checklists, `#tags`, recurrence, reminders, optional `place` override), timestamps, `deleted_at`.
   - `dependencies`: `id` (`d-1`, ...), `task_id`, `dep_type`, `target_task_id`, `unlock_at`, `description`, `source_query`, `status`, `satisfied_at`, `satisfied_by`, `metadata` (JSON).
   - `activity_log`: full audit trail of who (`<member>`, `openclaw`, `gmail-monitor`, `reminder-monitor`, `push`) changed what and when.
   - `push_subscriptions`: per-user Web Push endpoints and ECDH keys for PWA alerts.
   - `settings`: per-member IANA timezones and Morning Briefing preferences (`enabled`, `time`, `last_sent_date`).
   - `processed_emails`: per-member idempotent store of Gmail `message_id`s scanned by `hh monitor inbox`.
-  - `schema_migrations`: tracks incremental schema versions (currently `v5`).
+  - `member_presence`: `(member, place, present, source, updated_at)` tracking generic place-based presence without storing GPS coordinates.
+  - `schema_migrations`: tracks incremental schema versions (currently `v7`).
 - **Next Actions Evaluation:** A task appears in **Next** iff:
   1. `deleted_at` is `NULL` and `status` is `todo` or `in_progress`,
   2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *To Watch* out of **Next**, **Blocked**, and **Morning Briefings**),
@@ -89,7 +90,8 @@ flowchart TB
 - **PWA + Native Web Push (`notifications.py`, `sw.js`, `manifest.webmanifest`):**
   - Served over Tailscale Serve HTTPS (`https://<host>.<tailnet>.ts.net`), enabling iOS Home Screen installation and native lock-screen Web Push alerts (plus desktop browser push).
   - Tapping a push notification opens directly into the Household PWA (one-app experience for alerts + replies).
-  - Per-device member identity, push alerts, and per-member Morning Briefing settings live under **⚙ Preferences** (`localStorage` + `/api/settings/digest`).
+  - Per-device member identity, push alerts, per-member Morning Briefing settings, and the optional **Location / Places** UI toggle live under **⚙ Preferences** (`localStorage` + `/api/settings/digest` + `/api/presence`).
+  - Optional Geofency webhook (`POST /api/webhooks/geofency`) authenticates via per-member SHA-256 token digests stored in `data/webhooks.json` (`0600`), supports HTTP Basic Auth / `Bearer` / `X-Webhook-Token` / `?token=`, rate-limits invalid attempts, discards GPS/Wi-Fi metadata immediately, and logs transitions to `activity_log`.
 
 ### Strictly Read-Only Gmail & Automated Blocker Monitor (`gmail_client.py`, `monitor.py`)
 - **Two-Layer Read-Only Safety:**

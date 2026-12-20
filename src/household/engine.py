@@ -17,6 +17,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from household.config import SHARED_SCOPE, get_members, resolve_member
 from household.db import connect, init_db
+from household.presence import (
+    normalize_project_place,
+    normalize_task_place,
+    resolve_effective_place,
+)
 from household.types import (
     ActivityEntry,
     CascadeMode,
@@ -559,7 +564,13 @@ class HouseholdEngine:
             d_row = conn.execute(
                 "SELECT COUNT(*) AS c, COALESCE(MAX(satisfied_at), '') AS s FROM dependencies"
             ).fetchone()
-        return f"{act}:{t_row['c']}:{t_row['u']}:{p_row['c']}:{p_row['u']}:{d_row['c']}:{d_row['s']}"
+            pr_row = conn.execute(
+                "SELECT COUNT(*) AS c, COALESCE(MAX(updated_at), '') AS u FROM member_presence"
+            ).fetchone()
+        return (
+            f"{act}:{t_row['c']}:{t_row['u']}:{p_row['c']}:{p_row['u']}:"
+            f"{d_row['c']}:{d_row['s']}:{pr_row['c']}:{pr_row['u']}"
+        )
 
     # ------------------------------------------------------------------
     # Projects
@@ -604,6 +615,7 @@ class HouseholdEngine:
         description: str = "",
         status: ProjectStatus = "active",
         priority: Priority | int = "medium",
+        place: str | None = None,
         project_id: str | None = None,
         metadata: dict[str, Any] | None = None,
         actor: str = "Shared",
@@ -612,6 +624,18 @@ class HouseholdEngine:
         norm_priority = normalize_priority(priority, allow_inherit=False)
         meta = dict(metadata or {})
         self._fold_description_into_meta(description, meta)
+        if place is not None:
+            norm_place = normalize_project_place(place)
+            if norm_place is not None:
+                meta["place"] = norm_place
+            else:
+                meta.pop("place", None)
+        elif "place" in meta:
+            norm_place = normalize_project_place(meta.get("place"))
+            if norm_place is not None:
+                meta["place"] = norm_place
+            else:
+                meta.pop("place", None)
         now = utc_now_iso()
         with self._conn() as conn:
             if project_id:
@@ -689,6 +713,8 @@ class HouseholdEngine:
         scope: str | None = None,
         status: ProjectStatus | None = None,
         priority: Priority | int | None = None,
+        place: str | None = None,
+        clear_place: bool = False,
         metadata: dict[str, Any] | None = None,
         merge_metadata: bool = True,
         complete_open_tasks: bool = False,
@@ -723,11 +749,30 @@ class HouseholdEngine:
                 updates["status"] = status
             if priority is not None:
                 updates["priority"] = normalize_priority(priority, allow_inherit=False)
-            if metadata is not None or (description is not None and description.strip()):
+            if (
+                metadata is not None
+                or (description is not None and description.strip())
+                or place is not None
+                or clear_place
+            ):
                 merged = _loads_json(existing["metadata"]) if merge_metadata else {}
                 if metadata is not None:
                     merged.update(metadata)
                 self._fold_description_into_meta(description, merged)
+                if clear_place:
+                    merged.pop("place", None)
+                elif place is not None:
+                    norm_place = normalize_project_place(place)
+                    if norm_place is not None:
+                        merged["place"] = norm_place
+                    else:
+                        merged.pop("place", None)
+                elif "place" in merged:
+                    norm_place = normalize_project_place(merged.get("place"))
+                    if norm_place is not None:
+                        merged["place"] = norm_place
+                    else:
+                        merged.pop("place", None)
                 updates["metadata"] = _dumps_json(merged)
             if updates:
                 now_iso = utc_now_iso()
@@ -969,6 +1014,7 @@ class HouseholdEngine:
         }
 
     def _row_to_project(self, row: sqlite3.Row) -> ProjectDict:
+        meta = _loads_json(row["metadata"])
         return {
             "id": row["id"],
             "title": row["title"],
@@ -976,7 +1022,8 @@ class HouseholdEngine:
             "scope": row["scope"],
             "status": row["status"],
             "priority": normalize_priority(row["priority"], allow_inherit=False),
-            "metadata": _loads_json(row["metadata"]),
+            "place": normalize_project_place(meta.get("place")),
+            "metadata": meta,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "deleted_at": row["deleted_at"],
@@ -995,6 +1042,7 @@ class HouseholdEngine:
         description: str = "",
         status: TaskStatus = "todo",
         priority: TaskPriority | int | None = None,
+        place: str | None = None,
         due_at: str | None = None,
         defer_until: str | None = None,
         recurrence: dict[str, Any] | RecurrenceDict | None = None,
@@ -1009,6 +1057,18 @@ class HouseholdEngine:
         norm_priority = normalize_priority(priority, allow_inherit=True)
         meta = dict(metadata or {})
         self._fold_description_into_meta(description, meta)
+        if place is not None:
+            norm_task_place = normalize_task_place(place)
+            if norm_task_place == "inherit":
+                meta.pop("place", None)
+            else:
+                meta["place"] = norm_task_place
+        elif "place" in meta:
+            norm_task_place = normalize_task_place(meta.get("place"))
+            if norm_task_place == "inherit":
+                meta.pop("place", None)
+            else:
+                meta["place"] = norm_task_place
         if recurrence is not None:
             norm_rec = normalize_recurrence(recurrence)
             if norm_rec is not None:
@@ -1104,7 +1164,7 @@ class HouseholdEngine:
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
-                "p.status AS project_status, p.priority AS project_priority "
+                "p.status AS project_status, p.priority AS project_priority, p.metadata AS project_metadata "
                 "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
                 f"WHERE t.id = ?{del_clause}",
                 (task_id,),
@@ -1148,7 +1208,7 @@ class HouseholdEngine:
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             sql = (
                 "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
-                "p.status AS project_status, p.priority AS project_priority "
+                "p.status AS project_status, p.priority AS project_priority, p.metadata AS project_metadata "
                 f"FROM tasks t LEFT JOIN projects p ON p.id = t.project_id {where} "
                 "ORDER BY t.rowid DESC"
             )
@@ -1192,6 +1252,8 @@ class HouseholdEngine:
         scope: str | None = None,
         status: TaskStatus | None = None,
         priority: TaskPriority | int | None = None,
+        place: str | None = None,
+        clear_place: bool = False,
         due_at: str | None = None,
         clear_due_at: bool = False,
         defer_until: str | None = None,
@@ -1215,7 +1277,7 @@ class HouseholdEngine:
             if expected_updated_at is not None and existing["updated_at"] != expected_updated_at:
                 current_row = conn.execute(
                     "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
-                    "p.status AS project_status, p.priority AS project_priority "
+                    "p.status AS project_status, p.priority AS project_priority, p.metadata AS project_metadata "
                     "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
                     (task_id,),
                 ).fetchone()
@@ -1267,12 +1329,28 @@ class HouseholdEngine:
                 or checklist is not None
                 or checklist_ordered is not None
                 or tags is not None
+                or place is not None
+                or clear_place
             ):
                 merged = _loads_json(existing["metadata"]) if merge_metadata else {}
                 prev_remind_at = merged.get("remind_at")
                 if metadata is not None:
                     merged.update(metadata)
                 self._fold_description_into_meta(description, merged)
+                if clear_place:
+                    merged.pop("place", None)
+                elif place is not None:
+                    norm_task_place = normalize_task_place(place)
+                    if norm_task_place == "inherit":
+                        merged.pop("place", None)
+                    else:
+                        merged["place"] = norm_task_place
+                elif "place" in merged:
+                    norm_task_place = normalize_task_place(merged.get("place"))
+                    if norm_task_place == "inherit":
+                        merged.pop("place", None)
+                    else:
+                        merged["place"] = norm_task_place
                 if clear_recurrence:
                     merged.pop("recurrence", None)
                 elif recurrence is not None:
@@ -1757,7 +1835,7 @@ class HouseholdEngine:
             ).fetchall()
             task_rows = conn.execute(
                 "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
-                "p.status AS project_status, p.priority AS project_priority "
+                "p.status AS project_status, p.priority AS project_priority, p.metadata AS project_metadata "
                 "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
                 "WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC"
             ).fetchall()
@@ -2233,7 +2311,7 @@ class HouseholdEngine:
     ) -> bool:
         row = conn.execute(
             "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
-            "p.status AS project_status, p.priority AS project_priority "
+            "p.status AS project_status, p.priority AS project_priority, p.metadata AS project_metadata "
             "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
             (task_id,),
         ).fetchone()
@@ -2330,6 +2408,11 @@ class HouseholdEngine:
 
         meta = _loads_json(row["metadata"])
         rec = normalize_recurrence(meta.get("recurrence"))
+        has_project = row["project_id"] is not None
+        proj_meta = _loads_json(row["project_metadata"]) if has_project and "project_metadata" in row.keys() else {}
+        project_place = normalize_project_place(proj_meta.get("place")) if has_project else None
+        own_place = normalize_task_place(meta.get("place"))
+        effective_place = resolve_effective_place(own_place, project_place, has_project=has_project)
 
         return {
             "id": row["id"],
@@ -2338,12 +2421,15 @@ class HouseholdEngine:
             "project_scope": row["project_scope"],
             "project_status": row["project_status"],
             "project_priority": project_priority if row["project_id"] is not None else None,
+            "project_place": project_place if has_project else None,
             "title": row["title"],
             "description": row["description"],
             "scope": row["scope"],
             "status": row["status"],
             "priority": own_priority,
             "effective_priority": effective_priority,
+            "place": own_place,
+            "effective_place": effective_place,
             "due_escalated": due_soon and base_priority != "high",
             "due_at": row["due_at"],
             "defer_until": row["defer_until"],

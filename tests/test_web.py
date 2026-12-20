@@ -580,6 +580,7 @@ def test_configurable_members_and_scopes_api_and_notifications(
         "shared_scope": "Shared",
         "scopes": ["Alice", "Bob", "Carol", "Shared"],
         "admin": "Bob",
+        "places": [{"slug": "home", "label": "Home"}],
     }
     assert default_scope_for_actor("alice") == "Alice"
     assert default_scope_for_actor("unknown") == "Shared"

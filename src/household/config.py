@@ -123,6 +123,37 @@ def resolve_member(name: str | None) -> str | None:
     return None
 
 
+def get_places() -> list[dict[str, str]]:
+    """Return configured place definitions (defaulting to [{'slug': 'home', 'label': 'Home'}])."""
+    try:
+        cfg = _load_file_config()
+    except RuntimeError:
+        return [{"slug": "home", "label": "Home"}]
+    raw_places = cfg.get("places")
+    if not isinstance(raw_places, list) or not raw_places:
+        return [{"slug": "home", "label": "Home"}]
+    seen: set[str] = set()
+    out: list[dict[str, str]] = []
+    for item in raw_places:
+        if isinstance(item, str):
+            label = item.strip()
+            raw_slug = label
+        elif isinstance(item, dict):
+            raw_slug = str(item.get("slug") or item.get("name") or item.get("label") or "").strip()
+            label = str(item.get("label") or item.get("name") or raw_slug).strip()
+        else:
+            continue
+        slug = "".join(ch if ch.isalnum() else "-" for ch in raw_slug.lower())
+        while "--" in slug:
+            slug = slug.replace("--", "-")
+        slug = slug.strip("-")
+        if not slug or slug in ("any", "anywhere", "inherit") or slug in seen:
+            continue
+        seen.add(slug)
+        out.append({"slug": slug, "label": label or slug.replace("-", " ").title()})
+    return out or [{"slug": "home", "label": "Home"}]
+
+
 def get_household_config() -> dict[str, Any]:
     """Return the resolved household configuration dictionary for API/PWA consumers."""
     members = get_members()
@@ -133,6 +164,7 @@ def get_household_config() -> dict[str, Any]:
         "shared_scope": SHARED_SCOPE,
         "scopes": list(scopes),
         "admin": admin,
+        "places": get_places(),
     }
 
 

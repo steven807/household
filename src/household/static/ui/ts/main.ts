@@ -35,9 +35,12 @@ import {
   setShowIds,
   setTheme,
   setMode,
+  setManualPresence,
+  setPlacesEnabled,
   setTab,
   submitInlineQuickAdd,
   syncAndRefresh,
+  togglePlaceShowAll,
 } from "./actions";
 import { boot, disableAlerts, handleAlertsClick, sendAgentMessage } from "./agent-live";
 import {
@@ -220,6 +223,9 @@ const WINDOW_HANDLERS = {
   setCompactMode,
   setTheme,
   setMode,
+  setPlacesEnabled,
+  togglePlaceShowAll,
+  setManualPresence,
   setShowIds,
   saveDigestPrefs,
   handleAlertsClick,

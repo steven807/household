@@ -91,6 +91,27 @@ Once the backend is running, you can already open and use Household from any web
 
 ---
 
+## Location / Places & Geofency Webhook (Optional)
+
+If you want to hide location-specific projects and tasks (such as `Home`-only chores) when you are away, Household supports an optional, privacy-preserving Geofency webhook. The UI stays hidden until each device enables **Location / Places** in **⚙ Preferences**.
+
+1. **Requires HTTPS reachable from your phone (e.g., Tailscale Funnel):**
+   Because iOS triggers geofence webhooks in the background even when Tailscale VPN is off, use **Tailscale Funnel** (with lightweight web auth enabled as above). `POST /api/webhooks/geofency` bypasses the session cookie check and enforces its own per-member secret token and rate limiter.
+2. **Generate a per-member token** (stored SHA-256 hashed in `data/webhooks.json`, mode `0600` — separate from `household_config.json`):
+   ```bash
+   hh presence token set <member>
+   ```
+3. **Configure Geofency on the phone** (under your zone → **Webhook**):
+   - **URL:** `https://<your-host>.<your-tailnet>.ts.net/api/webhooks/geofency`
+   - **Post Format:** `POST` (JSON or form-encoded — both are accepted)
+   - **Username:** `<member>` *(or blank)*
+   - **Password:** `<token printed above>` *(HTTP Basic Auth keeps the secret out of URL logs; `Authorization: Bearer` and `?token=` are also accepted)*
+   - Ensure iOS **Settings → Geofency** has **Location: Always**, **Precise Location: On**, and **Background App Refresh: On**.
+4. **Customize places (optional):** By default, Household defines `[{"slug": "home", "label": "Home"}]`. Add a `"places"` list to `data/household_config.json` (e.g., `[{"slug": "home", "label": "Home"}, {"slug": "work", "label": "Work"}]`) to track additional zones.
+5. **Verify:** Run `hh presence status` and `hh presence log -n 20` after testing enter/exit. GPS coordinates, addresses, and Wi-Fi identifiers sent by Geofency are discarded immediately and never persisted.
+
+---
+
 ## Strictly Read-Only Gmail Integration (Optional)
 
 Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json`) is needed for the entire household. OAuth lets each member grant strictly read-only Gmail access via a one-time Google sign-in without ever sharing their Google password; each member authorizes their own account separately so personal emails stay private.

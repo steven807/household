@@ -339,3 +339,103 @@ def test_presence_cli_commands(
     assert rc == 0
     skill_data = json.loads(capsys.readouterr().out)
     assert "presence" in skill_data["commands"]
+
+
+def test_place_inheritance_and_manual_presence_override(tmp_path: Path) -> None:
+    db_path = tmp_path / "household.db"
+    hooks_path = tmp_path / "webhooks.json"
+    _, alice_tok = set_geofency_token("Alice", path=hooks_path)
+    app = create_app(db_path=db_path, webhooks_path=hooks_path)
+    client = TestClient(app)
+
+    # /api/config exposes non-secret places (defaulting to Home).
+    cfg = client.get("/api/config").json()
+    assert cfg["places"] == [{"slug": "home", "label": "Home"}]
+
+    # Create a Home-only project.
+    proj = client.post(
+        "/api/projects",
+        json={"title": "House Maintenance", "scope": "Shared", "place": "Home"},
+    ).json()
+    assert proj["place"] == "home"
+
+    # Task inherits project's place by default.
+    t_inherit = client.post(
+        "/api/tasks",
+        json={"title": "Vacuum stairs", "project_id": proj["id"], "scope": "Shared"},
+    ).json()
+    assert t_inherit["place"] == "inherit"
+    assert t_inherit["project_place"] == "home"
+    assert t_inherit["effective_place"] == "home"
+
+    # Task overrides project place to 'any'.
+    t_any = client.post(
+        "/api/tasks",
+        json={"title": "Order furnace filter", "project_id": proj["id"], "scope": "Shared", "place": "any"},
+    ).json()
+    assert t_any["place"] == "any"
+    assert t_any["effective_place"] is None
+
+    # Standalone task defaults to nowhere required unless explicitly set.
+    t_solo = client.post(
+        "/api/tasks",
+        json={"title": "Water plants", "scope": "Alice", "place": "home"},
+    ).json()
+    assert t_solo["effective_place"] == "home"
+
+    # Clear project place -> inheriting task becomes doable anywhere.
+    proj_cleared = client.patch(
+        f"/api/projects/{proj['id']}",
+        json={"clear_place": True},
+    ).json()
+    assert proj_cleared["place"] is None
+    t_after = client.get(f"/api/tasks?project_id={proj['id']}").json()
+    by_id = {t["id"]: t for t in t_after}
+    assert by_id[t_inherit["id"]]["effective_place"] is None
+
+    # state_version updates when presence changes.
+    engine = HouseholdEngine(db_path=db_path)
+    v_before = engine.state_version()
+    r_manual = client.post(
+        "/api/presence",
+        json={"member": "Alice", "place": "home", "present": False},
+    )
+    assert r_manual.status_code == 200
+    assert r_manual.json()["present"] is False
+    assert r_manual.json()["stale"] is False
+    assert r_manual.json()["source"] == "manual"
+    v_after = engine.state_version()
+    assert v_after != v_before
+
+    # Simulate a newer webhook arriving with a later timestamp, then a stale manual override.
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE member_presence SET present = 1, source = 'geofency', updated_at = '2099-01-01T00:00:00Z' "
+                "WHERE member = 'Alice' AND place = 'home'"
+            )
+    finally:
+        conn.close()
+    r_stale = client.post(
+        "/api/presence",
+        json={
+            "member": "Alice",
+            "place": "home",
+            "present": False,
+            "expected_updated_at": r_manual.json()["updated_at"],
+        },
+    )
+    assert r_stale.status_code == 200
+    assert r_stale.json()["stale"] is True
+    assert r_stale.json()["present"] is True
+    assert r_stale.json()["source"] == "geofency"
+
+    # Webhook still works cleanly alongside manual override.
+    r_hook = client.post(
+        "/api/webhooks/geofency",
+        headers={"Authorization": f"Bearer {alice_tok}"},
+        json={"entry": "0", "name": "Home"},
+    )
+    assert r_hook.status_code == 200
+    assert r_hook.json()["present"] is False

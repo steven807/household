@@ -24,7 +24,7 @@ import {
   unblocksBadge,
 } from "./format";
 import type { TagCount } from "./format";
-import { app, defaultFilterState, hasActiveFilter } from "./state";
+import { app, defaultFilterState, getConfiguredPlaces, getViewerPresence, hasActiveFilter, placeLabel } from "./state";
 import { applyOutboxToView } from "./sync";
 import type { Project, Task } from "./types";
 
@@ -67,6 +67,51 @@ export function render(): void {
     return s === me || s === "shared";
   };
 
+  function placeBadge(slug: string | null | undefined): string {
+    if (!app.placesEnabled || !slug) return "";
+    return `<span class="badge badge-neutral" title="Place requirement">📍 ${escapeHtml(placeLabel(slug))}</span>`;
+  }
+
+  function isTaskHiddenByPlace(t: Task): boolean {
+    if (!app.placesEnabled || app.placeShowAll) return false;
+    const req = t.effective_place || null;
+    if (!req) return false;
+    const entry = getViewerPresence(req);
+    if (!entry) return false; // fail open when presence is unknown / never reported
+    return !entry.present; // keep filtering by cached presence even while temporarily offline
+  }
+
+  function syncPlaceFilterBanner(hiddenCount: number): void {
+    const banner = maybeById("place-filter-banner");
+    const textEl = maybeById("place-filter-text");
+    const btnEl = maybeById("place-filter-toggle-btn");
+    if (!banner || !textEl || !btnEl) return;
+    if (!app.placesEnabled) {
+      banner.style.display = "none";
+      return;
+    }
+    banner.style.display = "block";
+    const places = getConfiguredPlaces();
+    const parts = places.map((pl) => {
+      const entry = getViewerPresence(pl.slug);
+      if (!entry) return `${pl.label}: unknown`;
+      return `${pl.label}: ${entry.present ? "here" : "away"}`;
+    });
+    if (app.placeShowAll) {
+      textEl.textContent = `${parts.join(" · ")} · Showing all`;
+      btnEl.textContent = "Auto filter";
+    } else if (hiddenCount > 0) {
+      textEl.textContent = `${parts.join(" · ")} · ${hiddenCount} hidden`;
+      btnEl.textContent = "Show all";
+    } else if (places.every((pl) => !getViewerPresence(pl.slug))) {
+      textEl.textContent = "Location unknown — showing all";
+      btnEl.textContent = "Show all";
+    } else {
+      textEl.textContent = `${parts.join(" · ")} · Auto filter on`;
+      btnEl.textContent = "Show all";
+    }
+  }
+
   function renderTaskCard(t: Task, state: CardState, { hideProject = false } = {}): string {
     if (state === "done") {
       return `
@@ -93,6 +138,7 @@ export function render(): void {
             <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             <div class="meta-row">
               ${priorityBadge(t.effective_priority, t.due_escalated)}
+              ${placeBadge(t.effective_place)}
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
               ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
@@ -126,6 +172,7 @@ export function render(): void {
           ${notesPreviewLine(t.metadata?.notes, t.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(t.metadata?.notes, t.description))}</div>` : ""}
           <div class="meta-row">
             ${priorityBadge(t.effective_priority, t.due_escalated)}
+            ${placeBadge(t.effective_place)}
             ${otherScopeBadge(t.scope)}
             ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
             ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
@@ -454,6 +501,7 @@ export function render(): void {
             hideProject: Boolean(proj),
             emptyText: matchingProjHtml ? "" : emptyMsg,
           });
+      syncPlaceFilterBanner(0);
       content.innerHTML =
         matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
       return;
@@ -463,17 +511,26 @@ export function render(): void {
   syncInlineQuickAdd(null);
 
   if (app.activeTab === "next") {
-    const nextVisible = nextList.filter(matchScope);
+    const scopeMatched = nextList.filter(matchScope);
+    const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
+    const hiddenCount = scopeMatched.length - nextVisible.length;
+    syncPlaceFilterBanner(hiddenCount);
     const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
     if (!nextVisible.length && isBrandNew) {
       content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough →</button></div></div>`;
     } else {
       content.innerHTML = renderGroupedTaskList({
         next: nextVisible,
-        emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now.",
+        emptyText:
+          hiddenCount > 0
+            ? `${hiddenCount} location-restricted task${hiddenCount === 1 ? "" : "s"} hidden — tap "Show all" above.`
+            : app.isOffline
+              ? "Offline (no cached tasks here)."
+              : "All clear! No unblocked tasks right now.",
       });
     }
   } else {
+    syncPlaceFilterBanner(0);
     const items = projList.filter(matchScope);
     if (!items.length) {
       content.innerHTML =
@@ -512,6 +569,7 @@ export function render(): void {
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
+              ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
               <span class="badge badge-neutral">${escapeHtml(countParts.join(" · "))}</span>
               ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}

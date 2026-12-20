@@ -2309,6 +2309,8 @@
   var OUTBOX_KEY = "hh_outbox_v1";
   var AGENT_OUTBOX_KEY = "hh_agent_outbox_v1";
   var CONFIG_KEY = "hh_config_v1";
+  var PLACES_ENABLED_KEY = "hh_places_enabled_v1";
+  var PLACE_SHOW_ALL_KEY = "hh_place_show_all_v1";
   function loadJson(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -2355,6 +2357,8 @@
     activeTab: "next",
     compactMode: localStorage.getItem("hh_compact_mode") === "true",
     showIds: localStorage.getItem("hh_show_ids") === "true",
+    placesEnabled: localStorage.getItem(PLACES_ENABLED_KEY) === "true",
+    placeShowAll: localStorage.getItem(PLACE_SHOW_ALL_KEY) === "true",
     theme: localStorage.getItem("hh_theme") || "linen",
     mode: localStorage.getItem("hh_mode") || "auto",
     filterState: defaultFilterState(),
@@ -2369,6 +2373,7 @@
       nextActions: [],
       blockedTasks: [],
       completedTasks: [],
+      presence: [],
       lastSyncedAt: null
     }),
     outbox: initialOutbox,
@@ -2383,6 +2388,23 @@
   }
   function getSharedScopeName() {
     return "Shared";
+  }
+  function getConfiguredPlaces() {
+    const raw = app.householdConfig.places;
+    if (Array.isArray(raw) && raw.length) {
+      return raw;
+    }
+    return [{ slug: "home", label: "Home" }];
+  }
+  function placeLabel(slug) {
+    if (!slug) return "Anywhere";
+    const match = getConfiguredPlaces().find((p) => p.slug === slug);
+    return match ? match.label : slug.charAt(0).toUpperCase() + slug.slice(1).replace(/-/g, " ");
+  }
+  function getViewerPresence(placeSlug) {
+    const rows = app.stateCache.presence || [];
+    const viewer = (app.activeUser || "").toLowerCase();
+    return rows.find((r) => r.member.toLowerCase() === viewer && r.place === placeSlug) || null;
   }
   function scopeOptionsHtml(selectedScope) {
     const scopes = getConfiguredScopes().slice();
@@ -2580,6 +2602,48 @@
       const me = app.activeUser.toLowerCase();
       return s === me || s === "shared";
     };
+    function placeBadge(slug) {
+      if (!app.placesEnabled || !slug) return "";
+      return `<span class="badge badge-neutral" title="Place requirement">\u{1F4CD} ${escapeHtml(placeLabel(slug))}</span>`;
+    }
+    function isTaskHiddenByPlace(t) {
+      if (!app.placesEnabled || app.placeShowAll) return false;
+      const req = t.effective_place || null;
+      if (!req) return false;
+      const entry = getViewerPresence(req);
+      if (!entry) return false;
+      return !entry.present;
+    }
+    function syncPlaceFilterBanner(hiddenCount) {
+      const banner = maybeById("place-filter-banner");
+      const textEl = maybeById("place-filter-text");
+      const btnEl = maybeById("place-filter-toggle-btn");
+      if (!banner || !textEl || !btnEl) return;
+      if (!app.placesEnabled) {
+        banner.style.display = "none";
+        return;
+      }
+      banner.style.display = "block";
+      const places = getConfiguredPlaces();
+      const parts = places.map((pl) => {
+        const entry = getViewerPresence(pl.slug);
+        if (!entry) return `${pl.label}: unknown`;
+        return `${pl.label}: ${entry.present ? "here" : "away"}`;
+      });
+      if (app.placeShowAll) {
+        textEl.textContent = `${parts.join(" \xB7 ")} \xB7 Showing all`;
+        btnEl.textContent = "Auto filter";
+      } else if (hiddenCount > 0) {
+        textEl.textContent = `${parts.join(" \xB7 ")} \xB7 ${hiddenCount} hidden`;
+        btnEl.textContent = "Show all";
+      } else if (places.every((pl) => !getViewerPresence(pl.slug))) {
+        textEl.textContent = "Location unknown \u2014 showing all";
+        btnEl.textContent = "Show all";
+      } else {
+        textEl.textContent = `${parts.join(" \xB7 ")} \xB7 Auto filter on`;
+        btnEl.textContent = "Show all";
+      }
+    }
     function renderTaskCard(t, state, { hideProject = false } = {}) {
       if (state === "done") {
         return `
@@ -2606,6 +2670,7 @@
             <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             <div class="meta-row">
               ${priorityBadge(t.effective_priority, t.due_escalated)}
+              ${placeBadge(t.effective_place)}
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
               ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
@@ -2637,6 +2702,7 @@
           ${notesPreviewLine(t.metadata?.notes, t.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(t.metadata?.notes, t.description))}</div>` : ""}
           <div class="meta-row">
             ${priorityBadge(t.effective_priority, t.due_escalated)}
+            ${placeBadge(t.effective_place)}
             ${otherScopeBadge(t.scope)}
             ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
             ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
@@ -2863,23 +2929,28 @@
           hideProject: Boolean(proj),
           emptyText: matchingProjHtml ? "" : emptyMsg
         });
+        syncPlaceFilterBanner(0);
         content.innerHTML = matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
         return;
       }
     }
     syncInlineQuickAdd(null);
     if (app.activeTab === "next") {
-      const nextVisible = nextList.filter(matchScope);
+      const scopeMatched = nextList.filter(matchScope);
+      const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
+      const hiddenCount = scopeMatched.length - nextVisible.length;
+      syncPlaceFilterBanner(hiddenCount);
       const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
       if (!nextVisible.length && isBrandNew) {
         content.innerHTML = `<div class="empty">No tasks yet \u2014 tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough \u2192</button></div></div>`;
       } else {
         content.innerHTML = renderGroupedTaskList({
           next: nextVisible,
-          emptyText: app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now."
+          emptyText: hiddenCount > 0 ? `${hiddenCount} location-restricted task${hiddenCount === 1 ? "" : "s"} hidden \u2014 tap "Show all" above.` : app.isOffline ? "Offline (no cached tasks here)." : "All clear! No unblocked tasks right now."
         });
       }
     } else {
+      syncPlaceFilterBanner(0);
       const items = projList.filter(matchScope);
       if (!items.length) {
         content.innerHTML = app.activeTab === "lists" ? `<div class="empty">No lists yet \u2014 tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>` : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
@@ -2913,6 +2984,7 @@
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
+              ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
               <span class="badge badge-neutral">${escapeHtml(countParts.join(" \xB7 "))}</span>
               ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
@@ -4510,8 +4582,33 @@
     }
     return app.activeUser;
   }
+  function syncPlaceControls(taskPlaceVal = null, projectPlaceVal = null) {
+    const dWrap = maybeById("d-place-wrap");
+    const dpWrap = maybeById("dp-place-wrap");
+    if (dWrap) dWrap.style.display = app.placesEnabled ? "flex" : "none";
+    if (dpWrap) dpWrap.style.display = app.placesEnabled ? "flex" : "none";
+    if (!app.placesEnabled) return;
+    const places = getConfiguredPlaces();
+    const dpSel = document.getElementById("dp-place");
+    if (dpSel) {
+      const prev = projectPlaceVal !== null ? projectPlaceVal : dpSel.value;
+      dpSel.innerHTML = `<option value="">Anywhere</option>` + places.map((pl) => `<option value="${escapeHtml(pl.slug)}">${escapeHtml(pl.label)} only</option>`).join("");
+      dpSel.value = prev || "";
+    }
+    const dSel = document.getElementById("d-place");
+    if (dSel) {
+      const prev = taskPlaceVal !== null ? taskPlaceVal : dSel.value;
+      const projId = selectEl("d-project").value;
+      const proj = projId ? (app.stateCache.projects || []).find((p) => p.id === projId) : null;
+      const projPlace = proj && proj.place ? placeLabel(proj.place) : "Anywhere";
+      const inheritLabel = projId ? `Project (${projPlace})` : "Anywhere";
+      dSel.innerHTML = `<option value="inherit">${escapeHtml(inheritLabel)}</option><option value="any">Anywhere (override)</option>` + places.map((pl) => `<option value="${escapeHtml(pl.slug)}">${escapeHtml(pl.label)} only</option>`).join("");
+      dSel.value = prev || "inherit";
+    }
+  }
   function onDetailProjectChange() {
     syncPriorityInheritLabel();
+    syncPlaceControls();
     if (detailState.target && detailState.target.mode === "create") {
       const projId = selectEl("d-project").value;
       if (!detailScopeTouched) {
@@ -4660,6 +4757,7 @@
     detailScopeTouched = false;
     selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
     setDetailPriority("inherit");
+    syncPlaceControls("inherit", "");
     inputEl("d-defer").value = "";
     inputEl("d-due").value = "";
     inputEl("d-remind").value = "";
@@ -4742,6 +4840,7 @@
       projSel.value = taskItem.project_id || "";
       selectEl("d-scope").value = taskItem.scope || app.activeUser;
       setDetailPriority(taskItem.priority || "inherit");
+      syncPlaceControls(taskItem.place || "inherit", null);
       inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
       inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
       inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
@@ -4794,6 +4893,7 @@
       projMetaFields.style.display = "grid";
       selectEl("dp-scope").value = projItem.scope || app.activeUser;
       selectEl("dp-priority").value = projItem.priority || "medium";
+      syncPlaceControls(null, projItem.place || "");
       const isList = projItem.status === "list";
       selectEl("dp-type").value = isList ? "list" : "project";
       selectEl("dp-status").value = isList ? "active" : projItem.status || "active";
@@ -5043,9 +5143,20 @@
       if (kind === "project") {
         const scope = selectEl("dp-scope").value;
         const priority = selectEl("dp-priority").value;
+        const dpPlaceEl = document.getElementById("dp-place");
+        const projPlacePatch = app.placesEnabled && dpPlaceEl ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value } : {};
         if (mode === "create") {
           const status2 = selectEl("d-kind").value === "list" ? "list" : "active";
-          const payload3 = { title, description, scope, priority, status: status2, metadata: { notes }, actor: app.activeUser };
+          const payload3 = {
+            title,
+            description,
+            scope,
+            priority,
+            status: status2,
+            ...projPlacePatch,
+            metadata: { notes },
+            actor: app.activeUser
+          };
           if (app.isOffline) {
             enqueueAction({ kind: "create_project", payload: payload3 });
             toast("Project queued offline \u2014 will sync when reconnected");
@@ -5085,7 +5196,16 @@
           return;
         }
         const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
-        const payload2 = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
+        const payload2 = {
+          title,
+          description,
+          scope,
+          priority,
+          status,
+          ...projPlacePatch,
+          metadata: { notes },
+          actor: app.activeUser
+        };
         const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
         if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
           const openCount = (app.stateCache.allTasks || []).filter(
@@ -5132,6 +5252,8 @@
       const draftBlocker = buildPendingBlockerPayload();
       const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
       if (draftBlocker) stagedBlockers.push(draftBlocker);
+      const dPlaceEl = document.getElementById("d-place");
+      const taskPlacePatch = app.placesEnabled && dPlaceEl ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" } : {};
       if (mode === "create") {
         const payload2 = {
           title,
@@ -5139,6 +5261,7 @@
           project_id: projVal,
           scope: selectEl("d-scope").value,
           priority: inputEl("d-priority").value,
+          ...taskPlacePatch,
           due_at: dueVal,
           defer_until: deferVal,
           recurrence: recVal,
@@ -5236,6 +5359,7 @@
         clear_project: !projVal,
         scope: selectEl("d-scope").value,
         priority: inputEl("d-priority").value,
+        ...taskPlacePatch,
         due_at: dueVal,
         clear_due_at: !dueVal,
         defer_until: deferVal,
@@ -5765,7 +5889,11 @@
   // src/household/static/ui/ts/actions.ts
   async function refresh() {
     try {
-      const [projects, allTasks] = await Promise.all([api("/api/projects"), api("/api/tasks")]);
+      const [projects, allTasks, presenceRows] = await Promise.all([
+        api("/api/projects"),
+        api("/api/tasks"),
+        api("/api/presence").catch(() => null)
+      ]);
       const nextActions = allTasks.filter((t) => t.is_actionable);
       const blockedTasks = allTasks.filter(
         (t) => (t.status === "todo" || t.status === "in_progress") && (t.project_id == null || t.project_status === "active") && (t.blockers || []).length > 0
@@ -5777,6 +5905,7 @@
         nextActions,
         blockedTasks,
         completedTasks,
+        presence: presenceRows !== null ? presenceRows : app.stateCache.presence || [],
         lastSyncedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       saveCache();
@@ -5894,9 +6023,97 @@
       toast(`Could not save briefing setting: ${err.message}`);
     }
   }
+  function formatRelativeTime(iso) {
+    if (!iso) return "never";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const diffMin = Math.max(0, Math.round((Date.now() - d.getTime()) / 6e4));
+    if (diffMin < 1) return "just now";
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.round(diffMin / 60);
+    if (diffHr < 48) return `${diffHr}h ago`;
+    const diffDay = Math.round(diffHr / 24);
+    return `${diffDay}d ago`;
+  }
+  function renderPrefsPresenceControls() {
+    const toggle = maybeInputEl("prefs-places-enabled");
+    if (toggle) toggle.checked = app.placesEnabled;
+    const wrap = maybeById("prefs-places-status-wrap");
+    const list = maybeById("prefs-places-status-list");
+    if (!wrap || !list) return;
+    wrap.style.display = app.placesEnabled ? "block" : "none";
+    if (!app.placesEnabled) return;
+    const places = getConfiguredPlaces();
+    list.innerHTML = places.map((pl) => {
+      const entry = getViewerPresence(pl.slug);
+      const stateText = !entry ? "Unknown" : `${entry.present ? "Present" : "Away"} \xB7 ${entry.source} \xB7 ${formatRelativeTime(entry.updated_at)}`;
+      const atBtnStyle = entry && entry.present ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);" : "";
+      const awayBtnStyle = entry && !entry.present ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);" : "";
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div><strong>${escapeHtml(pl.label)}</strong> <span style="color:var(--muted);">(${escapeHtml(stateText)})</span></div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="mini-btn" style="${atBtnStyle}" ${app.isOffline ? "disabled" : ""} onclick="setManualPresence('${escapeHtml(pl.slug)}', true)">At ${escapeHtml(pl.label)}</button>
+            <button type="button" class="mini-btn" style="${awayBtnStyle}" ${app.isOffline ? "disabled" : ""} onclick="setManualPresence('${escapeHtml(pl.slug)}', false)">Away</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+  function setPlacesEnabled(enabled) {
+    app.placesEnabled = Boolean(enabled);
+    try {
+      localStorage.setItem(PLACES_ENABLED_KEY, app.placesEnabled ? "true" : "false");
+    } catch {
+    }
+    renderPrefsPresenceControls();
+    render();
+  }
+  function togglePlaceShowAll() {
+    app.placeShowAll = !app.placeShowAll;
+    try {
+      localStorage.setItem(PLACE_SHOW_ALL_KEY, app.placeShowAll ? "true" : "false");
+    } catch {
+    }
+    render();
+  }
+  async function setManualPresence(slug, present) {
+    if (app.isOffline) {
+      toast("Presence override requires a connection \u2014 tap 'Show all' offline");
+      return;
+    }
+    const existing = getViewerPresence(slug);
+    try {
+      const res = await api("/api/presence", {
+        method: "POST",
+        body: JSON.stringify({
+          member: app.activeUser,
+          place: slug,
+          present,
+          expected_updated_at: existing ? existing.updated_at : null
+        })
+      });
+      if (res.stale) {
+        toast("Kept newer Geofency update");
+      } else {
+        toast(`${placeLabel(slug)}: ${present ? "Present" : "Away"}`);
+      }
+      await refresh();
+      renderPrefsPresenceControls();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        toast("Presence override requires a connection \u2014 tap 'Show all' offline");
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
   function openPrefsModal() {
     updateAlertButtonState();
     loadDigestPrefs(app.activeUser);
+    renderPrefsPresenceControls();
     const syncInfo = byId("prefs-sync-info");
     const last = app.stateCache.lastSyncedAt ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Never";
     const agentStateLabel = app.agentStatus === "error" ? "Unavailable" : app.isOffline ? "Offline" : "Ready";
@@ -6870,6 +7087,9 @@
     setCompactMode,
     setTheme,
     setMode,
+    setPlacesEnabled,
+    togglePlaceShowAll,
+    setManualPresence,
     setShowIds,
     saveDigestPrefs,
     handleAlertsClick,

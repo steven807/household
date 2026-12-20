@@ -146,6 +146,11 @@ Repeating tasks roll forward **in place** — when you check one off, Household 
 - **Push Alerts (this device):** Tap **Enable Alerts** to turn on push notifications for this phone or browser. Once enabled, tap **Alerts On · Test** anytime to send a test alert, or tap **Disable** to turn alerts off on this device.
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
+- **Location / Places (beta, off by default):** Turn on **Show place controls & presence filtering** if you want to mark projects or tasks as only actionable at specific places (e.g., `Home`):
+  - **Projects:** Set a **Default Place** (e.g., `Home only` or `Anywhere`).
+  - **Tasks:** Inherit the parent project's place automatically (`Project (Home)`), or override to **Anywhere (override)** or a specific place.
+  - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a banner at the top shows the count with a 1-tap **Show all** / **Auto filter** toggle.
+  - **Manual override:** Inside **Preferences**, you can tap **At Home** / **Away** when online (never queued offline, and skipped if a newer Geofency webhook arrived).
 - **Connect & Help (`QR Code & Link` / `Help & Guides`):**
   - **QR Code & Link** displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
   - **Help & Guides** opens the built-in **Walkthroughs**, **User Guide**, and **Agent Guide** right inside the app.

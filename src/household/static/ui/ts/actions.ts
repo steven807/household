@@ -16,7 +16,17 @@ import {
   scopeBadge,
 } from "./format";
 import { render, syncTabHighlights } from "./render";
-import { app, defaultFilterState, saveCache, toast } from "./state";
+import {
+  PLACES_ENABLED_KEY,
+  PLACE_SHOW_ALL_KEY,
+  app,
+  defaultFilterState,
+  getConfiguredPlaces,
+  getViewerPresence,
+  placeLabel,
+  saveCache,
+  toast,
+} from "./state";
 import { api, enqueueAction, flushAgentOutbox, flushOutbox, isConnectivityError, setOffline } from "./sync";
 import type {
   ActiveTab,
@@ -24,6 +34,7 @@ import type {
   ApiError,
   CompleteTaskResult,
   NotificationEntry,
+  PresenceEntry,
   Project,
   ReopenTaskResult,
   Task,
@@ -31,7 +42,11 @@ import type {
 
 export async function refresh(): Promise<void> {
   try {
-    const [projects, allTasks] = await Promise.all([api<Project[]>("/api/projects"), api<Task[]>("/api/tasks")]);
+    const [projects, allTasks, presenceRows] = await Promise.all([
+      api<Project[]>("/api/projects"),
+      api<Task[]>("/api/tasks"),
+      api<PresenceEntry[]>("/api/presence").catch(() => null),
+    ]);
     const nextActions = allTasks.filter((t) => t.is_actionable);
     const blockedTasks = allTasks.filter(
       (t) =>
@@ -48,6 +63,7 @@ export async function refresh(): Promise<void> {
       nextActions,
       blockedTasks,
       completedTasks,
+      presence: presenceRows !== null ? presenceRows : app.stateCache.presence || [],
       lastSyncedAt: new Date().toISOString(),
     };
     saveCache();
@@ -183,9 +199,108 @@ export async function saveDigestPrefs(): Promise<void> {
   }
 }
 
+function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "never";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const diffMin = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 48) return `${diffHr}h ago`;
+  const diffDay = Math.round(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+export function renderPrefsPresenceControls(): void {
+  const toggle = maybeInputEl("prefs-places-enabled");
+  if (toggle) toggle.checked = app.placesEnabled;
+  const wrap = maybeById("prefs-places-status-wrap");
+  const list = maybeById("prefs-places-status-list");
+  if (!wrap || !list) return;
+  wrap.style.display = app.placesEnabled ? "block" : "none";
+  if (!app.placesEnabled) return;
+  const places = getConfiguredPlaces();
+  list.innerHTML = places
+    .map((pl) => {
+      const entry = getViewerPresence(pl.slug);
+      const stateText = !entry
+        ? "Unknown"
+        : `${entry.present ? "Present" : "Away"} · ${entry.source} · ${formatRelativeTime(entry.updated_at)}`;
+      const atBtnStyle = entry && entry.present ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);" : "";
+      const awayBtnStyle = entry && !entry.present ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);" : "";
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div><strong>${escapeHtml(pl.label)}</strong> <span style="color:var(--muted);">(${escapeHtml(stateText)})</span></div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="mini-btn" style="${atBtnStyle}" ${app.isOffline ? "disabled" : ""} onclick="setManualPresence('${escapeHtml(pl.slug)}', true)">At ${escapeHtml(pl.label)}</button>
+            <button type="button" class="mini-btn" style="${awayBtnStyle}" ${app.isOffline ? "disabled" : ""} onclick="setManualPresence('${escapeHtml(pl.slug)}', false)">Away</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+export function setPlacesEnabled(enabled: boolean): void {
+  app.placesEnabled = Boolean(enabled);
+  try {
+    localStorage.setItem(PLACES_ENABLED_KEY, app.placesEnabled ? "true" : "false");
+  } catch {
+    // ignore storage quota errors
+  }
+  renderPrefsPresenceControls();
+  render();
+}
+
+export function togglePlaceShowAll(): void {
+  app.placeShowAll = !app.placeShowAll;
+  try {
+    localStorage.setItem(PLACE_SHOW_ALL_KEY, app.placeShowAll ? "true" : "false");
+  } catch {
+    // ignore storage quota errors
+  }
+  render();
+}
+
+export async function setManualPresence(slug: string, present: boolean): Promise<void> {
+  if (app.isOffline) {
+    toast("Presence override requires a connection — tap 'Show all' offline");
+    return;
+  }
+  const existing = getViewerPresence(slug);
+  try {
+    const res = await api<PresenceEntry & { stale?: boolean }>("/api/presence", {
+      method: "POST",
+      body: JSON.stringify({
+        member: app.activeUser,
+        place: slug,
+        present,
+        expected_updated_at: existing ? existing.updated_at : null,
+      }),
+    });
+    if (res.stale) {
+      toast("Kept newer Geofency update");
+    } else {
+      toast(`${placeLabel(slug)}: ${present ? "Present" : "Away"}`);
+    }
+    await refresh();
+    renderPrefsPresenceControls();
+  } catch (rawErr) {
+    const err = rawErr as ApiError;
+    if (isConnectivityError(err)) {
+      setOffline(true);
+      toast("Presence override requires a connection — tap 'Show all' offline");
+    } else {
+      toast(`Error: ${err.message}`);
+    }
+  }
+}
+
 export function openPrefsModal(): void {
   updateAlertButtonState();
   loadDigestPrefs(app.activeUser);
+  renderPrefsPresenceControls();
   const syncInfo = byId("prefs-sync-info");
   const last = app.stateCache.lastSyncedAt
     ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })

@@ -32,7 +32,7 @@ import {
   writeRepeatToForm,
 } from "./format";
 import { openProjectTasks, render } from "./render";
-import { app, getSharedScopeName, hasActiveFilter, saveOutbox, toast } from "./state";
+import { app, getConfiguredPlaces, getSharedScopeName, hasActiveFilter, placeLabel, saveOutbox, toast } from "./state";
 import { api, applyOutboxToView, enqueueAction, isConnectivityError, setOffline } from "./sync";
 import type { ApiError, Project, Task } from "./types";
 
@@ -52,8 +52,46 @@ export function defaultScopeForProject(projectId: string | null): string {
   return app.activeUser;
 }
 
+export function syncPlaceControls(
+  taskPlaceVal: string | null = null,
+  projectPlaceVal: string | null = null
+): void {
+  const dWrap = maybeById("d-place-wrap");
+  const dpWrap = maybeById("dp-place-wrap");
+  if (dWrap) dWrap.style.display = app.placesEnabled ? "flex" : "none";
+  if (dpWrap) dpWrap.style.display = app.placesEnabled ? "flex" : "none";
+  if (!app.placesEnabled) return;
+  const places = getConfiguredPlaces();
+  const dpSel = document.getElementById("dp-place") as HTMLSelectElement | null;
+  if (dpSel) {
+    const prev = projectPlaceVal !== null ? projectPlaceVal : dpSel.value;
+    dpSel.innerHTML =
+      `<option value="">Anywhere</option>` +
+      places
+        .map((pl) => `<option value="${escapeHtml(pl.slug)}">${escapeHtml(pl.label)} only</option>`)
+        .join("");
+    dpSel.value = prev || "";
+  }
+  const dSel = document.getElementById("d-place") as HTMLSelectElement | null;
+  if (dSel) {
+    const prev = taskPlaceVal !== null ? taskPlaceVal : dSel.value;
+    const projId = selectEl("d-project").value;
+    const proj = projId ? (app.stateCache.projects || []).find((p) => p.id === projId) : null;
+    const projPlace = proj && proj.place ? placeLabel(proj.place) : "Anywhere";
+    const inheritLabel = projId ? `Project (${projPlace})` : "Anywhere";
+    dSel.innerHTML =
+      `<option value="inherit">${escapeHtml(inheritLabel)}</option>` +
+      `<option value="any">Anywhere (override)</option>` +
+      places
+        .map((pl) => `<option value="${escapeHtml(pl.slug)}">${escapeHtml(pl.label)} only</option>`)
+        .join("");
+    dSel.value = prev || "inherit";
+  }
+}
+
 export function onDetailProjectChange(): void {
   syncPriorityInheritLabel();
+  syncPlaceControls();
   if (detailState.target && detailState.target.mode === "create") {
     const projId = selectEl("d-project").value;
     if (!detailScopeTouched) {
@@ -238,6 +276,7 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   detailScopeTouched = false;
   selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
   setDetailPriority("inherit");
+  syncPlaceControls("inherit", "");
   inputEl("d-defer").value = "";
   inputEl("d-due").value = "";
   inputEl("d-remind").value = "";
@@ -343,6 +382,7 @@ export function openDetailModal(
     projSel.value = taskItem.project_id || "";
     selectEl("d-scope").value = taskItem.scope || app.activeUser;
     setDetailPriority(taskItem.priority || "inherit");
+    syncPlaceControls(taskItem.place || "inherit", null);
     inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
     inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
     inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
@@ -402,6 +442,7 @@ export function openDetailModal(
     projMetaFields.style.display = "grid";
     selectEl("dp-scope").value = projItem.scope || app.activeUser;
     selectEl("dp-priority").value = projItem.priority || "medium";
+    syncPlaceControls(null, projItem.place || "");
     const isList = projItem.status === "list";
     selectEl("dp-type").value = isList ? "list" : "project";
     selectEl("dp-status").value = isList ? "active" : projItem.status || "active";
@@ -681,9 +722,23 @@ export async function submitDetailForm(e: Event): Promise<void> {
     if (kind === "project") {
       const scope = selectEl("dp-scope").value;
       const priority = selectEl("dp-priority").value;
+      const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
+      const projPlacePatch: Record<string, unknown> =
+        app.placesEnabled && dpPlaceEl
+          ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value }
+          : {};
       if (mode === "create") {
         const status = selectEl("d-kind").value === "list" ? "list" : "active";
-        const payload = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
+        const payload = {
+          title,
+          description,
+          scope,
+          priority,
+          status,
+          ...projPlacePatch,
+          metadata: { notes },
+          actor: app.activeUser,
+        };
         if (app.isOffline) {
           enqueueAction({ kind: "create_project", payload });
           toast("Project queued offline — will sync when reconnected");
@@ -723,7 +778,16 @@ export async function submitDetailForm(e: Event): Promise<void> {
         return;
       }
       const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
-      const payload = { title, description, scope, priority, status, metadata: { notes }, actor: app.activeUser };
+      const payload = {
+        title,
+        description,
+        scope,
+        priority,
+        status,
+        ...projPlacePatch,
+        metadata: { notes },
+        actor: app.activeUser,
+      };
       const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
       if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
         const openCount = (app.stateCache.allTasks || []).filter(
@@ -773,6 +837,11 @@ export async function submitDetailForm(e: Event): Promise<void> {
     const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
     if (draftBlocker) stagedBlockers.push(draftBlocker);
 
+    const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+    const taskPlacePatch: Record<string, unknown> =
+      app.placesEnabled && dPlaceEl
+        ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" }
+        : {};
     if (mode === "create") {
       const payload = {
         title,
@@ -780,6 +849,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
         project_id: projVal,
         scope: selectEl("d-scope").value,
         priority: inputEl("d-priority").value,
+        ...taskPlacePatch,
         due_at: dueVal,
         defer_until: deferVal,
         recurrence: recVal,
@@ -881,6 +951,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
       clear_project: !projVal,
       scope: selectEl("d-scope").value,
       priority: inputEl("d-priority").value,
+      ...taskPlacePatch,
       due_at: dueVal,
       clear_due_at: !dueVal,
       defer_until: deferVal,

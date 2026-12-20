@@ -46,6 +46,7 @@ from household.presence import (
     parse_geofency_event,
     record_presence,
     record_presence_test,
+    set_manual_presence,
     verify_geofency_token,
 )
 from household.ui import get_cached_index_html
@@ -104,6 +105,7 @@ class ProjectCreate(BaseModel):
     description: str = ""
     status: ProjectStatus = "active"
     priority: Priority | int = "medium"
+    place: str | None = None
     metadata: dict[str, Any] | None = None
     actor: str = "Shared"
 
@@ -120,6 +122,8 @@ class ProjectUpdate(BaseModel):
     scope: str | None = None
     status: ProjectStatus | None = None
     priority: Priority | int | None = None
+    place: str | None = None
+    clear_place: bool = False
     metadata: dict[str, Any] | None = None
     complete_open_tasks: bool = False
     expected_updated_at: str | None = None
@@ -132,6 +136,7 @@ class TaskCreate(BaseModel):
     scope: str | None = None
     description: str = ""
     priority: TaskPriority | int | None = None
+    place: str | None = None
     due_at: str | None = None
     defer_until: str | None = None
     recurrence: dict[str, Any] | None = None
@@ -149,6 +154,8 @@ class TaskUpdate(BaseModel):
     scope: str | None = None
     status: TaskStatus | None = None
     priority: TaskPriority | int | None = None
+    place: str | None = None
+    clear_place: bool = False
     due_at: str | None = None
     clear_due_at: bool = False
     defer_until: str | None = None
@@ -161,6 +168,13 @@ class TaskUpdate(BaseModel):
     metadata: dict[str, Any] | None = None
     expected_updated_at: str | None = None
     actor: str = "Shared"
+
+
+class PresenceUpdate(BaseModel):
+    member: str
+    place: str
+    present: bool
+    expected_updated_at: str | None = None
 
 
 class TaskComplete(BaseModel):
@@ -627,6 +641,19 @@ def create_app(
     ) -> list[dict[str, Any]]:
         return list_presence(member=member, place=place, db_path=db_path)
 
+    @app.post("/api/presence")
+    async def api_set_presence(body: PresenceUpdate) -> dict[str, Any]:
+        try:
+            return set_manual_presence(
+                body.member,
+                body.place,
+                present=body.present,
+                expected_updated_at=body.expected_updated_at,
+                db_path=db_path,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/api/webhooks/geofency")
     async def api_webhook_geofency(request: Request) -> Response:
         client_ip = extract_client_ip(
@@ -788,6 +815,7 @@ def create_app(
                 scope=body.scope,
                 description=body.description,
                 priority=body.priority,
+                place=body.place,
                 due_at=body.due_at,
                 defer_until=body.defer_until,
                 recurrence=body.recurrence,
@@ -840,6 +868,8 @@ def create_app(
                 scope=body.scope,
                 status=body.status,
                 priority=body.priority,
+                place=body.place,
+                clear_place=body.clear_place,
                 due_at=body.due_at,
                 clear_due_at=body.clear_due_at,
                 defer_until=body.defer_until,
@@ -917,6 +947,7 @@ def create_app(
                 description=body.description,
                 status=body.status,
                 priority=body.priority,
+                place=body.place,
                 metadata=body.metadata,
                 actor=body.actor,
             )
@@ -947,6 +978,8 @@ def create_app(
                 scope=body.scope,
                 status=body.status,
                 priority=body.priority,
+                place=body.place,
+                clear_place=body.clear_place,
                 metadata=body.metadata,
                 complete_open_tasks=body.complete_open_tasks,
                 expected_updated_at=body.expected_updated_at,

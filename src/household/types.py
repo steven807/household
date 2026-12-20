@@ -60,6 +60,7 @@ class ProjectDict(TypedDict):
     scope: str
     status: str
     priority: str
+    place: str | None
     metadata: dict[str, Any]
     created_at: str
     updated_at: str
@@ -77,12 +78,15 @@ class TaskDict(TypedDict):
     project_scope: str | None
     project_status: str | None
     project_priority: str | None
+    project_place: str | None
     title: str
     description: str
     scope: str
     status: str
     priority: str
     effective_priority: str
+    place: str
+    effective_place: str | None
     due_escalated: bool
     due_at: str | None
     defer_until: str | None

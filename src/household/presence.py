@@ -52,6 +52,51 @@ def normalize_place_slug(raw: str | None) -> str:
     return slug
 
 
+def normalize_project_place(raw: str | None) -> str | None:
+    """Normalize a project's default place (None for anywhere, else a place slug)."""
+    if raw is None:
+        return None
+    s = str(raw).strip().lower()
+    if not s or s in ("any", "anywhere", "none"):
+        return None
+    slug = normalize_place_slug(s)
+    if slug in ("any", "anywhere", "inherit", "none"):
+        return None
+    return slug
+
+
+def normalize_task_place(raw: str | None) -> str:
+    """Normalize a task's place setting ('inherit', 'any', or a place slug)."""
+    if raw is None:
+        return "inherit"
+    s = str(raw).strip().lower()
+    if not s or s == "inherit":
+        return "inherit"
+    if s in ("any", "anywhere", "none"):
+        return "any"
+    slug = normalize_place_slug(s)
+    if slug == "inherit":
+        return "inherit"
+    if slug in ("any", "anywhere", "none"):
+        return "any"
+    return slug
+
+
+def resolve_effective_place(
+    task_place: str,
+    project_place: str | None,
+    *,
+    has_project: bool,
+) -> str | None:
+    """Resolve a task's effective required place slug (or None if doable anywhere)."""
+    norm_task = normalize_task_place(task_place)
+    if norm_task == "any":
+        return None
+    if norm_task == "inherit":
+        return normalize_project_place(project_place) if has_project else None
+    return norm_task
+
+
 def _write_webhooks_file(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -386,6 +431,56 @@ def record_presence_test(
         "place": slug,
         "received_at": now,
     }
+
+
+def set_manual_presence(
+    member: str,
+    place: str,
+    *,
+    present: bool,
+    expected_updated_at: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Manually override a member's presence for a place with stale-write protection.
+
+    If ``expected_updated_at`` is older than the stored row's ``updated_at`` (e.g. a
+    newer Geofency webhook arrived), the stored row is preserved and ``stale=True``
+    is returned so stale overrides never clobber fresh webhook events.
+    """
+    canonical = resolve_member(member)
+    if canonical is None:
+        valid = ", ".join(get_members())
+        raise ValueError(f"Unknown household member {member!r}. Valid members: {valid}")
+    slug = normalize_place_slug(place)
+    init_db(db_path)
+    if expected_updated_at is not None:
+        conn = connect(db_path)
+        try:
+            existing = conn.execute(
+                "SELECT member, place, present, source, updated_at FROM member_presence "
+                "WHERE member = ? AND place = ?",
+                (canonical, slug),
+            ).fetchone()
+        finally:
+            conn.close()
+        if existing is not None and str(existing["updated_at"]) > expected_updated_at:
+            return {
+                "member": str(existing["member"]),
+                "place": str(existing["place"]),
+                "present": bool(existing["present"]),
+                "source": str(existing["source"]),
+                "updated_at": str(existing["updated_at"]),
+                "changed": False,
+                "stale": True,
+            }
+    saved = record_presence(
+        canonical,
+        slug,
+        present=present,
+        source="manual",
+        db_path=db_path,
+    )
+    return {**saved, "stale": False}
 
 
 def list_presence(
