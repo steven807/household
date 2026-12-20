@@ -182,10 +182,53 @@ export function makeChecklistId(): string {
   return `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+const checklistPendingByTask = new Map<string, number>();
+let checklistChain: Promise<void> = Promise.resolve();
+
+function advanceUpdatedAt(
+  current: string | null | undefined,
+  next: string | null | undefined
+): string | null {
+  if (!next) return current || null;
+  if (!current) return next;
+  return next > current ? next : current;
+}
+
+export function syncLocalTaskUpdatedAt(taskId: string, updatedAt: string | null | undefined): void {
+  if (!updatedAt) return;
+  let changed = false;
+  for (const arr of [
+    app.stateCache.allTasks,
+    app.stateCache.nextActions,
+    app.stateCache.blockedTasks,
+    app.stateCache.completedTasks,
+  ]) {
+    if (!Array.isArray(arr)) continue;
+    const found = arr.find((t) => t.id === taskId);
+    if (found) {
+      const next = advanceUpdatedAt(found.updated_at, updatedAt);
+      if (next && next !== found.updated_at) {
+        found.updated_at = next;
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveCache();
+}
+
+export async function flushPendingChecklistOps(): Promise<void> {
+  try {
+    await checklistChain;
+  } catch {
+    // Individual checklist errors are already handled inside persistChecklistOps
+  }
+}
+
 function syncLocalChecklistCache(
   taskId: string,
   list: ChecklistItem[],
-  ordered = detailState.checklistOrdered
+  ordered = detailState.checklistOrdered,
+  updatedAt?: string | null
 ): void {
   for (const arr of [
     app.stateCache.allTasks,
@@ -197,6 +240,10 @@ function syncLocalChecklistCache(
     const found = arr.find((t) => t.id === taskId);
     if (found) {
       found.metadata = { ...(found.metadata || {}), checklist: list, checklist_ordered: Boolean(ordered) };
+      if (updatedAt) {
+        const next = advanceUpdatedAt(found.updated_at, updatedAt);
+        if (next) found.updated_at = next;
+      }
     }
   }
   saveCache();
@@ -238,35 +285,68 @@ export async function persistChecklistOps(ops: ChecklistOp[]): Promise<void> {
     enqueueAction({ kind: "checklist_ops", taskId, payload });
     return;
   }
-  try {
-    const updated = await api<Task>(`/api/tasks/${encodeURIComponent(taskId)}/checklist`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-    if (updated && updated.metadata) {
-      const serverList: ChecklistItem[] = Array.isArray(updated.metadata.checklist)
-        ? updated.metadata.checklist
-            .map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) }))
-            .filter((i) => i.text)
-        : cleanList;
-      const serverOrdered = Boolean(updated.metadata.checklist_ordered);
-      if (detailState.target && detailState.target.id === taskId) {
-        detailState.checklist = serverList;
-        detailState.checklistOrdered = serverOrdered;
-        if (updated.updated_at) detailState.target.loadedUpdatedAt = updated.updated_at;
-        renderDetailChecklist();
+  checklistPendingByTask.set(taskId, (checklistPendingByTask.get(taskId) || 0) + 1);
+  const run = async (): Promise<void> => {
+    try {
+      if (app.isOffline) {
+        enqueueAction({ kind: "checklist_ops", taskId, payload });
+        return;
       }
-      syncLocalChecklistCache(taskId, serverList, serverOrdered);
+      const updated = await api<Task>(
+        `/api/tasks/${encodeURIComponent(taskId)}/checklist`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        8000
+      );
+      if (updated && updated.metadata) {
+        const isLastForTask = (checklistPendingByTask.get(taskId) || 1) <= 1;
+        const serverList: ChecklistItem[] = Array.isArray(updated.metadata.checklist)
+          ? updated.metadata.checklist
+              .map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) }))
+              .filter((i) => i.text)
+          : cleanList;
+        const serverOrdered = Boolean(updated.metadata.checklist_ordered);
+        if (detailState.target && detailState.target.id === taskId) {
+          if (updated.updated_at) {
+            detailState.target.loadedUpdatedAt = advanceUpdatedAt(
+              detailState.target.loadedUpdatedAt,
+              updated.updated_at
+            );
+          }
+          if (isLastForTask) {
+            detailState.checklist = serverList;
+            detailState.checklistOrdered = serverOrdered;
+            renderDetailChecklist();
+          }
+        }
+        if (isLastForTask) {
+          syncLocalChecklistCache(taskId, serverList, serverOrdered, updated.updated_at);
+        } else {
+          syncLocalTaskUpdatedAt(taskId, updated.updated_at);
+        }
+      }
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "checklist_ops", taskId, payload });
+      } else {
+        toast(`Error saving checklist: ${err.message}`);
+      }
+    } finally {
+      const left = (checklistPendingByTask.get(taskId) || 1) - 1;
+      if (left <= 0) {
+        checklistPendingByTask.delete(taskId);
+      } else {
+        checklistPendingByTask.set(taskId, left);
+      }
     }
-  } catch (rawErr) {
-    const err = rawErr as ApiError;
-    if (isConnectivityError(err)) {
-      setOffline(true);
-      enqueueAction({ kind: "checklist_ops", taskId, payload });
-    } else {
-      toast(`Error saving checklist: ${err.message}`);
-    }
-  }
+  };
+  const next = checklistChain.then(run, run);
+  checklistChain = next;
+  await next;
 }
 
 export function renderDetailChecklist(): void {

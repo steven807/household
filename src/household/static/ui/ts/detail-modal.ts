@@ -6,6 +6,7 @@ import {
   buildPendingBlockerPayload,
   commitPendingTagInput,
   detailState,
+  flushPendingChecklistOps,
   hideTagSuggestions,
   renderDetailBlockersList,
   renderDetailBlockersRows,
@@ -15,6 +16,7 @@ import {
   resizeDetailHeaderFields,
   setBlockerType,
   setDetailTab,
+  syncLocalTaskUpdatedAt,
   toggleDownstreamPanel,
   updateDetailTabBadges,
 } from "./detail-tabs";
@@ -891,6 +893,8 @@ export async function submitDetailForm(e: Event): Promise<void> {
       metadata: { notes },
       actor: app.activeUser,
     };
+    // Ensure any in-flight checklist edits finish first so loadedUpdatedAt matches the server
+    await flushPendingChecklistOps();
     if (app.isOffline) {
       enqueueAction({ kind: "update_task", taskId: id, payload });
       if (draftBlocker) {
@@ -909,10 +913,13 @@ export async function submitDetailForm(e: Event): Promise<void> {
       ? { ...payload, expected_updated_at: detailState.target.loadedUpdatedAt }
       : payload;
     try {
-      await api(`/api/tasks/${encodeURIComponent(id)}`, {
+      const updatedTask = await api<Task>(`/api/tasks/${encodeURIComponent(id)}`, {
         method: "PATCH",
         body: JSON.stringify(onlinePayload),
       });
+      if (updatedTask && updatedTask.updated_at) {
+        syncLocalTaskUpdatedAt(id, updatedTask.updated_at);
+      }
       if (draftBlocker) {
         await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
           method: "POST",
