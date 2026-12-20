@@ -105,11 +105,14 @@ export function render(): void {
   }
 
   function renderTaskCard(t: Task, state: CardState, { hideProject = false } = {}): string {
+    const titleHtml = highlightSearchText(t.title, activeSearchTerms);
+    const matchSnippet = activeSearchTerms.length ? taskSearchSnippets.get(t.id) || "" : "";
     if (state === "done") {
       return `
         <div class="card">
           <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
-            <div class="card-title" style="text-decoration:line-through;color:var(--muted);">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}</div>
+            <div class="card-title" style="text-decoration:line-through;color:var(--muted);">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}</div>
+            ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
@@ -127,7 +130,8 @@ export function render(): void {
       return `
         <div class="card ${cardPriorityClass(t.effective_priority)}">
           <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
-            <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
               ${priorityBadge(t.effective_priority, t.due_escalated)}
               ${placeBadge(t.effective_place)}
@@ -157,11 +161,13 @@ export function render(): void {
         </div>
       `;
     }
+    const previewText = notesPreviewLine(t.metadata?.notes, t.description);
+    const descText = matchSnippet || previewText;
     return `
       <div class="card ${cardPriorityClass(t.effective_priority)}">
         <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
-          <div class="card-title">${escapeHtml(t.title)}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
-          ${notesPreviewLine(t.metadata?.notes, t.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(t.metadata?.notes, t.description))}</div>` : ""}
+          <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+          ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
           <div class="meta-row">
             ${priorityBadge(t.effective_priority, t.due_escalated)}
             ${placeBadge(t.effective_place)}
@@ -331,7 +337,9 @@ export function render(): void {
 
   const rawQuery = app.filterState.query.trim();
   const rawTokens = rawQuery.toLowerCase().split(/\s+/).filter(Boolean);
-  const searchTokens = rawTokens.filter((tok) => tok !== "#");
+  const searchGroups = parseSearchQuery(rawQuery);
+  const activeSearchTerms = flattenSearchTerms(searchGroups);
+  const taskSearchSnippets = new Map<string, string>();
   const activeProj = app.filterState.projectId
     ? projList.find((p) => p.id === app.filterState.projectId) || null
     : null;
@@ -346,13 +354,13 @@ export function render(): void {
       const tTags = getTaskTags(t);
       if (!app.filterState.tags.every((slug) => tTags.includes(slug))) return false;
     }
-    if (searchTokens.length) {
+    if (searchGroups.length) {
       const notes = (t.metadata && t.metadata.notes) || "";
       const blockerText = (t.blockers || []).map((b) => b.description || "").join(" ");
       const tagText = getTaskTags(t)
         .map((x) => `#${x}`)
         .join(" ");
-      const res = scoreItemSearch(searchTokens, [
+      const res = scoreItemSearch(searchGroups, [
         { text: t.title, weight: 100, isTitle: true },
         { text: tagText, weight: 95, isTitle: false },
         { text: t.project_title || "", weight: 45, isTitle: false },
@@ -361,6 +369,7 @@ export function render(): void {
         { text: blockerText, weight: 30, isTitle: false },
       ]);
       if (!res) return false;
+      if (res.snippet) taskSearchSnippets.set(t.id, res.snippet);
     }
     return true;
   };
@@ -433,29 +442,32 @@ export function render(): void {
         !app.filterState.upcoming &&
         !app.filterState.blockedOnly &&
         !app.filterState.includeDone &&
-        searchTokens.length
+        searchGroups.length
       ) {
+        const projSnippets = new Map<string, string>();
         const matchedProjs = projList.filter((p) => {
           if (!matchScope(p)) return false;
           const notes = (p.metadata && p.metadata.notes) || "";
-          return Boolean(
-            scoreItemSearch(searchTokens, [
-              { text: p.title, weight: 100, isTitle: true },
-              { text: p.description, weight: 50, isTitle: false },
-              { text: notes, weight: 35, isTitle: false },
-            ])
-          );
+          const res = scoreItemSearch(searchGroups, [
+            { text: p.title, weight: 100, isTitle: true },
+            { text: p.description, weight: 50, isTitle: false },
+            { text: notes, weight: 35, isTitle: false },
+          ]);
+          if (!res) return false;
+          if (res.snippet) projSnippets.set(p.id, res.snippet);
+          return true;
         });
         if (matchedProjs.length) {
           matchingProjHtml =
             `<div class="proj-section-title">Projects (${matchedProjs.length})</div>` +
             matchedProjs
-              .map(
-                (p) => `
+              .map((p) => {
+                const pDesc = projSnippets.get(p.id) || notesPreviewLine(p.metadata?.notes, p.description);
+                return `
               <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
                 <div class="card-body">
-                  <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
-                  ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
+                  <div class="card-title">${highlightSearchText(p.title, activeSearchTerms)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
+                  ${pDesc ? `<div class="card-desc">${highlightSearchText(pDesc, activeSearchTerms)}</div>` : ""}
                   <div class="meta-row">
                     <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
                     ${priorityBadge(p.priority)}
@@ -463,17 +475,17 @@ export function render(): void {
                   </div>
                 </div>
               </div>
-            `
-              )
+            `;
+              })
               .join("");
         }
       }
 
       const emptyMsg = app.filterState.includeDone
-        ? proj || app.filterState.tags.length || searchTokens.length
+        ? proj || app.filterState.tags.length || searchGroups.length
           ? "No matching completed tasks."
           : "No completed tasks yet."
-        : app.filterState.blockedOnly && !proj && !app.filterState.tags.length && !searchTokens.length
+        : app.filterState.blockedOnly && !proj && !app.filterState.tags.length && !searchGroups.length
           ? "Nothing is currently blocked."
           : "No matching open tasks.";
 
@@ -826,21 +838,102 @@ export function clearAllFilters(): void {
   render();
 }
 
-export function fuzzySubseqMatch(haystack: string, needle: string): boolean {
-  let hi = 0;
-  for (let ni = 0; ni < needle.length; ni++) {
-    const ch = needle[ni];
-    hi = haystack.indexOf(ch, hi);
-    if (hi === -1) return false;
-    hi++;
+/**
+ * Parse a search query into OR-groups of AND-terms (lowercased, contiguous matching).
+ * - Spaces separate required AND terms.
+ * - Quoted strings ("water heater") match exact phrases (unclosed trailing quote is tolerated).
+ * - `|` (anywhere) or exact uppercase `OR` splits alternative clauses.
+ * - Standalone `#` (tag-browse trigger) is ignored.
+ */
+export function parseSearchQuery(rawQuery: string): string[][] {
+  const input = (rawQuery || "").trim();
+  if (!input) return [];
+  const groups: string[][] = [[]];
+  let i = 0;
+  while (i < input.length) {
+    while (i < input.length && /\s/.test(input[i])) i++;
+    if (i >= input.length) break;
+    if (input[i] === "|") {
+      if (groups[groups.length - 1].length > 0) groups.push([]);
+      i++;
+      continue;
+    }
+    if (input[i] === '"') {
+      i++; // skip opening quote
+      const start = i;
+      while (i < input.length && input[i] !== '"') i++;
+      const phrase = input.slice(start, i).trim().toLowerCase();
+      if (i < input.length && input[i] === '"') i++; // skip closing quote
+      if (phrase && phrase !== "#") {
+        groups[groups.length - 1].push(phrase);
+      }
+      continue;
+    }
+    const start = i;
+    while (i < input.length && !/\s/.test(input[i]) && input[i] !== "|" && input[i] !== '"') i++;
+    const rawTok = input.slice(start, i);
+    if (rawTok === "OR") {
+      if (groups[groups.length - 1].length > 0) groups.push([]);
+      continue;
+    }
+    const tok = rawTok.toLowerCase();
+    if (tok && tok !== "#") {
+      groups[groups.length - 1].push(tok);
+    }
   }
-  return true;
+  return groups.filter((g) => g.length > 0);
 }
 
-export function scoreItemSearch(tokens: string[], fields: SearchField[]): SearchScore | null {
+export function flattenSearchTerms(groups: string[][]): string[] {
+  const seen = new Set<string>();
+  for (const g of groups) {
+    for (const term of g) {
+      if (term) seen.add(term);
+    }
+  }
+  return Array.from(seen).sort((a, b) => b.length - a.length);
+}
+
+export function highlightSearchText(text: string, terms: string[]): string {
+  const raw = text || "";
+  if (!raw || !terms.length) return escapeHtml(raw);
+  const lower = raw.toLowerCase();
+  const ranges: Array<[number, number]> = [];
+  for (const term of terms) {
+    if (!term) continue;
+    let from = 0;
+    while (from <= lower.length - term.length) {
+      const idx = lower.indexOf(term, from);
+      if (idx === -1) break;
+      ranges.push([idx, idx + term.length]);
+      from = idx + term.length;
+    }
+  }
+  if (!ranges.length) return escapeHtml(raw);
+  ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: Array<[number, number]> = [];
+  for (const [s, e] of ranges) {
+    if (!merged.length || s > merged[merged.length - 1][1]) {
+      merged.push([s, e]);
+    } else if (e > merged[merged.length - 1][1]) {
+      merged[merged.length - 1][1] = e;
+    }
+  }
+  let out = "";
+  let cursor = 0;
+  for (const [s, e] of merged) {
+    if (s > cursor) out += escapeHtml(raw.slice(cursor, s));
+    out += `<mark class="search-hit">${escapeHtml(raw.slice(s, e))}</mark>`;
+    cursor = e;
+  }
+  if (cursor < raw.length) out += escapeHtml(raw.slice(cursor));
+  return out;
+}
+
+function scoreAndClause(terms: string[], fields: SearchField[]): SearchScore | null {
   let total = 0;
   let matchedSnippet = "";
-  for (const tok of tokens) {
+  for (const tok of terms) {
     let best = 0;
     for (const f of fields) {
       const lower = (f.text || "").toLowerCase();
@@ -859,15 +952,31 @@ export function scoreItemSearch(tokens: string[], fields: SearchField[]): Search
               (end < f.text.length ? "…" : "");
           }
         }
-      } else if (f.isTitle && tok.length >= 2 && fuzzySubseqMatch(lower, tok)) {
-        const pts = Math.floor(f.weight * 0.4);
-        if (pts > best) best = pts;
       }
     }
     if (best === 0) return null;
     total += best;
   }
   return { score: total, snippet: matchedSnippet };
+}
+
+export function scoreItemSearch(
+  tokensOrGroups: string[] | string[][],
+  fields: SearchField[]
+): SearchScore | null {
+  if (!tokensOrGroups.length) return { score: 0, snippet: "" };
+  const groups: string[][] = Array.isArray(tokensOrGroups[0])
+    ? (tokensOrGroups as string[][])
+    : [tokensOrGroups as string[]];
+  let bestScore: SearchScore | null = null;
+  for (const clause of groups) {
+    if (!clause.length) continue;
+    const res = scoreAndClause(clause, fields);
+    if (res && (!bestScore || res.score > bestScore.score)) {
+      bestScore = res;
+    }
+  }
+  return bestScore;
 }
 
 export function syncTabHighlights(): void {

@@ -945,6 +945,7 @@ def test_checklist_ops_serialize_flush_and_advance_updated_at(tmp_path: Path) ->
     import json
     import shutil
     import subprocess
+    import json
 
     repo_root = Path(__file__).resolve().parents[1]
     esbuild = repo_root / "node_modules" / ".bin" / "esbuild"
@@ -1343,6 +1344,107 @@ def test_create_task_and_graph_idempotent_on_retry(tmp_path: Path) -> None:
     detail_ts = Path("src/household/static/ui/ts/detail-modal.ts").read_text(encoding="utf-8")
     assert 'method === "GET" ? 2500 : 10000' in sync_ts
     assert "client_request_id: clientRequestId" in detail_ts
+
+
+def test_search_contiguous_and_or_quotes_and_highlighting(tmp_path: Path) -> None:
+    """Regression test for t-244: contiguous matching, AND/OR/quotes, and safe <mark> highlighting."""
+    import shutil
+    import subprocess
+    import json
+
+    node = shutil.which("node")
+    esbuild = Path("node_modules/.bin/esbuild")
+    if not node or not esbuild.exists():
+        pytest.skip("node/esbuild not installed")
+
+    entry = tmp_path / "search_test.ts"
+    bundle = tmp_path / "search_test.cjs"
+    render_src = Path("src/household/static/ui/ts/render.ts").resolve()
+    setup = tmp_path / "setup.ts"
+    setup.write_text(
+        """
+const store = new Map<string, string>();
+(globalThis as any).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => store.set(k, v),
+  removeItem: (k: string) => store.delete(k),
+};
+(globalThis as any).window = globalThis;
+(globalThis as any).document = {
+  addEventListener() {},
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+};
+""",
+        encoding="utf-8",
+    )
+    entry.write_text(
+        f"""
+import "./setup";
+import assert from "node:assert/strict";
+import {{ parseSearchQuery, flattenSearchTerms, scoreItemSearch, highlightSearchText }} from {json.dumps(str(render_src))};
+
+const f = (title: string, notes = "") => [
+  {{ text: title, weight: 100, isTitle: true }},
+  {{ text: notes, weight: 35, isTitle: false }},
+];
+
+// 1. No fuzzy subsequence false positives ("car" must NOT match "Clean room" or "Change filter").
+assert.equal(scoreItemSearch(parseSearchQuery("car"), f("Clean room")), null);
+assert.equal(scoreItemSearch(parseSearchQuery("car"), f("Change filter")), null);
+assert.ok(scoreItemSearch(parseSearchQuery("car"), f("Wash car")));
+assert.ok(scoreItemSearch(parseSearchQuery("car"), f("Install carpet")));
+
+// 2. Spaces are AND.
+assert.equal(scoreItemSearch(parseSearchQuery("garage filter"), f("Order furnace filter")), null);
+assert.ok(scoreItemSearch(parseSearchQuery("garage filter"), f("Order garage filter")));
+assert.ok(scoreItemSearch(parseSearchQuery("garage filter"), f("Order filter", "stored in garage")));
+
+// 3. Quoted exact phrases (including unclosed trailing quote while typing).
+assert.deepEqual(parseSearchQuery('"water heater" filter'), [["water heater", "filter"]]);
+assert.equal(scoreItemSearch(parseSearchQuery('"water heater"'), f("Heater for water")), null);
+assert.ok(scoreItemSearch(parseSearchQuery('"water heater"'), f("Drain water heater")));
+assert.deepEqual(parseSearchQuery('"water hea'), [["water hea"]]);
+
+// 4. Explicit OR via | (with or without spaces) or uppercase OR.
+assert.deepEqual(parseSearchQuery("paint | stain"), [["paint"], ["stain"]]);
+assert.deepEqual(parseSearchQuery("paint|stain"), [["paint"], ["stain"]]);
+assert.deepEqual(parseSearchQuery("paint OR stain"), [["paint"], ["stain"]]);
+assert.ok(scoreItemSearch(parseSearchQuery("paint | stain"), f("Buy wood stain")));
+assert.ok(scoreItemSearch(parseSearchQuery("paint OR stain"), f("Buy wall paint")));
+assert.equal(scoreItemSearch(parseSearchQuery("paint | stain"), f("Buy screws")), null);
+// Precedence: (garage AND paint) OR stain
+assert.deepEqual(parseSearchQuery("garage paint | stain"), [["garage", "paint"], ["stain"]]);
+assert.ok(scoreItemSearch(parseSearchQuery("garage paint | stain"), f("Deck stain")));
+assert.equal(scoreItemSearch(parseSearchQuery("garage paint | stain"), f("Wall paint")), null);
+
+// 5. Lowercase 'or' is treated as a literal word, not an operator.
+assert.deepEqual(parseSearchQuery("this or that"), [["this", "or", "that"]]);
+
+// 6. Snippet extraction from Notes.
+const noteHit = scoreItemSearch(parseSearchQuery("anode"), f("Service heater", "Replace magnesium anode rod every 3 years"));
+assert.ok(noteHit && noteHit.snippet.includes("anode"));
+
+// 7. Highlighting escapes HTML safely and merges overlapping matches.
+const terms = flattenSearchTerms(parseSearchQuery('"water heater" water'));
+assert.equal(
+  highlightSearchText("Drain Water Heater <now>", terms),
+  'Drain <mark class="search-hit">Water Heater</mark> &lt;now&gt;'
+);
+console.log("SEARCH_TESTS_OK");
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [str(esbuild), str(entry), "--bundle", "--platform=node", "--format=cjs", f"--outfile={bundle}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    proc = subprocess.run([node, str(bundle)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert "SEARCH_TESTS_OK" in proc.stdout
 
 
 

@@ -822,3 +822,11 @@
       opacity: 1;
     }
 
+    mark.search-hit {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      border-radius: 3px;
+      padding: 0 2px;
+      font-weight: inherit;
+    }
+
