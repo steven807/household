@@ -473,9 +473,99 @@
       border-top: 1px solid var(--border);
       display: flex;
       justify-content: flex-end;
+      flex-wrap: wrap;
       gap: 8px;
       margin: 14px -18px 0;
       padding: 12px 18px 16px;
+    }
+
+    /* Redesigned Preferences Modal */
+    .modal.prefs-modal {
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .prefs-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .prefs-header h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .prefs-body {
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px 14px calc(18px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .prefs-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+    }
+
+    .prefs-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    .prefs-tools-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .prefs-tools-grid .icon-btn {
+      width: 100%;
+      padding: 10px 8px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .prefs-tools-span {
+      grid-column: 1 / -1;
+    }
+
+    .prefs-status-section {
+      padding: 10px 12px;
+    }
+
+    .prefs-sync-info {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .prefs-signout-btn {
+      width: 100%;
+      margin-top: 10px;
+      padding: 10px;
+      color: var(--danger);
+      border-color: var(--danger-border);
+      background: var(--danger-bg);
     }
 
     /* Full-height / fixed-height Task & Project Sheet */

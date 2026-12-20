@@ -8,11 +8,35 @@ import type { AgentStatus, ApiError, OutboxItem, Project, Recurrence, Task, Task
 
 let authEnabled = false;
 let authViaTailnet = false;
+let authStatusLoaded = false;
+
+export function getAuthStatusLabel(): string {
+  if (!authStatusLoaded) return "Checking…";
+  if (!authEnabled) return "Off";
+  return authViaTailnet ? "Tailscale VPN" : "Session cookie";
+}
 
 export function updateSignOutButton(): void {
   const btn = maybeById("prefs-signout-btn");
   if (btn) {
-    btn.style.display = authEnabled && !authViaTailnet ? "inline-block" : "none";
+    btn.style.display = authEnabled && !authViaTailnet ? "block" : "none";
+  }
+}
+
+export async function refreshAuthStatus(): Promise<void> {
+  try {
+    const res = await fetch("/api/auth/status", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json()) as {
+      enabled?: boolean;
+      via_tailnet?: boolean;
+    };
+    authEnabled = Boolean(data.enabled);
+    authViaTailnet = Boolean(data.via_tailnet);
+    authStatusLoaded = true;
+    updateSignOutButton();
+  } catch {
+    // Offline — keep last known auth state
   }
 }
 
@@ -48,6 +72,7 @@ export async function recheckAuthIfLocked(): Promise<void> {
     };
     authEnabled = Boolean(data.enabled);
     authViaTailnet = Boolean(data.via_tailnet);
+    authStatusLoaded = true;
     updateSignOutButton();
     if (!authEnabled || data.authenticated) {
       closeAuthModal();
@@ -119,6 +144,7 @@ export async function checkAndConsumeAuthBootstrap(): Promise<boolean> {
     };
     authEnabled = Boolean(data.enabled);
     authViaTailnet = Boolean(data.via_tailnet);
+    authStatusLoaded = true;
     updateSignOutButton();
     if (authEnabled && !data.authenticated) {
       openAuthModal("Enter your household passphrase to continue.");
@@ -156,6 +182,8 @@ export async function submitAuthLogin(e: Event): Promise<void> {
     }
     authEnabled = true;
     authViaTailnet = false;
+    authStatusLoaded = true;
+    await refreshAuthStatus();
     updateSignOutButton();
     closeAuthModal();
     toast("Signed in");
@@ -174,6 +202,9 @@ export async function submitAuthLogin(e: Event): Promise<void> {
 }
 
 export async function logoutAuth(): Promise<void> {
+  if (!confirm("Sign out of Household on this device? You'll need your household passphrase to sign back in.")) {
+    return;
+  }
   try {
     await fetch("/api/auth/logout", { method: "POST" });
   } catch {

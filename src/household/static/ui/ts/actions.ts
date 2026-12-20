@@ -27,7 +27,16 @@ import {
   saveCache,
   toast,
 } from "./state";
-import { api, enqueueAction, flushAgentOutbox, flushOutbox, isConnectivityError, setOffline } from "./sync";
+import {
+  api,
+  enqueueAction,
+  flushAgentOutbox,
+  flushOutbox,
+  getAuthStatusLabel,
+  isConnectivityError,
+  refreshAuthStatus,
+  setOffline,
+} from "./sync";
 import type {
   ActiveTab,
   ActivityEntry,
@@ -297,18 +306,28 @@ export async function setManualPresence(slug: string, present: boolean): Promise
   }
 }
 
-export function openPrefsModal(): void {
-  updateAlertButtonState();
-  loadDigestPrefs(app.activeUser);
-  renderPrefsPresenceControls();
-  const syncInfo = byId("prefs-sync-info");
+function renderPrefsSyncInfo(): void {
+  const syncInfo = maybeById("prefs-sync-info");
+  if (!syncInfo) return;
   const last = app.stateCache.lastSyncedAt
     ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : "Never";
   const agentStateLabel = app.agentStatus === "error" ? "Unavailable" : app.isOffline ? "Offline" : "Ready";
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  syncInfo.textContent = `Backend: ${app.isOffline ? "Offline" : "Connected"} (${app.outbox.length} queued) · Agent: ${agentStateLabel} (${app.agentOutbox.length} queued) · TZ: ${localTz} · Last sync: ${last}`;
+  syncInfo.textContent = `Backend: ${app.isOffline ? "Offline" : "Connected"} (${app.outbox.length} queued) · Agent: ${agentStateLabel} (${app.agentOutbox.length} queued) · Auth: ${getAuthStatusLabel()} · TZ: ${localTz} · Last sync: ${last}`;
+}
+
+export function openPrefsModal(): void {
+  updateAlertButtonState();
+  loadDigestPrefs(app.activeUser);
+  renderPrefsPresenceControls();
+  renderPrefsSyncInfo();
   byId("prefs-modal").classList.add("open");
+  refreshAuthStatus().then(() => {
+    if (maybeById("prefs-modal")?.classList.contains("open")) {
+      renderPrefsSyncInfo();
+    }
+  });
 }
 
 export function closePrefsModal(): void {

@@ -1670,10 +1670,28 @@
   // src/household/static/ui/ts/sync.ts
   var authEnabled = false;
   var authViaTailnet = false;
+  var authStatusLoaded = false;
+  function getAuthStatusLabel() {
+    if (!authStatusLoaded) return "Checking\u2026";
+    if (!authEnabled) return "Off";
+    return authViaTailnet ? "Tailscale VPN" : "Session cookie";
+  }
   function updateSignOutButton() {
     const btn = maybeById("prefs-signout-btn");
     if (btn) {
-      btn.style.display = authEnabled && !authViaTailnet ? "inline-block" : "none";
+      btn.style.display = authEnabled && !authViaTailnet ? "block" : "none";
+    }
+  }
+  async function refreshAuthStatus() {
+    try {
+      const res = await fetch("/api/auth/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      authEnabled = Boolean(data.enabled);
+      authViaTailnet = Boolean(data.via_tailnet);
+      authStatusLoaded = true;
+      updateSignOutButton();
+    } catch {
     }
   }
   function openAuthModal(message = "Enter your household passphrase to continue.") {
@@ -1702,6 +1720,7 @@
       const data = await res.json();
       authEnabled = Boolean(data.enabled);
       authViaTailnet = Boolean(data.via_tailnet);
+      authStatusLoaded = true;
       updateSignOutButton();
       if (!authEnabled || data.authenticated) {
         closeAuthModal();
@@ -1765,6 +1784,7 @@
       const data = await res.json();
       authEnabled = Boolean(data.enabled);
       authViaTailnet = Boolean(data.via_tailnet);
+      authStatusLoaded = true;
       updateSignOutButton();
       if (authEnabled && !data.authenticated) {
         openAuthModal("Enter your household passphrase to continue.");
@@ -1801,6 +1821,8 @@
       }
       authEnabled = true;
       authViaTailnet = false;
+      authStatusLoaded = true;
+      await refreshAuthStatus();
       updateSignOutButton();
       closeAuthModal();
       toast("Signed in");
@@ -1818,6 +1840,9 @@
     }
   }
   async function logoutAuth() {
+    if (!confirm("Sign out of Household on this device? You'll need your household passphrase to sign back in.")) {
+      return;
+    }
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {
@@ -6676,16 +6701,25 @@
       }
     }
   }
+  function renderPrefsSyncInfo() {
+    const syncInfo = maybeById("prefs-sync-info");
+    if (!syncInfo) return;
+    const last = app.stateCache.lastSyncedAt ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Never";
+    const agentStateLabel = app.agentStatus === "error" ? "Unavailable" : app.isOffline ? "Offline" : "Ready";
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    syncInfo.textContent = `Backend: ${app.isOffline ? "Offline" : "Connected"} (${app.outbox.length} queued) \xB7 Agent: ${agentStateLabel} (${app.agentOutbox.length} queued) \xB7 Auth: ${getAuthStatusLabel()} \xB7 TZ: ${localTz} \xB7 Last sync: ${last}`;
+  }
   function openPrefsModal() {
     updateAlertButtonState();
     loadDigestPrefs(app.activeUser);
     renderPrefsPresenceControls();
-    const syncInfo = byId("prefs-sync-info");
-    const last = app.stateCache.lastSyncedAt ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Never";
-    const agentStateLabel = app.agentStatus === "error" ? "Unavailable" : app.isOffline ? "Offline" : "Ready";
-    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    syncInfo.textContent = `Backend: ${app.isOffline ? "Offline" : "Connected"} (${app.outbox.length} queued) \xB7 Agent: ${agentStateLabel} (${app.agentOutbox.length} queued) \xB7 TZ: ${localTz} \xB7 Last sync: ${last}`;
+    renderPrefsSyncInfo();
     byId("prefs-modal").classList.add("open");
+    refreshAuthStatus().then(() => {
+      if (maybeById("prefs-modal")?.classList.contains("open")) {
+        renderPrefsSyncInfo();
+      }
+    });
   }
   function closePrefsModal() {
     byId("prefs-modal").classList.remove("open");
