@@ -939,6 +939,196 @@ def test_in_app_help_docs_endpoint(tmp_path: Path) -> None:
     assert client.get("/api/docs/..%2FREADME").status_code == 404
 
 
+def test_checklist_ops_serialize_flush_and_advance_updated_at(tmp_path: Path) -> None:
+    """Regression test for spurious 409 conflicts when saving after checklist edits."""
+    import json
+    import shutil
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[1]
+    esbuild = repo_root / "node_modules" / ".bin" / "esbuild"
+    node = shutil.which("node")
+    if not esbuild.is_file() or not node:
+        pytest.skip("node/esbuild not installed")
+
+    detail_tabs_ts = repo_root / "src" / "household" / "static" / "ui" / "ts" / "detail-tabs.ts"
+    state_ts = repo_root / "src" / "household" / "static" / "ui" / "ts" / "state.ts"
+    setup = tmp_path / "setup.ts"
+    entry = tmp_path / "entry.ts"
+    bundle = tmp_path / "bundle.cjs"
+    setup.write_text(
+        """
+const store = new Map<string, string>();
+const makeEl = () => ({
+  innerHTML: "",
+  textContent: "",
+  placeholder: "",
+  value: "",
+  className: "",
+  dataset: {} as Record<string, string>,
+  style: { display: "" },
+  classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+  querySelectorAll: () => [],
+  querySelector: () => null,
+  focus() {},
+});
+const els = new Map<string, ReturnType<typeof makeEl>>();
+const getEl = (id: string) => {
+  if (!els.has(id)) els.set(id, makeEl());
+  return els.get(id)!;
+};
+(globalThis as any).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => store.set(k, v),
+  removeItem: (k: string) => store.delete(k),
+};
+(globalThis as any).window = globalThis;
+(globalThis as any).document = {
+  addEventListener() {},
+  getElementById: (id: string) => getEl(id),
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  body: makeEl(),
+};
+""",
+        encoding="utf-8",
+    )
+    entry.write_text(
+        f"""
+import "./setup";
+const pendingResolvers: Array<(resp: any) => void> = [];
+const fetchCalls: Array<{{ url: string; body: any }}> = [];
+(globalThis as any).fetch = (url: string, opts: any) => {{
+  fetchCalls.push({{ url, body: JSON.parse(opts.body) }});
+  return new Promise((resolve) => {{
+    pendingResolvers.push((data: any) => resolve({{ ok: true, status: 200, json: async () => data }}));
+  }});
+}};
+
+import {{ detailState, flushPendingChecklistOps, persistChecklistOps }} from {json.dumps(str(detail_tabs_ts))};
+import {{ app }} from {json.dumps(str(state_ts))};
+import assert from "node:assert/strict";
+
+async function run() {{
+  const t0 = "2026-12-19T10:00:00Z";
+  const t1 = "2026-12-19T10:00:01Z";
+  const t2 = "2026-12-19T10:00:02Z";
+  app.isOffline = false;
+  app.activeUser = "Alice";
+  const task = {{
+    id: "t-42",
+    title: "Groceries",
+    scope: "Shared",
+    status: "todo",
+    priority: "medium",
+    updated_at: t0,
+    metadata: {{
+      checklist: [
+        {{ id: "c1", text: "Milk", done: false }},
+        {{ id: "c2", text: "Eggs", done: false }},
+      ],
+      checklist_ordered: false,
+    }},
+  }} as any;
+  app.stateCache.allTasks = [task];
+  app.stateCache.nextActions = [{{ ...task }}];
+  detailState.target = {{ mode: "edit", kind: "task", id: "t-42", loadedUpdatedAt: t0 }};
+  detailState.checklist = task.metadata.checklist.map((i: any) => ({{ ...i }}));
+  detailState.checklistOrdered = false;
+
+  // Toggle Milk, then immediately toggle Eggs before the first POST resolves
+  detailState.checklist[0].done = true;
+  const p1 = persistChecklistOps([{{ op: "set_done", id: "c1", text: "Milk", done: true }}]);
+  detailState.checklist[1].done = true;
+  const p2 = persistChecklistOps([{{ op: "set_done", id: "c2", text: "Eggs", done: true }}]);
+
+  // Only the first POST should be in flight (serialized)
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fetchCalls.length, 1, "expected second checklist POST to wait for first");
+
+  // flushPendingChecklistOps must stay pending until both ops finish
+  let flushed = false;
+  const flushP = flushPendingChecklistOps().then(() => {{ flushed = true; }});
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(flushed, false, "flush must wait for in-flight checklist ops");
+
+  // Resolve op #1 with stale snapshot (Eggs still false) and timestamp t1
+  pendingResolvers.shift()!({{
+    ...task,
+    updated_at: t1,
+    metadata: {{
+      checklist: [
+        {{ id: "c1", text: "Milk", done: true }},
+        {{ id: "c2", text: "Eggs", done: false }},
+      ],
+      checklist_ordered: false,
+    }},
+  }});
+  await p1;
+
+  // UI must keep Eggs=true (not revert to op #1's snapshot), while updated_at advances to t1
+  assert.equal(detailState.checklist[1].done, true, "op #1 response must not revert op #2");
+  assert.equal(detailState.target.loadedUpdatedAt, t1);
+  assert.equal(app.stateCache.allTasks[0].updated_at, t1);
+
+  // Now op #2 is dispatched
+  assert.equal(fetchCalls.length, 2, "expected op #2 POST after op #1 completed");
+  pendingResolvers.shift()!({{
+    ...task,
+    updated_at: t2,
+    metadata: {{
+      checklist: [
+        {{ id: "c1", text: "Milk", done: true }},
+        {{ id: "c2", text: "Eggs", done: true }},
+      ],
+      checklist_ordered: false,
+    }},
+  }});
+  await Promise.all([p2, flushP]);
+
+  assert.equal(flushed, true);
+  assert.equal(detailState.target.loadedUpdatedAt, t2);
+  assert.equal(app.stateCache.allTasks[0].updated_at, t2);
+  assert.equal(app.stateCache.nextActions[0].updated_at, t2);
+  assert.equal(detailState.checklist.every((i) => i.done), true);
+
+  // Out-of-order/older timestamp must never rewind loadedUpdatedAt
+  const p3 = persistChecklistOps([{{ op: "set_done", id: "c1", text: "Milk", done: false }}]);
+  await new Promise((r) => setTimeout(r, 10));
+  pendingResolvers.shift()!({{
+    ...task,
+    updated_at: t0,
+    metadata: {{
+      checklist: [
+        {{ id: "c1", text: "Milk", done: false }},
+        {{ id: "c2", text: "Eggs", done: true }},
+      ],
+      checklist_ordered: false,
+    }},
+  }});
+  await p3;
+  assert.equal(detailState.target.loadedUpdatedAt, t2, "older updated_at must not rewind");
+  assert.equal(app.stateCache.allTasks[0].updated_at, t2);
+}}
+
+run().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [str(esbuild), str(entry), "--bundle", "--platform=node", "--format=cjs", f"--outfile={bundle}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    proc = subprocess.run([node, str(bundle)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+
 
 
 
