@@ -3435,6 +3435,7 @@
     const docSlugMap = {
       "walkthroughs.md": "walkthroughs",
       "user_guide.md": "user-guide",
+      "power_user.md": "power-user",
       "agent.md": "agent"
     };
     s = s.replace(
@@ -6738,6 +6739,7 @@
     activeHelpTab = tab;
     maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
     maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
+    maybeById("help-tab-power-user")?.classList.toggle("active", tab === "power-user");
     maybeById("help-tab-agent")?.classList.toggle("active", tab === "agent");
     const container = maybeById("help-content");
     if (!container) return;

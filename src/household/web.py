@@ -72,6 +72,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 IN_APP_DOCS: dict[str, tuple[str, str]] = {
     "walkthroughs": ("Walkthroughs", "WALKTHROUGHS.md"),
     "user-guide": ("User Guide", "USER_GUIDE.md"),
+    "power-user": ("Power User", "POWER_USER.md"),
     "agent": ("Agent Guide", "AGENT.md"),
 }
 

@@ -89,6 +89,7 @@ export function renderInlineMarkdown(escapedLine: string): string {
   const docSlugMap: Record<string, string> = {
     "walkthroughs.md": "walkthroughs",
     "user_guide.md": "user-guide",
+    "power_user.md": "power-user",
     "agent.md": "agent",
   };
   s = s.replace(

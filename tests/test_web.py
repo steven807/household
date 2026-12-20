@@ -929,6 +929,12 @@ def test_in_app_help_docs_endpoint(tmp_path: Path) -> None:
     assert ug["slug"] == "user-guide"
     assert "Task Details Sheet" in ug["markdown"]
 
+    r_pu = client.get("/api/docs/power-user")
+    assert r_pu.status_code == 200
+    pu = r_pu.json()
+    assert pu["slug"] == "power-user"
+    assert "Power-User Guide" in pu["markdown"]
+
     r_ag = client.get("/api/docs/agent")
     assert r_ag.status_code == 200
     ag = r_ag.json()
