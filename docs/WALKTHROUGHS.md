@@ -73,11 +73,11 @@ One of Household's most useful habits is hiding tasks you *can't* do yet so **Ne
 
 ## 4. Shared Checklists (Any Order vs. Step-by-Step)
 
-Checklists live *inside* a task and come in two modes: **• List** when items can be done in any order, and **1. Steps** when the sequence matters.
+Checklists live *inside* a task and come in two modes: **• Items** when items can be done in any order, and **1. Steps** when the sequence matters.
 
-### Try a checklist in any order (`• List`)
+### Try a checklist in any order (`• Items`)
 1. Tap **+ Add**, title the task *Costco Run*, and set **Who** to `Shared`.
-2. Switch to the **Checklist** tab (leave it on **• List**).
+2. Switch to the **Checklist** tab (leave it on **• Items**).
 3. Type several items separated by commas — for example, `paper towels, olive oil, coffee beans, eggs` — and tap **+ Add**. Household splits them into individual checkable items.
 4. Tap **Save**.
 5. When you open *Costco Run* again, it opens straight to the **Checklist** tab automatically. Check off items in whatever order you get to them — checked items sink to the bottom out of your way, and if two household members are checking things off at the same time, their updates sync live without overwriting each other.
@@ -85,7 +85,7 @@ Checklists live *inside* a task and come in two modes: **• List** when items c
 
 ### Try numbered steps (`1. Steps`)
 1. Create a task like *Close Up House Before a Trip* and open its **Checklist** tab.
-2. Switch the mode from **• List** to **1. Steps**.
+2. Switch the mode from **• Items** to **1. Steps**.
 3. Add steps in sequence (e.g., *Lock back patio door*, *Set thermostat to away*, *Turn off water main*, *Take out trash*).
 4. Notice that items stay numbered in order when checked instead of sinking to the bottom, and you can use **↑ / ↓** to reorder steps anytime.
 
@@ -170,7 +170,7 @@ Try a couple of everyday one-liners:
 You don't have to spell out every task yourself — you can describe a goal and let the Agent build a full project with dependencies, blockers, and checklists:
 - *"We're taking a 10-day trip to Japan in October. Create a shared project to get us ready — include the main tasks with realistic dependencies (like checking passports before booking flights, and arranging a pet sitter once dates are locked in), plus checklists where they make sense, like a packing checklist and a step-by-step checklist for closing up the house before we leave."*
 
-Close the **Agent** sheet and open **Projects** to inspect what it built: you'll see a `Shared` project with tasks already wired up with prerequisite blockers (so only the first steps show up in **Next**), an unordered **• List** checklist for packing, and an ordered **1. Steps** checklist for closing up the house.
+Close the **Agent** sheet and open **Projects** to inspect what it built: you'll see a `Shared` project with tasks already wired up with prerequisite blockers (so only the first steps show up in **Next**), an unordered **• Items** checklist for packing, and an ordered **1. Steps** checklist for closing up the house.
 
 ### 3. Refine in conversation (and pull in read-only email)
 Follow up naturally in the same chat:

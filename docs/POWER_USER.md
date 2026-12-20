@@ -10,7 +10,7 @@ Fastest way to spin up a multi-task or multi-step project:
 
 1. Create a single task with the project's name (inside an existing project if you want it to inherit **Priority** or **Place**).
 2. Open its **Checklist** tab.
-   - Choose **`• List`** for **parallel** tasks (all immediately actionable).
+   - Choose **`• Items`** for **parallel** tasks (all immediately actionable).
    - Choose **`1. Steps`** for **sequential** tasks (chained with blockers so only step 1 starts in **Next**).
 3. Paste a **comma-separated** list (for example: `Drain tank, Replace anode rod, Refill tank, Check for leaks`) and press **Enter**.
 4. Tap **Turn into Project (N)…** at the bottom of the Checklist tab and confirm.
@@ -92,16 +92,7 @@ If you enable **Location / Places (beta)** under **⚙ Preferences**:
 
 ---
 
-## 9. Trash vs. Done (Not a History Tracker)
-
-Household intentionally avoids acting as an accomplishment log:
-
-- **Done** means *the work happened*: it satisfies downstream task blockers, advances repeating tasks, and lets you **Reopen** an accidental check-off.
-- **Trash** means *shouldn't have existed*: it holds accidental deletions temporarily before purge and flags downstream blockers as dead ends (with 1-tap **Waive**) instead of pretending the work was done.
-
----
-
-## 10. Developer & Terminal Power Tools
+## 9. Developer & Terminal Power Tools
 
 - **In Preferences → Developer:**
   - **Show IDs** displays compact `t-N`, `p-N`, `d-N` identifiers on cards — handy when referencing exact items in CLI commands or Agent chats.

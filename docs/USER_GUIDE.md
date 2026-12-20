@@ -49,7 +49,7 @@ Setting **Who** to `Shared` makes a List visible and editable by everyone in the
 
 ### When to Use a List vs. a Task with a Checklist
 - Use a **List** when each entry is its own distinct thing that might need its own `#tags`, **Notes**, or links (e.g., *Movies to Watch*, *Restaurants to Try*, *Gift Ideas*).
-- Use a **Task with a Checklist** when you have a single task or procedure with smaller checkable sub-items inside it — either items you can check off in any order (**• List**, with **Clear checked**) or numbered steps to follow in sequence (**1. Steps**).
+- Use a **Task with a Checklist** when you have a single task or procedure with smaller checkable sub-items inside it — either items you can check off in any order (**• Items**, with **Clear checked**) or numbered steps to follow in sequence (**1. Steps**).
 
 ---
 
@@ -87,11 +87,11 @@ Below the quick properties are four tabs:
 
 ### 2. Checklist
 - Switch each checklist between two modes:
-  - **• List** *(any order)*: For items that don't need a fixed sequence — checked items sink to the bottom out of your way, and **Clear checked** cleans them up in one tap.
+  - **• Items** *(any order)*: For items that don't need a fixed sequence — checked items sink to the bottom out of your way, and **Clear checked** cleans them up in one tap.
   - **1. Steps** *(in sequence)*: For step-by-step procedures — items stay numbered in order as you check them off, with **↑ / ↓** buttons to reorder.
 - Add multiple items at once by separating them with commas (e.g., `paper towels, olive oil, eggs`), and tap any item to rename it inline.
 - Each checkmark is saved individually, so two people checking off items at the same time won't overwrite each other.
-- **Turn into Project:** When a checklist has unchecked items, tap **Turn into Project…** at the bottom of the **Checklist** tab to atomically promote the task into a new Project (inheriting its priority, place, scope, and notes; skipping already-checked items; moving the original task to **Trash**). **• List** items become parallel tasks; **1. Steps** become sequential tasks chained with blockers (only step 1 starts in **Next**).
+- **Turn into Project:** When a checklist has unchecked items, tap **Turn into Project…** at the bottom of the **Checklist** tab to atomically promote the task into a new Project (inheriting its priority, place, scope, and notes; skipping already-checked items; moving the original task to **Trash**). **• Items** items become parallel tasks; **1. Steps** become sequential tasks chained with blockers (only step 1 starts in **Next**).
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
