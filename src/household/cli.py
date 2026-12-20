@@ -1298,9 +1298,10 @@ def main(argv: list[str] | None = None) -> int:
                     if not args.json:
                         print(f"Geofency webhook token configured for {args.member} (stored hashed in {status['path']}).")
                         print(f"Token (shown once — store safely):\n  {plain}")
-                        print("Send POST to /api/webhooks/geofency with header:")
-                        print(f"  Authorization: Bearer {plain}")
-                        print("(Fallback query param: /api/webhooks/geofency?token=<TOKEN>)")
+                        print("Send POST to /api/webhooks/geofency using any of:")
+                        print(f"  - HTTP Basic Auth (Geofency): Username={args.member} (or blank), Password={plain}")
+                        print(f"  - Header: Authorization: Bearer {plain}")
+                        print("  - Fallback query param: /api/webhooks/geofency?token=<TOKEN>")
                         return 0
                     _print_output({"status": status, "token": plain}, as_json=True)
                 elif args.token_action == "revoke":

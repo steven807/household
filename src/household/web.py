@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import os
 import re
@@ -593,17 +595,30 @@ def create_app(
 
     # --- Presence & Geofency Webhook ---
 
-    def _extract_webhook_token(request: Request) -> str | None:
+    def _extract_webhook_credentials(request: Request) -> tuple[str | None, str | None]:
         auth_header = request.headers.get("authorization", "").strip()
         if auth_header.lower().startswith("bearer "):
             tok = auth_header[7:].strip()
             if tok:
-                return tok
+                return (tok, None)
+        if auth_header.lower().startswith("basic "):
+            encoded = auth_header[6:].strip()
+            try:
+                decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+            except (binascii.Error, UnicodeDecodeError):
+                return (None, None)
+            if ":" not in decoded:
+                return (None, None)
+            username, password = decoded.split(":", 1)
+            tok = password.strip()
+            if tok:
+                return (tok, username.strip() or None)
+            return (None, None)
         header_tok = request.headers.get("x-webhook-token", "").strip()
         if header_tok:
-            return header_tok
+            return (header_tok, None)
         query_tok = request.query_params.get("token", "").strip()
-        return query_tok or None
+        return (query_tok or None, None)
 
     @app.get("/api/presence")
     async def api_list_presence(
@@ -625,8 +640,12 @@ def create_app(
                 content={"detail": "Too many failed webhook attempts."},
                 headers={"Retry-After": str(retry_after)},
             )
-        token = _extract_webhook_token(request)
+        token, basic_username = _extract_webhook_credentials(request)
         member = verify_geofency_token(token, path=webhooks_path)
+        if member is not None and basic_username:
+            named_member = resolve_member(basic_username)
+            if named_member is not None and named_member != member:
+                member = None
         if member is None:
             webhook_rate_limiter.record_failure(client_ip)
             return JSONResponse(

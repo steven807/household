@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import stat
@@ -220,6 +221,62 @@ def test_geofency_webhook_auth_bypass_payloads_scrubbing_and_logging(tmp_path: P
     blob = json.dumps(events)
     for forbidden in ("37.7749", "-122.4194", "123 Secret Ln", "00:11:22:33:44:55", alice_tok, bob_tok):
         assert forbidden not in blob
+
+
+def test_geofency_webhook_basic_auth(tmp_path: Path) -> None:
+    db_path = tmp_path / "household.db"
+    hooks_path = tmp_path / "webhooks.json"
+    _, alice_tok = set_geofency_token("Alice", path=hooks_path)
+    set_geofency_token("Bob", path=hooks_path)
+    app = create_app(db_path=db_path, webhooks_path=hooks_path)
+    client = TestClient(app)
+
+    def _basic(user: str, pw: str) -> dict[str, str]:
+        raw = base64.b64encode(f"{user}:{pw}".encode("utf-8")).decode("ascii")
+        return {"Authorization": f"Basic {raw}"}
+
+    # Matching member username works.
+    r_match = client.post(
+        "/api/webhooks/geofency",
+        headers=_basic("Alice", alice_tok),
+        json={"entry": "1", "name": "Home"},
+    )
+    assert r_match.status_code == 200
+    assert r_match.json()["member"] == "Alice"
+    assert r_match.json()["present"] is True
+
+    # Blank or generic username works (token determines member).
+    for user in ("", "geofency"):
+        r_ok = client.post(
+            "/api/webhooks/geofency",
+            headers=_basic(user, alice_tok),
+            json={"entry": "0", "name": "Home"},
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["member"] == "Alice"
+        assert r_ok.json()["present"] is False
+
+    # Mismatched household member username is rejected.
+    r_mismatch = client.post(
+        "/api/webhooks/geofency",
+        headers=_basic("Bob", alice_tok),
+        json={"entry": "1", "name": "Home"},
+    )
+    assert r_mismatch.status_code == 401
+
+    # Malformed base64 / missing colon / empty password are rejected.
+    for bad_header in (
+        "Basic !!!not-base64!!!",
+        f"Basic {base64.b64encode(b'no-colon').decode('ascii')}",
+        f"Basic {base64.b64encode(b'Alice:').decode('ascii')}",
+        f"Basic {base64.b64encode(b'Alice:wrong-token').decode('ascii')}",
+    ):
+        r_bad = client.post(
+            "/api/webhooks/geofency",
+            headers={"Authorization": bad_header},
+            json={"entry": "1", "name": "Home"},
+        )
+        assert r_bad.status_code == 401
 
 
 def test_geofency_webhook_rate_limits_invalid_tokens(tmp_path: Path) -> None:
