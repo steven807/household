@@ -20,6 +20,7 @@ Read only the single doc that matches the task:
 - `docs/AGENT_INSTALL.md` — admin Agent setup (existing OpenClaw, non-Gemini models, direct MCP).
 - `docs/USER_GUIDE.md` — complete UI reference (also served in-app at `/api/docs/user-guide`).
 - `docs/WALKTHROUGHS.md` — hands-on guides (also served in-app at `/api/docs/walkthroughs`).
+- `docs/POWER_USER.md` — practical power-user workflows, shortcuts, and CLI/automation tips.
 - `docs/PHONE_SETUP.md` — 2-minute iOS/Android Home Screen setup.
 
 ## 3. Hard Conventions & Invariants
