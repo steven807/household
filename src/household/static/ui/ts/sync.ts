@@ -311,10 +311,12 @@ export async function reloadApp(): Promise<void> {
 export async function api<T = Record<string, unknown>>(
   path: string,
   opts: RequestInit = {},
-  timeoutMs = 2500
+  timeoutMs?: number
 ): Promise<T> {
+  const method = String(opts.method || "GET").toUpperCase();
+  const effectiveTimeout = timeoutMs ?? (method === "GET" ? 2500 : 10000);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
   try {
     const res = await fetch(path, {
       headers: { "Content-Type": "application/json" },

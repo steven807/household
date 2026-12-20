@@ -1937,9 +1937,11 @@
     }
     window.location.reload();
   }
-  async function api(path, opts = {}, timeoutMs = 2500) {
+  async function api(path, opts = {}, timeoutMs) {
+    const method = String(opts.method || "GET").toUpperCase();
+    const effectiveTimeout = timeoutMs ?? (method === "GET" ? 2500 : 1e4);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), effectiveTimeout);
     try {
       const res = await fetch(path, {
         headers: { "Content-Type": "application/json" },
@@ -5685,6 +5687,7 @@
       const dPlaceEl = document.getElementById("d-place");
       const taskPlacePatch = app.placesEnabled && dPlaceEl ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" } : {};
       if (mode === "create") {
+        const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
         const payload2 = {
           title,
           description,
@@ -5697,6 +5700,7 @@
           recurrence: recVal,
           remind_at: remVal,
           tags: detailState.tags.slice(),
+          client_request_id: clientRequestId,
           metadata: {
             notes,
             checklist: detailState.checklist,

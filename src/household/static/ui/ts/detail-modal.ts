@@ -1104,6 +1104,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" }
         : {};
     if (mode === "create") {
+      const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const payload = {
         title,
         description,
@@ -1116,6 +1117,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         recurrence: recVal,
         remind_at: remVal,
         tags: detailState.tags.slice(),
+        client_request_id: clientRequestId,
         metadata: {
           notes,
           checklist: detailState.checklist,

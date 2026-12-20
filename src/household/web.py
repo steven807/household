@@ -143,6 +143,7 @@ class TaskCreate(BaseModel):
     remind_at: str | None = None
     tags: list[str] | None = None
     metadata: dict[str, Any] | None = None
+    client_request_id: str | None = None
     actor: str = "Shared"
 
 
@@ -826,6 +827,7 @@ def create_app(
                 remind_at=body.remind_at,
                 tags=body.tags,
                 metadata=body.metadata,
+                client_request_id=body.client_request_id,
                 actor=body.actor,
             )
         except (KeyError, ValueError) as exc:
@@ -850,11 +852,12 @@ def create_app(
                 tags=body.tags,
                 metadata=body.metadata,
                 blockers=body.blockers,
+                client_request_id=body.client_request_id,
                 actor=body.actor,
             )
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if res.get("task"):
+        if res.get("task") and not res.get("idempotent_replay"):
             notify_task_assigned(get_notifier(), res["task"], actor=body.actor, is_reassignment=False)
         return res
 

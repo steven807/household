@@ -1295,6 +1295,56 @@ def test_create_task_graph_with_deferred_prereqs_and_errors(tmp_path: Path) -> N
     assert len(client.get("/api/tasks").json()) == before_count
 
 
+def test_create_task_and_graph_idempotent_on_retry(tmp_path: Path) -> None:
+    """Regression test: slow-server timeout + outbox replay must never duplicate tasks or prereqs."""
+    db_path = tmp_path / "idempotent.db"
+    app = create_app(db_path=db_path)
+    client = TestClient(app)
+
+    proj = client.post("/api/projects", json={"title": "Test", "scope": "Alice"}).json()
+
+    # 1. Replaying POST /api/tasks/graph with the same client_request_id creates only 1 parent + 1 prereq.
+    graph_payload = {
+        "title": "new",
+        "project_id": proj["id"],
+        "scope": "Alice",
+        "client_request_id": "req-graph-abc123",
+        "blockers": [{"dep_type": "task_new", "title": "foonew"}],
+        "actor": "Alice",
+    }
+    first = client.post("/api/tasks/graph", json=graph_payload)
+    assert first.status_code == 201
+    second = client.post("/api/tasks/graph", json=graph_payload)
+    assert second.status_code == 201
+    assert second.json()["idempotent_replay"] is True
+    assert second.json()["task"]["id"] == first.json()["task"]["id"]
+    assert [p["id"] for p in second.json()["created_prereqs"]] == [
+        p["id"] for p in first.json()["created_prereqs"]
+    ]
+    all_tasks = client.get("/api/tasks").json()
+    assert sorted(t["title"] for t in all_tasks) == ["foonew", "new"]
+
+    # 2. Replaying POST /api/tasks with the same client_request_id creates only 1 task.
+    task_payload = {
+        "title": "single",
+        "project_id": proj["id"],
+        "scope": "Alice",
+        "client_request_id": "req-task-xyz789",
+        "actor": "Alice",
+    }
+    t1 = client.post("/api/tasks", json=task_payload)
+    t2 = client.post("/api/tasks", json=task_payload)
+    assert t1.status_code == 201 and t2.status_code == 201
+    assert t2.json()["id"] == t1.json()["id"]
+    assert sum(1 for t in client.get("/api/tasks").json() if t["title"] == "single") == 1
+
+    # 3. Verify client api() gives mutating calls a 10s timeout (not 2.5s) and attaches client_request_id.
+    sync_ts = Path("src/household/static/ui/ts/sync.ts").read_text(encoding="utf-8")
+    detail_ts = Path("src/household/static/ui/ts/detail-modal.ts").read_text(encoding="utf-8")
+    assert 'method === "GET" ? 2500 : 10000' in sync_ts
+    assert "client_request_id: clientRequestId" in detail_ts
+
+
 
 
 

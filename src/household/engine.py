@@ -1033,6 +1033,20 @@ class HouseholdEngine:
     # Tasks
     # ------------------------------------------------------------------
 
+    def _find_task_by_client_request_id(
+        self, conn: sqlite3.Connection, client_request_id: str | None
+    ) -> str | None:
+        if not client_request_id:
+            return None
+        key = str(client_request_id).strip()[:128]
+        if not key:
+            return None
+        row = conn.execute(
+            "SELECT id FROM tasks WHERE json_extract(metadata, '$.client_request_id') = ? LIMIT 1",
+            (key,),
+        ).fetchone()
+        return str(row["id"]) if row else None
+
     def create_task(
         self,
         title: str,
@@ -1051,11 +1065,17 @@ class HouseholdEngine:
         checklist_ordered: bool | None = None,
         tags: list[str] | str | None = None,
         metadata: dict[str, Any] | None = None,
+        client_request_id: str | None = None,
         actor: str = "Shared",
     ) -> TaskDict:
         resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
         norm_priority = normalize_priority(priority, allow_inherit=True)
         meta = dict(metadata or {})
+        req_id = str(client_request_id or meta.get("client_request_id") or "").strip()[:128]
+        if req_id:
+            meta["client_request_id"] = req_id
+        else:
+            meta.pop("client_request_id", None)
         self._fold_description_into_meta(description, meta)
         if place is not None:
             norm_task_place = normalize_task_place(place)
@@ -1114,43 +1134,46 @@ class HouseholdEngine:
             else:
                 meta.pop("tags", None)
         now = utc_now_iso()
+        existing_tid: str | None = None
         with self._conn() as conn:
-            if project_id:
-                resolved_proj = self._resolve_project_id(conn, project_id)
-                if not resolved_proj:
-                    raise KeyError(f"Project not found: {project_id}")
-                project_id = resolved_proj
-            tid = self._next_seq_id(conn, "task", "t")
-            completed_at = now if status == "done" else None
-            conn.execute(
-                "INSERT INTO tasks "
-                "(id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at, completed_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
+            existing_tid = self._find_task_by_client_request_id(conn, req_id or None)
+            if existing_tid is None:
+                if project_id:
+                    resolved_proj = self._resolve_project_id(conn, project_id)
+                    if not resolved_proj:
+                        raise KeyError(f"Project not found: {project_id}")
+                    project_id = resolved_proj
+                tid = self._next_seq_id(conn, "task", "t")
+                completed_at = now if status == "done" else None
+                conn.execute(
+                    "INSERT INTO tasks "
+                    "(id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at, completed_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        tid,
+                        project_id,
+                        title,
+                        "",
+                        resolved_scope,
+                        status,
+                        norm_priority,
+                        due_at,
+                        defer_until,
+                        _dumps_json(meta),
+                        now,
+                        now,
+                        completed_at,
+                    ),
+                )
+                self._log(
+                    conn,
+                    "task",
                     tid,
-                    project_id,
-                    title,
-                    "",
-                    resolved_scope,
-                    status,
-                    norm_priority,
-                    due_at,
-                    defer_until,
-                    _dumps_json(meta),
-                    now,
-                    now,
-                    completed_at,
-                ),
-            )
-            self._log(
-                conn,
-                "task",
-                tid,
-                "created",
-                actor=actor,
-                details={"title": title, "project_id": project_id, "scope": resolved_scope},
-            )
-        return self.get_task(tid)  # type: ignore[return-value]
+                    "created",
+                    actor=actor,
+                    details={"title": title, "project_id": project_id, "scope": resolved_scope},
+                )
+        return self.get_task(existing_tid or tid)  # type: ignore[return-value]
 
     def create_task_graph(
         self,
@@ -1171,17 +1194,23 @@ class HouseholdEngine:
         tags: list[str] | str | None = None,
         metadata: dict[str, Any] | None = None,
         blockers: list[dict[str, Any]] | None = None,
+        client_request_id: str | None = None,
         actor: str = "Shared",
     ) -> dict[str, Any]:
         """Atomically create a task along with staged blockers (including new prerequisite tasks).
 
         Uses sequential ``t-N`` / ``d-N`` IDs assigned server-side inside one SQLite
         transaction. A blocker with ``dep_type == "task_new"`` creates a prerequisite
-        task first and links the new parent task to it.
+        task first and links the new parent task to it. Idempotent on ``client_request_id``.
         """
         resolved_scope = scope if scope is not None else default_scope_for_actor(actor)
         norm_priority = normalize_priority(priority, allow_inherit=True)
         meta = dict(metadata or {})
+        req_id = str(client_request_id or meta.get("client_request_id") or "").strip()[:128]
+        if req_id:
+            meta["client_request_id"] = req_id
+        else:
+            meta.pop("client_request_id", None)
         self._fold_description_into_meta(description, meta)
         if place is not None:
             norm_task_place = normalize_task_place(place)
@@ -1221,6 +1250,34 @@ class HouseholdEngine:
 
         now_iso = utc_now_iso()
         prereq_ids: list[str] = []
+        existing_tid: str | None = None
+        with self._conn() as conn:
+            existing_tid = self._find_task_by_client_request_id(conn, req_id or None)
+            if existing_tid is not None:
+                dep_rows = conn.execute(
+                    "SELECT target_task_id FROM dependencies WHERE task_id = ? AND dep_type = 'task' AND target_task_id IS NOT NULL",
+                    (existing_tid,),
+                ).fetchall()
+                existing_prereq_ids = [str(r["target_task_id"]) for r in dep_rows]
+                tid = existing_tid
+            else:
+                existing_prereq_ids = []
+        if existing_tid is not None:
+            existing_task = self.get_task(existing_tid)
+            existing_prereqs: list[TaskDict] = []
+            if existing_prereq_ids:
+                now_dt = utc_now()
+                with self._conn() as conn:
+                    p_rows = conn.execute(
+                        "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "
+                        "p.status AS project_status, p.priority AS project_priority, "
+                        "p.metadata AS project_metadata "
+                        "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id "
+                        f"WHERE t.id IN ({','.join('?' for _ in existing_prereq_ids)}) ORDER BY t.rowid ASC",
+                        existing_prereq_ids,
+                    ).fetchall()
+                    existing_prereqs = [self._enrich_task(conn, r, now_dt) for r in p_rows]
+            return {"task": existing_task, "created_prereqs": existing_prereqs, "idempotent_replay": True}
         with self._conn() as conn:
             resolved_proj: str | None = None
             if project_id:
