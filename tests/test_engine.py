@@ -910,7 +910,7 @@ def test_dependency_counter_consistency_collision_skip_and_concurrency(tmp_path:
     conn = connect(db_path)
     try:
         rows = {r["name"]: r["value"] for r in conn.execute("SELECT name, value FROM counters").fetchall()}
-        assert "dep" not in rows
+        assert set(rows) <= {"project", "task", "dependency"}
         assert rows["dependency"] == 6
     finally:
         conn.close()
