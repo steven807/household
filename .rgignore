@@ -1,0 +1,10 @@
+# Keep generated bundles, dependencies, lockfiles, and runtime data out of search/ripgrep results
+src/household/static/ui/dist/
+node_modules/
+package-lock.json
+uv.lock
+data/
+exports/
+.venv/
+.mypy_cache/
+.pytest_cache/
