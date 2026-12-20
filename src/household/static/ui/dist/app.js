@@ -2606,41 +2606,32 @@
       if (!app.placesEnabled || !slug) return "";
       return `<span class="badge badge-neutral" title="Place requirement">\u{1F4CD} ${escapeHtml(placeLabel(slug))}</span>`;
     }
-    function isTaskHiddenByPlace(t) {
-      if (!app.placesEnabled || app.placeShowAll) return false;
+    function isTaskAway(t) {
+      if (!app.placesEnabled) return false;
       const req = t.effective_place || null;
       if (!req) return false;
       const entry = getViewerPresence(req);
       if (!entry) return false;
       return !entry.present;
     }
-    function syncPlaceFilterBanner(hiddenCount) {
+    function isTaskHiddenByPlace(t) {
+      return !app.placeShowAll && isTaskAway(t);
+    }
+    function syncPlaceFilterBanner(awayCount) {
       const banner = maybeById("place-filter-banner");
       const textEl = maybeById("place-filter-text");
       const btnEl = maybeById("place-filter-toggle-btn");
       if (!banner || !textEl || !btnEl) return;
-      if (!app.placesEnabled) {
+      if (!app.placesEnabled || awayCount <= 0) {
         banner.style.display = "none";
         return;
       }
       banner.style.display = "block";
-      const places = getConfiguredPlaces();
-      const parts = places.map((pl) => {
-        const entry = getViewerPresence(pl.slug);
-        if (!entry) return `${pl.label}: unknown`;
-        return `${pl.label}: ${entry.present ? "here" : "away"}`;
-      });
       if (app.placeShowAll) {
-        textEl.textContent = `${parts.join(" \xB7 ")} \xB7 Showing all`;
-        btnEl.textContent = "Auto filter";
-      } else if (hiddenCount > 0) {
-        textEl.textContent = `${parts.join(" \xB7 ")} \xB7 ${hiddenCount} hidden`;
-        btnEl.textContent = "Show all";
-      } else if (places.every((pl) => !getViewerPresence(pl.slug))) {
-        textEl.textContent = "Location unknown \u2014 showing all";
-        btnEl.textContent = "Show all";
+        textEl.textContent = `Showing ${awayCount} away task${awayCount === 1 ? "" : "s"}`;
+        btnEl.textContent = "Hide";
       } else {
-        textEl.textContent = `${parts.join(" \xB7 ")} \xB7 Auto filter on`;
+        textEl.textContent = `${awayCount} away task${awayCount === 1 ? "" : "s"} hidden`;
         btnEl.textContent = "Show all";
       }
     }
@@ -2937,9 +2928,10 @@
     syncInlineQuickAdd(null);
     if (app.activeTab === "next") {
       const scopeMatched = nextList.filter(matchScope);
+      const awayCount = scopeMatched.filter(isTaskAway).length;
       const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
       const hiddenCount = scopeMatched.length - nextVisible.length;
-      syncPlaceFilterBanner(hiddenCount);
+      syncPlaceFilterBanner(awayCount);
       const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
       if (!nextVisible.length && isBrandNew) {
         content.innerHTML = `<div class="empty">No tasks yet \u2014 tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough \u2192</button></div></div>`;
