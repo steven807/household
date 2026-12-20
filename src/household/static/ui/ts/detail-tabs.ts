@@ -916,7 +916,7 @@ export async function quickCreateBlockerTask(): Promise<void> {
   }
   const projId = selectEl("d-project").value || null;
   const scopeVal = selectEl("d-scope").value || app.activeUser;
-  const priorityVal = inputEl("d-priority").value || "inherit";
+  const priorityVal = selectEl("d-priority").value || "inherit";
   const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
   const newTaskPayload: Record<string, unknown> = {
     title,

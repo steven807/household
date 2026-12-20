@@ -343,25 +343,27 @@
 
           <!-- Task quick properties (always visible) -->
           <div id="d-task-quick-props">
-            <input id="d-priority" type="hidden" value="inherit" />
-            <div id="d-prio-seg" class="prio-seg" role="group" aria-label="Priority">
-              <button type="button" class="prio-btn prio-low" data-prio="low" onclick="setDetailPriority('low')">Low</button>
-              <button type="button" class="prio-btn prio-medium" data-prio="medium" onclick="setDetailPriority('medium')">Medium</button>
-              <button type="button" class="prio-btn prio-high" data-prio="high" onclick="setDetailPriority('high')">High</button>
-              <button id="d-prio-project-btn" type="button" class="prio-btn prio-medium" data-prio="inherit" style="display:none;" onclick="setDetailPriority('inherit')">Project (Med)</button>
-            </div>
             <div class="quick-props">
-              <div class="qp-item">
+              <div id="d-scope-wrap" class="qp-item">
                 <label for="d-scope">Who</label>
                 <select id="d-scope" onchange="setDetailScopeTouched(true)"></select>
               </div>
-              <div class="qp-item">
-                <label for="d-due">Due by</label>
-                <input id="d-due" type="date" />
+              <div id="d-prio-wrap" class="qp-item">
+                <label for="d-priority">Priority</label>
+                <select id="d-priority">
+                  <option value="inherit">Project (Med)</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
               </div>
-              <div class="qp-item" style="grid-column:1 / -1;">
+              <div id="d-project-wrap" class="qp-item">
                 <label for="d-project">Project / List</label>
                 <select id="d-project" onchange="onDetailProjectChange()"><option value="">None</option></select>
+              </div>
+              <div id="d-due-wrap" class="qp-item">
+                <label for="d-due">Due by</label>
+                <input id="d-due" type="date" />
               </div>
               <div id="d-place-wrap" class="qp-item" style="display:none;grid-column:1 / -1;">
                 <label for="d-place">Place</label>
@@ -405,7 +407,7 @@
 
           <!-- Tab 2: Checklist -->
           <div id="d-pane-checklist" class="detail-pane">
-            <div id="d-checklist-mode-seg" class="detail-tabs" style="grid-template-columns:repeat(2,1fr);margin-bottom:10px;" role="group" aria-label="Checklist mode">
+            <div id="d-checklist-mode-seg" class="detail-tabs sub-pills" role="group" aria-label="Checklist mode">
               <button type="button" class="detail-tab active" data-cmode="unordered" onclick="toggleChecklistOrdered(false)">• List</button>
               <button type="button" class="detail-tab" data-cmode="ordered" onclick="toggleChecklistOrdered(true)">1. Steps</button>
             </div>
@@ -422,7 +424,7 @@
           <!-- Tab 3: Blockers -->
           <div id="d-pane-blockers" class="detail-pane">
             <input id="b-type" type="hidden" value="task" />
-            <div id="b-type-seg" class="detail-tabs" style="grid-template-columns:repeat(3,1fr);margin-bottom:10px;" role="group" aria-label="Blocker type">
+            <div id="b-type-seg" class="detail-tabs sub-pills" role="group" aria-label="Blocker type">
               <button type="button" class="detail-tab active" data-btype="task" onclick="setBlockerType('task')">Task</button>
               <button type="button" class="detail-tab" data-btype="date" onclick="setBlockerType('date')">Date</button>
               <button type="button" class="detail-tab" data-btype="email" onclick="setBlockerType('email')">Email</button>

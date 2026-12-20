@@ -743,6 +743,32 @@
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
 
+    .detail-tabs.sub-pills {
+      display: inline-flex;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      margin-bottom: 10px;
+    }
+
+    .detail-tabs.sub-pills .detail-tab {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .detail-tabs.sub-pills .detail-tab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+      box-shadow: none;
+    }
+
     .detail-tab .tab-dot {
       display: inline-block;
       width: 6px;

@@ -89,16 +89,37 @@ export function syncPlaceControls(
   }
 }
 
+function syncListItemChrome(isListItem: boolean): void {
+  const prioWrap = maybeById("d-prio-wrap");
+  const dueWrap = maybeById("d-due-wrap");
+  if (prioWrap) prioWrap.style.display = isListItem ? "none" : "block";
+  if (dueWrap) dueWrap.style.display = isListItem ? "none" : "block";
+  const projLabel = document.querySelector<HTMLLabelElement>('label[for="d-project"]');
+  if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
+  const tabsBar = maybeById("d-tabs");
+  if (tabsBar) tabsBar.style.gridTemplateColumns = isListItem ? "repeat(2, 1fr)" : "repeat(4, 1fr)";
+  const blockersTab = document.querySelector<HTMLButtonElement>('#d-tabs .detail-tab[data-dtab="blockers"]');
+  const scheduleTab = document.querySelector<HTMLButtonElement>('#d-tabs .detail-tab[data-dtab="schedule"]');
+  if (blockersTab) blockersTab.style.display = isListItem ? "none" : "";
+  if (scheduleTab) scheduleTab.style.display = isListItem ? "none" : "";
+  if (isListItem && (detailState.activeTab === "blockers" || detailState.activeTab === "schedule")) {
+    setDetailTab("notes");
+  }
+}
+
 export function onDetailProjectChange(): void {
   syncPriorityInheritLabel();
   syncPlaceControls();
+  const projId = selectEl("d-project").value;
+  const inList = isListProject(projId);
+  if (detailState.target && detailState.target.kind === "task") {
+    syncListItemChrome(inList);
+  }
   if (detailState.target && detailState.target.mode === "create") {
-    const projId = selectEl("d-project").value;
     if (!detailScopeTouched) {
       selectEl("d-scope").value = defaultScopeForProject(projId);
     }
     if (detailState.target.kind === "task") {
-      const inList = isListProject(projId);
       const taskOpt = selectEl("d-kind").querySelector<HTMLOptionElement>('option[value="task"]');
       if (taskOpt) taskOpt.textContent = inList ? "Item" : "Task";
       byId("detail-heading").textContent = "Add";
@@ -108,35 +129,36 @@ export function onDetailProjectChange(): void {
 }
 
 export function setDetailPriority(val: string): void {
-  inputEl("d-priority").value = val || "inherit";
+  const sel = selectEl("d-priority");
+  const projId = selectEl("d-project").value;
+  const desired = val || "inherit";
   syncPriorityInheritLabel();
+  sel.value = !projId && desired === "inherit" ? "medium" : desired;
 }
 
 export function syncPriorityInheritLabel(): void {
   const projId = selectEl("d-project").value;
-  const cur = inputEl("d-priority").value || "inherit";
-  const projBtn = maybeById("d-prio-project-btn");
+  const sel = selectEl("d-priority");
+  const inheritOpt = sel.querySelector<HTMLOptionElement>('option[value="inherit"]');
   let projPrio = "medium";
   if (projId) {
     const proj = (app.stateCache.projects || []).find((p) => p.id === projId);
     projPrio = (proj && proj.priority ? proj.priority : "medium").toLowerCase();
   }
-  if (projBtn) {
+  if (inheritOpt) {
     if (projId) {
       const shortLabel = projPrio === "high" ? "High" : projPrio === "low" ? "Low" : "Med";
-      projBtn.textContent = `Project (${shortLabel})`;
-      projBtn.style.display = "block";
-      projBtn.classList.remove("prio-low", "prio-medium", "prio-high");
-      projBtn.classList.add(`prio-${projPrio}`);
+      inheritOpt.textContent = `Project (${shortLabel})`;
+      inheritOpt.hidden = false;
+      inheritOpt.disabled = false;
     } else {
-      projBtn.style.display = "none";
+      inheritOpt.hidden = true;
+      inheritOpt.disabled = true;
+      if (sel.value === "inherit") {
+        sel.value = "medium";
+      }
     }
   }
-  // When there is no project, an 'inherit' value evaluates to Medium -> highlight Medium cleanly
-  const visualVal = !projId && cur === "inherit" ? "medium" : cur;
-  document.querySelectorAll<HTMLButtonElement>("#d-prio-seg .prio-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.prio === visualVal);
-  });
 }
 
 let notesEditing = true;
@@ -210,6 +232,7 @@ export function syncUnifiedKind(): void {
     const inList = isListProject(selectEl("d-project").value);
     if (taskOpt) taskOpt.textContent = inList ? "Item" : "Task";
     textareaEl("d-title").placeholder = inList ? "Item name" : "What needs to happen?";
+    syncListItemChrome(inList);
   }
   byId("d-task-quick-props").style.display = isProjLike ? "none" : "block";
   byId("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
@@ -280,6 +303,7 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
   setDetailPriority("inherit");
   syncPlaceControls("inherit", "");
+  syncListItemChrome(isListProject(inferredProjectId));
   inputEl("d-defer").value = "";
   inputEl("d-due").value = "";
   inputEl("d-remind").value = "";
@@ -386,6 +410,7 @@ export function openDetailModal(
     selectEl("d-scope").value = taskItem.scope || app.activeUser;
     setDetailPriority(taskItem.priority || "inherit");
     syncPlaceControls(taskItem.place || "inherit", null);
+    syncListItemChrome(isListTask);
     inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
     inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
     inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
@@ -851,7 +876,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
         description,
         project_id: projVal,
         scope: selectEl("d-scope").value,
-        priority: inputEl("d-priority").value,
+        priority: selectEl("d-priority").value,
         ...taskPlacePatch,
         due_at: dueVal,
         defer_until: deferVal,
@@ -921,7 +946,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
           description,
           project_id: projVal,
           scope: selectEl("d-scope").value,
-          priority: inputEl("d-priority").value,
+          priority: selectEl("d-priority").value,
           due_at: dueVal,
           defer_until: deferVal,
           recurrence: recVal,
@@ -953,7 +978,7 @@ export async function submitDetailForm(e: Event): Promise<void> {
       project_id: projVal,
       clear_project: !projVal,
       scope: selectEl("d-scope").value,
-      priority: inputEl("d-priority").value,
+      priority: selectEl("d-priority").value,
       ...taskPlacePatch,
       due_at: dueVal,
       clear_due_at: !dueVal,
