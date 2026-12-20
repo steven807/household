@@ -4585,8 +4585,8 @@
   function syncPlaceControls(taskPlaceVal = null, projectPlaceVal = null) {
     const dWrap = maybeById("d-place-wrap");
     const dpWrap = maybeById("dp-place-wrap");
-    if (dWrap) dWrap.style.display = app.placesEnabled ? "flex" : "none";
-    if (dpWrap) dpWrap.style.display = app.placesEnabled ? "flex" : "none";
+    if (dWrap) dWrap.style.display = app.placesEnabled ? "block" : "none";
+    if (dpWrap) dpWrap.style.display = app.placesEnabled ? "block" : "none";
     if (!app.placesEnabled) return;
     const places = getConfiguredPlaces();
     const dpSel = document.getElementById("dp-place");
