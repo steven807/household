@@ -377,8 +377,15 @@
                 <select id="d-project" onchange="onDetailProjectChange()"><option value="">None</option></select>
               </div>
               <div id="d-due-wrap" class="qp-item">
-                <label for="d-due">Due by</label>
-                <input id="d-due" type="date" />
+                <div class="qp-label-row">
+                  <label for="d-due">Due by</label>
+                  <button type="button" class="qp-link-btn" onclick="setDetailDueQuick(1)">Tomorrow</button>
+                </div>
+                <input id="d-due" type="date" oninput="onDetailDueChange()" onchange="onDetailDueChange()" />
+                <label id="d-hide-until-due-wrap" class="qp-check-row" style="display:none;">
+                  <input id="d-hide-until-due" type="checkbox" onchange="onToggleHideUntilDue(this.checked)" />
+                  <span>Hide until due</span>
+                </label>
               </div>
               <div id="d-place-wrap" class="qp-item" style="display:none;grid-column:1 / -1;">
                 <label for="d-place">Place</label>
@@ -479,8 +486,11 @@
           <!-- Tab 4: Schedule -->
           <div id="d-pane-schedule" class="detail-pane">
             <div class="field">
-              <label for="d-defer">Hide until</label>
-              <input id="d-defer" type="date" onchange="updateDetailTabBadges()" />
+              <div class="qp-label-row" style="margin-bottom:4px;">
+                <label for="d-defer" style="margin:0;">Hide until</label>
+                <button id="d-defer-same-btn" type="button" class="qp-link-btn" style="display:none;" onclick="copyDueToDefer()">Same as due</button>
+              </div>
+              <input id="d-defer" type="date" oninput="onDetailDeferChange()" onchange="onDetailDeferChange()" />
             </div>
             <div class="field">
               <label for="d-remind">Remind me at</label>

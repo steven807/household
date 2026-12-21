@@ -5028,6 +5028,79 @@
     }
     byId("confirm-modal").classList.add("open");
   }
+  function localYmdOffset(days) {
+    const d = /* @__PURE__ */ new Date();
+    d.setDate(d.getDate() + days);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+  function syncHideUntilDueUI() {
+    const dueEl = maybeInputEl("d-due");
+    const deferEl = maybeInputEl("d-defer");
+    const wrap = maybeById("d-hide-until-due-wrap");
+    const cb = maybeInputEl("d-hide-until-due");
+    const sameBtn = maybeById("d-defer-same-btn");
+    if (!dueEl || !deferEl) return;
+    const due = dueEl.value;
+    const defer = deferEl.value;
+    if (wrap) wrap.style.display = due ? "flex" : "none";
+    if (cb) cb.checked = Boolean(due && defer === due);
+    if (sameBtn) sameBtn.style.display = due && defer !== due ? "inline" : "none";
+  }
+  function setDetailDueQuick(days) {
+    const dueEl = maybeInputEl("d-due");
+    if (!dueEl) return;
+    const cb = maybeInputEl("d-hide-until-due");
+    const deferEl = maybeInputEl("d-defer");
+    const prevDue = dueEl.value;
+    const wasSynced = Boolean(cb?.checked || prevDue && deferEl && deferEl.value === prevDue);
+    const nextDue = localYmdOffset(days);
+    dueEl.value = nextDue;
+    if (wasSynced && deferEl) {
+      deferEl.value = nextDue;
+    }
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
+  function onDetailDueChange() {
+    const dueEl = maybeInputEl("d-due");
+    const deferEl = maybeInputEl("d-defer");
+    const cb = maybeInputEl("d-hide-until-due");
+    if (!dueEl || !deferEl) return;
+    const due = dueEl.value;
+    if (cb?.checked) {
+      deferEl.value = due;
+    }
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
+  function onToggleHideUntilDue(checked) {
+    const dueEl = maybeInputEl("d-due");
+    const deferEl = maybeInputEl("d-defer");
+    if (!dueEl || !deferEl) return;
+    const due = dueEl.value;
+    if (checked && due) {
+      deferEl.value = due;
+    } else if (!checked && due && deferEl.value === due) {
+      deferEl.value = "";
+    }
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
+  function onDetailDeferChange() {
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
+  function copyDueToDefer() {
+    const dueEl = maybeInputEl("d-due");
+    const deferEl = maybeInputEl("d-defer");
+    if (!dueEl || !deferEl || !dueEl.value) return;
+    deferEl.value = dueEl.value;
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
   function onDetailProjectChange() {
     syncPriorityInheritLabel();
     syncPlaceControls();
@@ -5196,6 +5269,7 @@
     syncListItemChrome(isListProject(inferredProjectId));
     inputEl("d-defer").value = "";
     inputEl("d-due").value = "";
+    syncHideUntilDueUI();
     inputEl("d-remind").value = "";
     writeRepeatToForm("d", null);
     const lastDoneRow = maybeById("d-last-done-row");
@@ -5281,6 +5355,7 @@
       syncListItemChrome(isListTask);
       inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
       inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
+      syncHideUntilDueUI();
       inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
       writeRepeatToForm("d", taskItem.recurrence);
       const lastDoneRow = maybeById("d-last-done-row");
@@ -7626,6 +7701,11 @@
     syncUnifiedKind,
     onDetailProjectChange,
     onDetailProjectTypeChange,
+    setDetailDueQuick,
+    onDetailDueChange,
+    onToggleHideUntilDue,
+    onDetailDeferChange,
+    copyDueToDefer,
     setDetailPriority,
     setDetailScopeTouched,
     setDetailTab,
