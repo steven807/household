@@ -494,7 +494,10 @@
             </div>
             <div class="field">
               <label for="d-remind">Remind me at</label>
-              <input id="d-remind" type="datetime-local" onchange="updateDetailTabBadges()" />
+              <input id="d-remind" type="datetime-local" oninput="onDetailRemindChange()" onchange="onDetailRemindChange()" />
+              <div id="d-remind-warn" style="display:none;margin-top:6px;padding:7px 9px;border-radius:8px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);font-size:12px;line-height:1.35;">
+                Push alerts aren't enabled on this device — turn them on in <strong>⚙ Preferences → Notifications</strong> to receive reminders here.
+              </div>
             </div>
             <div class="field">
               <label for="d-repeat-freq">Repeat</label>

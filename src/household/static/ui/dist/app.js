@@ -4927,6 +4927,7 @@
 
   // src/household/static/ui/ts/detail-modal.ts
   var detailScopeTouched = false;
+  var detailInitialRemindValue = "";
   function setDetailScopeTouched(val) {
     detailScopeTouched = val;
   }
@@ -5142,6 +5143,23 @@
     syncHideUntilDueUI();
     updateDetailTabBadges();
   }
+  async function syncRemindWarningUI() {
+    const warnEl = maybeById("d-remind-warn");
+    const remindEl = maybeInputEl("d-remind");
+    if (!warnEl || !remindEl) return;
+    const val = remindEl.value.trim();
+    if (!val) {
+      warnEl.style.display = "none";
+      return;
+    }
+    const hasSub = await hasLocalPushSubscription();
+    if (remindEl.value.trim() !== val) return;
+    warnEl.style.display = hasSub ? "none" : "block";
+  }
+  function onDetailRemindChange() {
+    updateDetailTabBadges();
+    syncRemindWarningUI();
+  }
   function onDetailProjectChange() {
     syncPriorityInheritLabel();
     syncPlaceControls();
@@ -5312,6 +5330,8 @@
     inputEl("d-due").value = "";
     syncHideUntilDueUI();
     inputEl("d-remind").value = "";
+    detailInitialRemindValue = "";
+    syncRemindWarningUI();
     writeRepeatToForm("d", null);
     const lastDoneRow = maybeById("d-last-done-row");
     if (lastDoneRow) lastDoneRow.style.display = "none";
@@ -5397,7 +5417,10 @@
       inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
       inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
       syncHideUntilDueUI();
-      inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
+      const remindInputVal = isoToLocalInputValue(taskItem.remind_at);
+      inputEl("d-remind").value = remindInputVal;
+      detailInitialRemindValue = remindInputVal;
+      syncRemindWarningUI();
       writeRepeatToForm("d", taskItem.recurrence);
       const lastDoneRow = maybeById("d-last-done-row");
       const lastDoneText = maybeById("d-last-done-text");
@@ -5926,7 +5949,17 @@
       commitPendingTagInput();
       const dueVal = inputEl("d-due").value || null;
       const deferVal = inputEl("d-defer").value || null;
-      const remVal = localInputValueToIso(inputEl("d-remind").value);
+      const rawRemindInput = inputEl("d-remind").value.trim();
+      const remVal = localInputValueToIso(rawRemindInput);
+      if (rawRemindInput && rawRemindInput !== detailInitialRemindValue) {
+        const hasSub = await hasLocalPushSubscription();
+        if (!hasSub) {
+          const proceed = confirm(
+            "Push alerts aren't enabled on this device, so you may not receive this reminder here.\n\nSave anyway?"
+          );
+          if (!proceed) return false;
+        }
+      }
       const projVal = selectEl("d-project").value || null;
       const recVal = readRepeatFromForm("d");
       const draftBlocker = buildPendingBlockerPayload();
@@ -6323,6 +6356,20 @@
       out[i] = raw.charCodeAt(i);
     }
     return out;
+  }
+  async function hasLocalPushSubscription() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return false;
+    }
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (!sub) return false;
+      if ("Notification" in window && Notification.permission !== "granted") return false;
+      return true;
+    } catch {
+      return false;
+    }
   }
   async function updateAlertButtonState() {
     const btn = maybeById("alerts-btn");
@@ -7746,6 +7793,7 @@
     onDetailDueChange,
     onToggleHideUntilDue,
     onDetailDeferChange,
+    onDetailRemindChange,
     copyDueToDefer,
     setDetailPriority,
     setDetailScopeTouched,

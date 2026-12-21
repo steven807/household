@@ -1,5 +1,6 @@
 /** Unified Create/Edit detail modal for Tasks and Projects, plus delete/confirm dialogs. */
 
+import { hasLocalPushSubscription } from "./agent-live";
 import { clearBlocker, refresh, reopenTask, updateProjectField } from "./actions";
 import {
   blockerPreviewLabel,
@@ -39,6 +40,7 @@ import { api, applyOutboxToView, enqueueAction, isConnectivityError, setOffline 
 import type { ApiError, Project, Task } from "./types";
 
 let detailScopeTouched = false;
+let detailInitialRemindValue = "";
 
 export function setDetailScopeTouched(val: boolean): void {
   detailScopeTouched = val;
@@ -286,6 +288,25 @@ export function copyDueToDefer(): void {
   updateDetailTabBadges();
 }
 
+async function syncRemindWarningUI(): Promise<void> {
+  const warnEl = maybeById("d-remind-warn");
+  const remindEl = maybeInputEl("d-remind");
+  if (!warnEl || !remindEl) return;
+  const val = remindEl.value.trim();
+  if (!val) {
+    warnEl.style.display = "none";
+    return;
+  }
+  const hasSub = await hasLocalPushSubscription();
+  if (remindEl.value.trim() !== val) return;
+  warnEl.style.display = hasSub ? "none" : "block";
+}
+
+export function onDetailRemindChange(): void {
+  updateDetailTabBadges();
+  syncRemindWarningUI();
+}
+
 export function onDetailProjectChange(): void {
   syncPriorityInheritLabel();
   syncPlaceControls();
@@ -490,6 +511,8 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   inputEl("d-due").value = "";
   syncHideUntilDueUI();
   inputEl("d-remind").value = "";
+  detailInitialRemindValue = "";
+  syncRemindWarningUI();
   writeRepeatToForm("d", null);
   const lastDoneRow = maybeById("d-last-done-row");
   if (lastDoneRow) lastDoneRow.style.display = "none";
@@ -598,7 +621,10 @@ export function openDetailModal(
     inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
     inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
     syncHideUntilDueUI();
-    inputEl("d-remind").value = isoToLocalInputValue(taskItem.remind_at);
+    const remindInputVal = isoToLocalInputValue(taskItem.remind_at);
+    inputEl("d-remind").value = remindInputVal;
+    detailInitialRemindValue = remindInputVal;
+    syncRemindWarningUI();
     writeRepeatToForm("d", taskItem.recurrence);
     const lastDoneRow = maybeById("d-last-done-row");
     const lastDoneText = maybeById("d-last-done-text");
@@ -1173,7 +1199,17 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
     commitPendingTagInput();
     const dueVal = inputEl("d-due").value || null;
     const deferVal = inputEl("d-defer").value || null;
-    const remVal = localInputValueToIso(inputEl("d-remind").value);
+    const rawRemindInput = inputEl("d-remind").value.trim();
+    const remVal = localInputValueToIso(rawRemindInput);
+    if (rawRemindInput && rawRemindInput !== detailInitialRemindValue) {
+      const hasSub = await hasLocalPushSubscription();
+      if (!hasSub) {
+        const proceed = confirm(
+          "Push alerts aren't enabled on this device, so you may not receive this reminder here.\n\nSave anyway?"
+        );
+        if (!proceed) return false;
+      }
+    }
     const projVal = selectEl("d-project").value || null;
     const recVal = readRepeatFromForm("d");
     const draftBlocker = buildPendingBlockerPayload();

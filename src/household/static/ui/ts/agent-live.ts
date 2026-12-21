@@ -237,6 +237,21 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+export async function hasLocalPushSubscription(): Promise<boolean> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return false;
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub) return false;
+    if ("Notification" in window && Notification.permission !== "granted") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function updateAlertButtonState(): Promise<void> {
   const btn = maybeById("alerts-btn");
   const disableBtn = maybeById("alerts-disable-btn");
