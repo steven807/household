@@ -2742,7 +2742,7 @@
               ${(t.blockers || []).map(
           (b) => `
                 <div class="blocker-item">
-                  <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}</span>
+                  <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, true)}${blockerStateNoteHtml(b)}</span>
                   ${blockerDeadEndWaiveBtn(b)}
                 </div>
               `
@@ -3763,6 +3763,14 @@
     }
     return notes.join("");
   }
+  function blockerLabelHtml(b, stopPropagation = false) {
+    const descHtml = escapeHtml(b.description);
+    if (b.dep_type === "task" && b.target_task_id && b.target_status !== "missing") {
+      const stop = stopPropagation ? "event.stopPropagation(); " : "";
+      return `<span class="blocker-link" role="button" tabindex="0" onclick="${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); ${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}'); }">${descHtml}</span>`;
+    }
+    return descHtml;
+  }
   function blockerDeadEndWaiveBtn(b) {
     if (!b || !b.id || b.dep_type !== "task") return "";
     if (b.target_status !== "cancelled" && b.target_status !== "missing") return "";
@@ -4498,7 +4506,7 @@
       const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeHtml(b.source_query).replace(/'/g, "\\'")}')">Test</button>` : "") : "";
       return `
       <div class="checklist-row" style="align-items:flex-start;">
-        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
+        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, false)}${blockerStateNoteHtml(b)}${queryLine}</span>
         <div style="display:flex;gap:4px;flex-shrink:0;">
           ${emailBtns}
           ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">\xD7</button>` : ""}

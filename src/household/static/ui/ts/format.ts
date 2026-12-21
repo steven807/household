@@ -407,6 +407,15 @@ export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
   return notes.join("");
 }
 
+export function blockerLabelHtml(b: Dependency, stopPropagation = false): string {
+  const descHtml = escapeHtml(b.description);
+  if (b.dep_type === "task" && b.target_task_id && b.target_status !== "missing") {
+    const stop = stopPropagation ? "event.stopPropagation(); " : "";
+    return `<span class="blocker-link" role="button" tabindex="0" onclick="${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); ${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}'); }">${descHtml}</span>`;
+  }
+  return descHtml;
+}
+
 export function blockerDeadEndWaiveBtn(b: Dependency | null | undefined): string {
   if (!b || !b.id || b.dep_type !== "task") return "";
   if (b.target_status !== "cancelled" && b.target_status !== "missing") return "";

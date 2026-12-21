@@ -5,6 +5,7 @@ import { sendAgentMessage } from "./agent-live";
 import { closeDetailModal, isDetailDirty, openClearBlockerConfirm, openDirtyExternalActionConfirm } from "./detail-modal";
 import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, selectEl, textareaEl } from "./dom";
 import {
+  blockerLabelHtml,
   blockerStateNoteHtml,
   blockerTypeIcon,
   collectKnownTags,
@@ -721,7 +722,7 @@ export function renderDetailBlockersRows(): void {
           : "";
       return `
       <div class="checklist-row" style="align-items:flex-start;">
-        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}${queryLine}</span>
+        <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, false)}${blockerStateNoteHtml(b)}${queryLine}</span>
         <div style="display:flex;gap:4px;flex-shrink:0;">
           ${emailBtns}
           ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">×</button>` : ""}

@@ -747,6 +747,16 @@
       text-decoration: underline;
     }
 
+    .blocker-link {
+      color: var(--accent-text);
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .blocker-link:hover {
+      text-decoration: underline;
+    }
+
     .qp-item label.qp-check-row {
       display: flex;
       align-items: center;

@@ -4,6 +4,7 @@ import { syncInlineQuickAdd } from "./actions";
 import { byId, maybeById, maybeInputEl } from "./dom";
 import {
   blockerDeadEndWaiveBtn,
+  blockerLabelHtml,
   blockerStateNoteHtml,
   blockerTypeIcon,
   cardPriorityClass,
@@ -188,7 +189,7 @@ export function render(): void {
                 .map(
                   (b) => `
                 <div class="blocker-item">
-                  <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${escapeHtml(b.description)}${blockerStateNoteHtml(b)}</span>
+                  <span>${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, true)}${blockerStateNoteHtml(b)}</span>
                   ${blockerDeadEndWaiveBtn(b)}
                 </div>
               `
