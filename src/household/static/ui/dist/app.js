@@ -2631,7 +2631,7 @@
           hasTask = true;
         } else if (dt === "email" || dt === "external") {
           hasEmail = true;
-        } else if (dt === "date") {
+        } else if (dt === "date" || dt === "defer") {
           const u = String(b.unlock_at || "").trim();
           if (u && (!latestUnlock || u > latestUnlock)) {
             latestUnlock = u;
@@ -4034,7 +4034,7 @@
     if (schedBtn) {
       const freqVal = maybeById("d-repeat-freq")?.value || "";
       const hasSched = Boolean(
-        maybeInputEl("d-defer")?.value || maybeInputEl("d-remind")?.value || freqVal && freqVal !== "none"
+        maybeInputEl("d-due")?.value || maybeInputEl("d-remind")?.value || freqVal && freqVal !== "none"
       );
       schedBtn.innerHTML = hasSched ? `Schedule<span class="tab-dot"></span>` : "Schedule";
     }
@@ -4966,9 +4966,9 @@
   }
   function syncListItemChrome(isListItem) {
     const prioWrap = maybeById("d-prio-wrap");
-    const dueWrap = maybeById("d-due-wrap");
+    const deferWrap = maybeById("d-defer-wrap");
     if (prioWrap) prioWrap.style.display = isListItem ? "none" : "block";
-    if (dueWrap) dueWrap.style.display = isListItem ? "none" : "block";
+    if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
     const projLabel = document.querySelector('label[for="d-project"]');
     if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
     const tabsBar = maybeById("d-tabs");
@@ -5081,65 +5081,69 @@
   function syncHideUntilDueUI() {
     const dueEl = maybeInputEl("d-due");
     const deferEl = maybeInputEl("d-defer");
-    const wrap = maybeById("d-hide-until-due-wrap");
-    const cb = maybeInputEl("d-hide-until-due");
-    const sameBtn = maybeById("d-defer-same-btn");
+    const wrap = maybeById("d-also-due-wrap");
+    const cb = maybeInputEl("d-also-due");
+    const sameBtn = maybeById("d-due-same-btn");
     if (!dueEl || !deferEl) return;
     const due = dueEl.value;
     const defer = deferEl.value;
-    if (wrap) wrap.style.display = due ? "flex" : "none";
-    if (cb) cb.checked = Boolean(due && defer === due);
-    if (sameBtn) sameBtn.style.display = due && defer !== due ? "inline" : "none";
+    if (wrap) wrap.style.display = defer ? "flex" : "none";
+    if (cb) cb.checked = Boolean(defer && due === defer);
+    if (sameBtn) sameBtn.style.display = defer && due !== defer ? "inline" : "none";
   }
-  function setDetailDueQuick(days) {
-    const dueEl = maybeInputEl("d-due");
-    if (!dueEl) return;
-    const cb = maybeInputEl("d-hide-until-due");
+  function setDetailDeferQuick(days) {
     const deferEl = maybeInputEl("d-defer");
-    const prevDue = dueEl.value;
-    const wasSynced = Boolean(cb?.checked || prevDue && deferEl && deferEl.value === prevDue);
-    const nextDue = localYmdOffset(days);
-    dueEl.value = nextDue;
-    if (wasSynced && deferEl) {
-      deferEl.value = nextDue;
+    if (!deferEl) return;
+    const cb = maybeInputEl("d-also-due");
+    const dueEl = maybeInputEl("d-due");
+    const prevDefer = deferEl.value;
+    const wasSynced = Boolean(cb?.checked || prevDefer && dueEl && dueEl.value === prevDefer);
+    const nextDefer = localYmdOffset(days);
+    deferEl.value = nextDefer;
+    if (wasSynced && dueEl) {
+      dueEl.value = nextDefer;
+    }
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
+  function setBlockerDateQuick(days) {
+    const bDateEl = maybeInputEl("b-date");
+    if (!bDateEl) return;
+    bDateEl.value = localYmdOffset(days);
+  }
+  function onDetailDeferChange() {
+    const dueEl = maybeInputEl("d-due");
+    const deferEl = maybeInputEl("d-defer");
+    const cb = maybeInputEl("d-also-due");
+    if (!dueEl || !deferEl) return;
+    if (cb?.checked) {
+      dueEl.value = deferEl.value;
+    }
+    syncHideUntilDueUI();
+    updateDetailTabBadges();
+  }
+  function onToggleAlsoDue(checked) {
+    const dueEl = maybeInputEl("d-due");
+    const deferEl = maybeInputEl("d-defer");
+    if (!dueEl || !deferEl) return;
+    const defer = deferEl.value;
+    if (checked && defer) {
+      dueEl.value = defer;
+    } else if (!checked && defer && dueEl.value === defer) {
+      dueEl.value = "";
     }
     syncHideUntilDueUI();
     updateDetailTabBadges();
   }
   function onDetailDueChange() {
-    const dueEl = maybeInputEl("d-due");
-    const deferEl = maybeInputEl("d-defer");
-    const cb = maybeInputEl("d-hide-until-due");
-    if (!dueEl || !deferEl) return;
-    const due = dueEl.value;
-    if (cb?.checked) {
-      deferEl.value = due;
-    }
     syncHideUntilDueUI();
     updateDetailTabBadges();
   }
-  function onToggleHideUntilDue(checked) {
+  function copyDeferToDue() {
     const dueEl = maybeInputEl("d-due");
     const deferEl = maybeInputEl("d-defer");
-    if (!dueEl || !deferEl) return;
-    const due = dueEl.value;
-    if (checked && due) {
-      deferEl.value = due;
-    } else if (!checked && due && deferEl.value === due) {
-      deferEl.value = "";
-    }
-    syncHideUntilDueUI();
-    updateDetailTabBadges();
-  }
-  function onDetailDeferChange() {
-    syncHideUntilDueUI();
-    updateDetailTabBadges();
-  }
-  function copyDueToDefer() {
-    const dueEl = maybeInputEl("d-due");
-    const deferEl = maybeInputEl("d-defer");
-    if (!dueEl || !deferEl || !dueEl.value) return;
-    deferEl.value = dueEl.value;
+    if (!dueEl || !deferEl || !deferEl.value) return;
+    dueEl.value = deferEl.value;
     syncHideUntilDueUI();
     updateDetailTabBadges();
   }
@@ -7789,12 +7793,13 @@
     syncUnifiedKind,
     onDetailProjectChange,
     onDetailProjectTypeChange,
-    setDetailDueQuick,
+    setDetailDeferQuick,
+    setBlockerDateQuick,
     onDetailDueChange,
-    onToggleHideUntilDue,
+    onToggleAlsoDue,
     onDetailDeferChange,
     onDetailRemindChange,
-    copyDueToDefer,
+    copyDeferToDue,
     setDetailPriority,
     setDetailScopeTouched,
     setDetailTab,

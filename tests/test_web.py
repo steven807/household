@@ -1492,6 +1492,7 @@ const input = [
     {{ dep_type: "date", status: "pending", unlock_at: "2027-01-20" }},
   ]),
   task("date-mid", [{{ dep_type: "date", status: "pending", unlock_at: "2027-01-10" }}]),
+  task("defer-early", [{{ dep_type: "defer", status: "pending", unlock_at: "2027-01-03" }}]),
   task("email-only", [{{ dep_type: "email", status: "pending" }}]),
   task("task-and-date", [
     {{ dep_type: "date", status: "pending", unlock_at: "2027-03-01" }},
@@ -1518,6 +1519,7 @@ assert.deepEqual(ids, [
   "email-only",
   "ext-and-date",
   "satisfied-task-plus-date",
+  "defer-early",
   "date-mid",
   "multi-date",
   "date-late",

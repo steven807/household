@@ -61,7 +61,7 @@ export function sortBlockedTasks(tasks: Task[]): Task[] {
         hasTask = true;
       } else if (dt === "email" || dt === "external") {
         hasEmail = true;
-      } else if (dt === "date") {
+      } else if (dt === "date" || dt === "defer") {
         const u = String(b.unlock_at || "").trim();
         if (u && (!latestUnlock || u > latestUnlock)) {
           latestUnlock = u;

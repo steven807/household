@@ -171,7 +171,7 @@ export function updateDetailTabBadges(): void {
   if (schedBtn) {
     const freqVal = (maybeById<HTMLSelectElement>("d-repeat-freq")?.value || "");
     const hasSched = Boolean(
-      maybeInputEl("d-defer")?.value ||
+      maybeInputEl("d-due")?.value ||
         maybeInputEl("d-remind")?.value ||
         (freqVal && freqVal !== "none")
     );
