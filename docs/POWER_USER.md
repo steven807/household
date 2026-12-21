@@ -44,14 +44,14 @@ When viewing a specific **Project** or **List**, the inline quick-add bar sits r
 
 ---
 
-## 4. Combine Timing Controls (`Hide until` + `Due by` + `Remind me at`)
+## 4. Combine Timing Controls (`Defer until` + `Due by` + `Remind me at`)
 
 These three fields do distinct jobs and pair well:
 
-- **`Hide until`** *(Schedule tab)*: Keeps a task out of **Next** until the morning it actually becomes actionable.
-- **`Due by`** *(top grid)*: Sets the real deadline. Open tasks overdue, due today, or due tomorrow are automatically boosted to **High** priority — no need to manually flag them High.
-- **`Remind me at`** *(Schedule tab)*: Fires a push notification at an exact date and time.
-- **Repeating chores:** Use **Repeat → After completion** (e.g., HVAC filter, haircut) when the next interval should measure from when you *actually finished* rather than a fixed calendar date, and add **Show early** so upcoming tasks reappear a few days ahead of due.
+- **`Defer until`** *(top grid)*: Keeps a task out of **Next** until the morning it actually becomes actionable — tap **Tomorrow** to clear something off today's list with no fake deadline, or check **Also due then** when it's both deferred and due the same day.
+- **`Due by`** *(Schedule tab)*: Sets the real deadline (with a **Same as defer** shortcut). Open tasks overdue, due today, or due tomorrow are automatically boosted to **High** priority — no need to manually flag them High.
+- **`Remind me at`** *(Schedule tab)*: Fires a push notification at an exact date and time (and warns if push alerts aren't enabled on this device).
+- **Repeating chores:** Use **Repeat → Daily / every N days** (or weekly/monthly/yearly) with **Every `N`** for intervals like *"every 2 days"*. Pick **After completion** when the next interval should measure from when you *actually finished* rather than a fixed calendar date, and add **Show early** so upcoming tasks reappear a few days ahead of due.
 
 ---
 
@@ -69,13 +69,14 @@ Read-only Gmail blockers automatically unblock tasks when a matching reply arriv
 
 - **`Esc`** closes the topmost open dialog or sheet — peeling off nested layers cleanly (tag suggestion dropdown → confirm dialog → detail sheet → Preferences/Help/etc.). Inline handlers (canceling a checklist edit, clearing the filter box) still take precedence on the first `Esc`.
 - **`Enter`** submits inline quick-add items, checklist entries, and blocker forms.
+- **Walk the block chain:** Tap any `task` blocker (on a blocked card or inside **Blockers**) to jump *up* to its prerequisite; tap the **🔓 N** badge to jump *down* to tasks waiting on it.
 
 ---
 
 ## 7. `List` vs. `Project` (and Converting Anytime)
 
 - Use **Lists** (`status: list`) for reference collections (*To Watch*, *Books*, *Restaurants*, *Gift Ideas*) so they stay completely out of **Next**, **Blocked**, and **Morning Briefings**.
-- When editing an item inside a **List**, **Priority**, **Due by**, **Blockers**, and **Schedule** automatically stay hidden.
+- When editing an item inside a **List**, **Priority**, **Defer until**, **Blockers**, and **Schedule** automatically stay hidden.
 - You can convert a **List ↔ Project** anytime in the edit dialog without losing its items.
 
 ---

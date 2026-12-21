@@ -13,10 +13,10 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
 2. **Create your first project**
    - Tap **+ Add** in the top bar.
    - At the top of the sheet, switch the type dropdown from **Task** to **Project**.
-   - Name it (for example, *Weekend Yard Work*), choose **Who** (just you, or `Shared` for the whole household), and tap **Save**.
+   - Name it (for example, *Weekend Yard Work*), choose **Who** (just you, or `Shared` for the whole household), and tap **Create Project**.
 
 3. **Add a couple of tasks — two ways**
-   - **Full form (great when you want a due date or notes):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project / List**, pick a **Due by** date or add a tag like `#errands`, and optionally jot a line in **Notes** (the first line of **Notes** previews right on the task card!). Tap **Save**.
+   - **Full form (great when you want notes, defer dates, or deadlines):** Tap **+ Add** (leaving it on **Task**), enter a title like *Buy mulch*, choose *Weekend Yard Work* under **Project / List**, optionally tap **Defer until → Tomorrow**, add a tag like `#errands`, or jot a line in **Notes** (the first line of **Notes** previews right on the task card!). Tap **Create Task**.
    - **Inline quick-add (great for rapid capture):** Tap **Projects** in the bottom bar, tap your *Weekend Yard Work* card to open it, and type directly into the quick-add box at the top — for example, `Spread mulch around front beds #yard`. Typing `#` pops up existing tags so you can reuse them with a tap. Hit **Add**.
 
 4. **Search and filter**
@@ -139,15 +139,15 @@ Everything you need to find tasks, slice by `#tag`, or look ahead is combined un
 
 Household keeps **Next** calm by letting you hide future work until it's time and automatically lifting urgent deadlines to the top.
 
-1. **Hide something until you're ready (`Hide until` vs. `Due by`)**
-   - Tap **+ Add**, title a task *Renew car registration*, and set **Due by** to a date two weeks from now.
-   - Switch to the **Schedule** tab and set **Hide until** to 5 days before the due date, then tap **Save**.
+1. **Hide something until you're ready (`Defer until` vs. `Due by`)**
+   - Tap **+ Add**, title a task *Renew car registration*, and set **Defer until** (in the top grid) to 5 days before the due date *(or tap **Tomorrow** to clear it off today's list in one tap)*.
+   - Switch to the **Schedule** tab and set **Due by** to a date two weeks from now, then tap **Create Task**.
    - Check **Next**: it stays out of your way today. Tap **Find → Upcoming** (and expand **Later** if it's more than 7 days out) to confirm it's safely scheduled.
    - *(When the deadline gets within 24 hours, Household automatically boosts it to **High** priority at the top of **Next** — no need to mark it High manually.)*
 
 2. **Set up a repeating chore (`After completion` + `Show early`)**
-   - Tap **+ Add**, title a task *Replace furnace filter*, set **Who** to `Shared`, and pick a **Due by** date (e.g., today).
-   - Open the **Schedule** tab, set **Repeat** to **Monthly**, **Every** `3`, **Next date** to **After completion**, and **Show early** to `7` days before due. Tap **Save**.
+   - Tap **+ Add**, title a task *Replace furnace filter*, and set **Who** to `Shared`.
+   - Open the **Schedule** tab, pick a **Due by** date (e.g., today), set **Repeat** to **Monthly / every N months**, **Every** `3`, **Next date** to **After completion**, and **Show early** to `7` days before due. Tap **Create Task**.
    - Now check off *Replace furnace filter* in **Next**: instead of disappearing forever, the same task rolls forward 3 months from today and hides itself until 7 days before it's due again.
    - *(For fixed calendar dates like rent or trash day, choose **On schedule** instead of **After completion** so the date never drifts if you check it off late.)*
 

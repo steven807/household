@@ -7,7 +7,7 @@ This guide is a complete reference to the Household web and mobile app. If you'r
 ## Navigation & Core Views
 
 ### Bottom Tabs
-- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Hide until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
+- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Defer until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
 - **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, **Who**, priority, type, status, or notes.
 - **Lists:** Holds non-todo collections (*Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas*) so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**. Tap **+ Add** from the **Lists** tab to create a new list right away.
 
@@ -68,14 +68,14 @@ Tap **Find** in the top bar to combine any of the following at once:
 - **Search & Chips:** Type text to search titles, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project / List** chip together.
 - **Views:**
   - **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
-  - **Blocked:** Shows tasks waiting on another task, a future date, or an incoming email — including visual flags if a prerequisite task's project is on hold, cancelled, or deleted.
+  - **Blocked:** Shows tasks waiting on another task, an incoming email, or a future date/deferral — sorted by **task** blockers first, then **email/external**, then **date/defer** (earliest → latest by unlock date). Includes visual flags if a prerequisite task's project is on hold, cancelled, or deleted, and tapping a task blocker jumps straight to that prerequisite.
   - **Done:** Shows completed tasks (or includes completed tasks alongside your current filter) so you can review or reopen them.
 
 ---
 
 ## Task Details Sheet
 
-Tap any task card to open its detail sheet. The top section holds **Title**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Due by**, **Project / List**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
+Tap any task card to open its detail sheet. The top section holds **Title**, **Priority** (**Low**, **Medium**, **High**, or **Project** to inherit the parent project's priority), **Who**, **Defer until** (with a 1-tap **Tomorrow** link and an **Also due then** checkbox), **Project / List**, and **Tags**. If other tasks depend on this one, a **Needed by** badge appears next to the title so you can inspect downstream tasks with one tap.
 
 Below the quick properties are four tabs:
 
@@ -95,14 +95,14 @@ Below the quick properties are four tabs:
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
-- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you clear a blocker anytime with **×** if plans change *(if a prerequisite task's project is put on hold, cancelled, or deleted, a **Waive** button also appears right on the task card)*.
-- **Date:** Hide/block the task until a specific calendar date.
+- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you clear a blocker anytime with **×** if plans change *(if a prerequisite task's project is put on hold, cancelled, or deleted, a **Waive** button also appears right on the task card)*. Tap any saved task blocker to jump straight up the chain to that prerequisite task.
+- **Date:** Hide/block the task until a specific calendar date (includes a 1-tap **Tomorrow** link).
 - **Email:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you.
 
 ### 4. Schedule
-- **Hide until:** Defer a task until a future date so it stays out of **Next** until you're ready to start it.
-- **Remind me at:** Schedule a push notification to your phone at a specific date and time.
-- **Repeat:** Set **Daily**, **Weekly**, **Monthly**, or **Yearly** recurrence (see [Dates, Schedules & Repeating Tasks](#dates-schedules--repeating-tasks) below for how **On schedule**, **After completion**, and **Show early** work).
+- **Due by:** Set a real deadline (with a **Same as defer** link when a **Defer until** date is set).
+- **Remind me at:** Schedule a push notification to your phone at a specific date and time *(warns you if push alerts aren't enabled on this device)*.
+- **Repeat:** Set **Daily / every N days**, **Weekly / every N weeks**, **Monthly / every N months**, or **Yearly / every N years** recurrence (see [Dates, Schedules & Repeating Tasks](#dates-schedules--repeating-tasks) below for how **On schedule**, **After completion**, and **Show early** work).
 - **Undo last completion:** Roll back a repeating task if you accidentally checked it off.
 
 ---
@@ -111,11 +111,11 @@ Tasks can wait on three kinds of blockers, and automatically reappear in **Next*
 
 Household gives you a few distinct ways to work with time so your **Next** list stays calm and focused on what matters today:
 
-### `Hide until` vs. `Due by` vs. `Remind me at`
-- **`Hide until` (start date / defer):** Use this when you *can't* or *don't want to* act on a task yet — for example, *"Check in on passport renewal"* two weeks from now. The task stays out of **Next** until that morning, when it reappears automatically.
-- **`Due by` (deadline):** Use this for a real deadline (like *"Pay property tax"* or *"Return library books"*). Tasks with a **Due by** date also show up in **Find → Upcoming**, grouped by date (with anything more than 7 days away tucked into **Later**).
-- **`Remind me at` (exact nudge):** Use this when you want a push alert on your phone at a specific date and time (like *"Call the dentist"* Monday at 9:00 AM).
-- **Tip — you can combine them:** A task due on Friday can have **Hide until** set to Wednesday so you don't stare at it on Monday, and still get plenty of time to finish it before Friday.
+### `Defer until` vs. `Due by` vs. `Remind me at`
+- **`Defer until` (start date / snooze, top grid):** Use this when you *can't* or *don't want to* act on a task yet — for example, tap **Tomorrow** to clear it off today's list without creating a fake deadline. The task stays out of **Next** until that morning, when it reappears automatically.
+- **`Due by` (deadline, Schedule tab):** Use this for a real deadline (like *"Pay property tax"* or *"Return library books"*). Tasks with a **Due by** date also show up in **Find → Upcoming**, grouped by date (with anything more than 7 days away tucked into **Later**).
+- **`Remind me at` (exact nudge, Schedule tab):** Use this when you want a push alert on your phone at a specific date and time (like *"Call the dentist"* Monday at 9:00 AM).
+- **Tip — you can combine them:** A task due on Friday can have **Defer until** set to Wednesday so you don't stare at it on Monday, and still get plenty of time to finish it before Friday. Or check **Also due then** under **Defer until** when a task is both deferred and due the same day.
 
 ### Automatic Priority Boost for Due-Soon Tasks
 You don't need to mark every task **High** priority just because it has a deadline. Any open task that is **overdue, due today, or due tomorrow** is automatically boosted to **High** priority at the top of **Next** so it never slips through the cracks.
@@ -127,39 +127,51 @@ Repeating tasks roll forward **in place** — when you check one off, Household 
 
 - **On schedule:** Keeps the task anchored to the calendar — ideal for fixed dates like *Pay HOA dues* on the 1st of every month or *Take out recycling* every Thursday. If you check it off a few days late, the next due date still lands on the regular schedule (skipping past missed periods).
 - **After completion:** Schedules the next due date relative to *the day you actually finished it* — ideal for maintenance chores like *Replace furnace filter* every 3 months or *Rotate tires* every 6 months. If you do it two weeks late, the next cycle shifts two weeks later too.
-- **Show early (`N` days before due):** Automatically sets **Hide until** to *N* days before the next due date when the task rolls forward. For example, a monthly bill with **Show early = 5 days** stays hidden for most of the month and reappears in **Next** 5 days before it's due.
+- **Show early (`N` days before due):** Automatically sets **Defer until** to *N* days before the next due date when the task rolls forward. For example, a monthly bill with **Show early = 5 days** stays hidden for most of the month and reappears in **Next** 5 days before it's due.
 - **Undo last completion:** If you checked off a repeating task by mistake and rolled it to the next cycle, open its **Schedule** tab and tap **Undo last completion** to put it right back.
 
 ### Morning Briefing vs. 24-Hour Alerts
 - When **Morning Briefing** is **off** (under **⚙ Preferences**), Household sends an individual push alert about 24 hours before a task's **Due by** date.
-- When **Morning Briefing** is **on**, Household bundles everything relevant — tasks due today, tasks that just passed **Hide until**, high-priority items, and tasks due tomorrow — into one daily summary at your chosen local time (and skips quiet days).
+- When **Morning Briefing** is **on**, Household bundles everything relevant — tasks due today, tasks that just passed **Defer until**, high-priority items, and tasks due tomorrow — into one daily summary at your chosen local time (and skips quiet days).
 
 ---
 
 ## Preferences (`⚙`)
 
+Preferences is organized into clean sections with a sticky **Done** button in the header:
+
+### Device & Appearance
 - **Who is using this device?** Sets your active member identity (remembered on this device) for default **Who** assignment, push alerts, Morning Briefing, and Agent sessions.
 - **List density (`Detailed` / `Compact`):**
   - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker details, and full-size cards.
   - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
 - **Appearance (`Auto` / `Light` / `Dark`):** Choose Light or Dark mode for this device, or leave it on **Auto** to follow your phone or computer's day/night setting.
 - **Theme (`Linen` / `Sage` / `Plum` / `Classic`):** Pick your preferred color palette on this device (every theme has both a Light and a Dark version).
+
+### Notifications
 - **Push Alerts (this device):** Tap **Enable Alerts** to turn on push notifications for this phone or browser. Once enabled, tap **Alerts On · Test** anytime to send a test alert, or tap **Disable** to turn alerts off on this device.
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
-- **Location / Places (beta, off by default):** Turn on **Show place controls & presence filtering** if you want to mark projects or tasks as only actionable at specific places (e.g., `Home`):
+
+### Location / Places (beta, off by default)
+- Turn on **Show place controls & presence filtering** if you want to mark projects or tasks as only actionable at specific places (e.g., `Home`):
   - **Projects:** Set a **Default Place** (e.g., `Home only` or `Anywhere`).
   - **Tasks:** Inherit the parent project's place automatically (`Project (Home)`), or override to **Anywhere (override)** or a specific place.
-  - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a banner at the top shows the count with a 1-tap **Show all** / **Auto filter** toggle.
+  - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a compact banner at the top shows the count with a 1-tap **Show all** / **Hide** toggle.
   - **Manual override:** Inside **Preferences**, you can tap **At Home** / **Away** when online (never queued offline, and skipped if a newer Geofency webhook arrived).
-- **Connect & Help (`QR Code & Link` / `Help & Guides`):**
-  - **QR Code & Link** displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
-  - **Help & Guides** opens the built-in **Walkthroughs**, **User Guide**, and **Agent Guide** right inside the app.
+
+### Tools & App
+- **Trash:** Deleting a task, project, or list moves it to **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
+- **Help & Guides:** Opens the built-in **Walkthroughs**, **User Guide**, **Power User**, and **Agent Guide** right inside the app.
+- **QR Code & Link:** Displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
 - **Developer:**
   - **Show IDs:** Displays subtle item numbers (like `t-12` or `p-3`) on cards — mainly useful if you also manage tasks from a computer terminal.
   - **Events:** Filterable history (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which automatic check — changed it.
-- **Trash:** Deleting a task, project, or list moves it to **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
 - **Reload App:** Forces the app to reload fresh from your Household server.
+
+### Status & Session
+- Displays connection state, queued offline changes, Agent status, **Auth mode** (`Tailscale VPN`, `Session cookie`, or `Off`), local timezone, and last sync time.
+- **Sign Out** appears cleanly below the status line (with a confirmation prompt) only when web auth is enabled and the device is not connected over a trusted Tailscale VPN peer.
 
 ---
 

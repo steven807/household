@@ -50,7 +50,7 @@ Then open **`http://localhost:8787`** in your web browser — you can start usin
 For an always-on NAS or headless Linux server (tested on a Synology DS920+ with Container Manager), [deploy/docker-compose.nas.yml](../deploy/docker-compose.nas.yml) runs the complete stack in three memory-capped containers:
 
 1. **`tailscale`** (`mem_limit: 128m`) — bundled Tailscale HTTPS container (`https://<TS_HOSTNAME>.<tailnet>.ts.net`) using [deploy/tailscale-serve.json](../deploy/tailscale-serve.json). Requires no host Tailscale package and opens no router ports.
-2. **`household`** (`target: full`, `mem_limit: 1024m`) — runs `hh-web` plus a minimal `openclaw gateway` (the optional AI agent runtime, configured with `tools.profile = "minimal"`, `alsoAllow = ["household__*", "web_search"]`, `hh-mcp` registered, inference offloaded to Gemini by default — or [another provider](AGENT_INSTALL.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)).
+2. **`household`** (`target: full`, `mem_limit: 2048m`) — runs `hh-web` plus a minimal `openclaw gateway` (the optional AI agent runtime, configured with `tools.profile = "minimal"`, `alsoAllow = ["household__*", "web_search"]`, `hh-mcp` registered, inference offloaded to Gemini by default — or [another provider](AGENT_INSTALL.md#using-a-non-gemini-model-claude-openai-ollama-or-direct-mcp)).
 3. **`scheduler`** (`mem_limit: 256m`) — runs `hh monitor loop` for 5-minute reminders & Morning Briefing, 15-minute read-only Gmail blocker checks (when Gmail tokens are present), optional daily inbox scan, and daily verified SQLite hot backups (`--keep 14`).
 
 ### Setup Steps
