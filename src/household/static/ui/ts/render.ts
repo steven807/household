@@ -47,6 +47,44 @@ interface DueInfo {
   dayDiff: number;
 }
 
+export function sortBlockedTasks(tasks: Task[]): Task[] {
+  const blockerKey = (t: Task): { rank: number; unlockKey: string } => {
+    const active = (t.blockers || []).filter((b) => !b.is_satisfied && b.status !== "satisfied");
+    const list = active.length ? active : t.blockers || [];
+    let hasTask = false;
+    let hasEmail = false;
+    let latestUnlock = "";
+    for (const b of list) {
+      const dt = String(b.dep_type || "").toLowerCase();
+      if (dt === "task") {
+        hasTask = true;
+      } else if (dt === "email" || dt === "external") {
+        hasEmail = true;
+      } else if (dt === "date") {
+        const u = String(b.unlock_at || "").trim();
+        if (u && (!latestUnlock || u > latestUnlock)) {
+          latestUnlock = u;
+        }
+      }
+    }
+    if (hasTask) return { rank: 0, unlockKey: "" };
+    if (hasEmail) return { rank: 1, unlockKey: "" };
+    if (latestUnlock) return { rank: 2, unlockKey: latestUnlock };
+    return { rank: 3, unlockKey: "" };
+  };
+
+  return tasks
+    .map((task, idx) => ({ task, idx, key: blockerKey(task) }))
+    .sort((a, b) => {
+      if (a.key.rank !== b.key.rank) return a.key.rank - b.key.rank;
+      if (a.key.rank === 2 && a.key.unlockKey !== b.key.unlockKey) {
+        return a.key.unlockKey.localeCompare(b.key.unlockKey);
+      }
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.task);
+}
+
 interface UpcomingEntry {
   task: Task;
   state: CardState;
@@ -203,7 +241,7 @@ export function render(): void {
   }): string {
     const groups: Array<{ title: string; state: CardState; items: Task[] }> = [
       { title: "Next", state: "next" as CardState, items: next },
-      { title: "Blocked", state: "blocked" as CardState, items: blocked },
+      { title: "Blocked", state: "blocked" as CardState, items: sortBlockedTasks(blocked) },
       { title: "Completed", state: "done" as CardState, items: done },
     ].filter((g) => g.items.length > 0);
     if (!groups.length) {

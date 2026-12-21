@@ -2618,6 +2618,39 @@
   }
 
   // src/household/static/ui/ts/render.ts
+  function sortBlockedTasks(tasks) {
+    const blockerKey = (t) => {
+      const active = (t.blockers || []).filter((b) => !b.is_satisfied && b.status !== "satisfied");
+      const list = active.length ? active : t.blockers || [];
+      let hasTask = false;
+      let hasEmail = false;
+      let latestUnlock = "";
+      for (const b of list) {
+        const dt = String(b.dep_type || "").toLowerCase();
+        if (dt === "task") {
+          hasTask = true;
+        } else if (dt === "email" || dt === "external") {
+          hasEmail = true;
+        } else if (dt === "date") {
+          const u = String(b.unlock_at || "").trim();
+          if (u && (!latestUnlock || u > latestUnlock)) {
+            latestUnlock = u;
+          }
+        }
+      }
+      if (hasTask) return { rank: 0, unlockKey: "" };
+      if (hasEmail) return { rank: 1, unlockKey: "" };
+      if (latestUnlock) return { rank: 2, unlockKey: latestUnlock };
+      return { rank: 3, unlockKey: "" };
+    };
+    return tasks.map((task, idx) => ({ task, idx, key: blockerKey(task) })).sort((a, b) => {
+      if (a.key.rank !== b.key.rank) return a.key.rank - b.key.rank;
+      if (a.key.rank === 2 && a.key.unlockKey !== b.key.unlockKey) {
+        return a.key.unlockKey.localeCompare(b.key.unlockKey);
+      }
+      return a.idx - b.idx;
+    }).map((entry) => entry.task);
+  }
   function render() {
     const content = byId("content");
     const { projList, nextList, blockedList, doneList } = applyOutboxToView(
@@ -2754,7 +2787,7 @@
     }) {
       const groups = [
         { title: "Next", state: "next", items: next },
-        { title: "Blocked", state: "blocked", items: blocked },
+        { title: "Blocked", state: "blocked", items: sortBlockedTasks(blocked) },
         { title: "Completed", state: "done", items: done }
       ].filter((g) => g.items.length > 0);
       if (!groups.length) {

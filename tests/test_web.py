@@ -1453,6 +1453,91 @@ console.log("SEARCH_TESTS_OK");
     assert "SEARCH_TESTS_OK" in proc.stdout
 
 
+def test_sort_blocked_tasks_by_type_and_latest_date(tmp_path: Path) -> None:
+    """Blocked tasks sort by task -> email/external -> date (latest unlock_at, earliest first)."""
+    import json
+    import shutil
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[1]
+    esbuild = repo_root / "node_modules" / ".bin" / "esbuild"
+    node = shutil.which("node")
+    if not esbuild.exists() or not node:
+        pytest.skip("node/esbuild not installed")
+
+    setup = tmp_path / "setup.ts"
+    setup.write_text(
+        """
+globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} } as any;
+globalThis.document = { body: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] } as any;
+globalThis.window = { matchMedia: () => ({ matches: false }) } as any;
+""",
+        encoding="utf-8",
+    )
+    entry = tmp_path / "blocked_sort_test.ts"
+    bundle = tmp_path / "blocked_sort_test.cjs"
+    render_mod = json.dumps(str(repo_root / "src" / "household" / "static" / "ui" / "ts" / "render.ts"))
+    setup_mod = json.dumps(str(setup))
+    entry.write_text(
+        f"""
+import {setup_mod};
+import assert from "node:assert/strict";
+import {{ sortBlockedTasks }} from {render_mod};
+
+const task = (id: string, blockers: Array<Record<string, unknown>>) => ({{ id, blockers }}) as any;
+const input = [
+  task("date-late", [{{ dep_type: "date", status: "pending", unlock_at: "2027-02-01" }}]),
+  task("multi-date", [
+    {{ dep_type: "date", status: "pending", unlock_at: "2027-01-05" }},
+    {{ dep_type: "date", status: "pending", unlock_at: "2027-01-20" }},
+  ]),
+  task("date-mid", [{{ dep_type: "date", status: "pending", unlock_at: "2027-01-10" }}]),
+  task("email-only", [{{ dep_type: "email", status: "pending" }}]),
+  task("task-and-date", [
+    {{ dep_type: "date", status: "pending", unlock_at: "2027-03-01" }},
+    {{ dep_type: "task", status: "pending" }},
+  ]),
+  task("task-only-1", [{{ dep_type: "task", status: "pending" }}]),
+  task("task-only-2", [{{ dep_type: "task", status: "pending" }}]),
+  task("ext-and-date", [
+    {{ dep_type: "external", status: "pending" }},
+    {{ dep_type: "date", status: "pending", unlock_at: "2027-01-01" }},
+  ]),
+  task("satisfied-task-plus-date", [
+    {{ dep_type: "task", status: "satisfied", is_satisfied: true }},
+    {{ dep_type: "date", status: "pending", unlock_at: "2027-01-02" }},
+  ]),
+  task("unknown-blocker", [{{ dep_type: "custom", status: "pending" }}]),
+];
+
+const ids = sortBlockedTasks(input).map((t) => t.id);
+assert.deepEqual(ids, [
+  "task-and-date",
+  "task-only-1",
+  "task-only-2",
+  "email-only",
+  "ext-and-date",
+  "satisfied-task-plus-date",
+  "date-mid",
+  "multi-date",
+  "date-late",
+  "unknown-blocker",
+]);
+console.log("BLOCKED_SORT_OK");
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [str(esbuild), str(entry), "--bundle", "--platform=node", "--format=cjs", f"--outfile={bundle}"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    proc = subprocess.run([node, str(bundle)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+    assert "BLOCKED_SORT_OK" in proc.stdout
+
+
 
 
 
