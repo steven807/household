@@ -152,6 +152,27 @@
 
     .proj-section-title:first-child { margin-top: 2px; }
 
+    .empty-proj-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 0 10px;
+      padding: 8px 12px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: var(--radius);
+      color: var(--warn-text);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+    .empty-proj-banner .mini-btn {
+      flex-shrink: 0;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
     .filter-bar {
       display: none;
       align-items: center;

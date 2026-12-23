@@ -859,6 +859,149 @@ export function openExplodeChecklistConfirm(skipDirtyCheck = false): void {
   byId("confirm-modal").classList.add("open");
 }
 
+export function openProjectEmptyPrompt(proj: Project, doneCount: number): void {
+  detailState.pendingConfirmAction = {
+    type: "project_now_empty",
+    projectId: proj.id,
+    title: proj.title,
+  };
+  const confirmTitle = byId("confirm-title");
+  confirmTitle.textContent = doneCount > 0 ? "Project complete?" : "Empty project";
+  confirmTitle.style.color = "var(--text)";
+  byId("confirm-message").textContent =
+    doneCount > 0
+      ? `"${proj.title}" has no more open tasks (${doneCount} done). Mark it Completed or move it to Trash?`
+      : `"${proj.title}" has no tasks left. Mark it Completed or move it to Trash?`;
+  byId("confirm-cascade-wrap").style.display = "none";
+  const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+  if (cancelBtn) cancelBtn.textContent = "Keep Active";
+  const secBtn = maybeButtonEl("confirm-secondary-btn");
+  if (secBtn) {
+    secBtn.textContent = "Move to Trash";
+    secBtn.style.display = "inline-flex";
+  }
+  const btn = maybeButtonEl("confirm-primary-btn");
+  if (btn) {
+    btn.textContent = "Mark Completed";
+    btn.style.background = "var(--accent)";
+  }
+  byId("confirm-modal").classList.add("open");
+}
+
+export function openCleanupEmptyProjectsConfirm(idsCsv: string): void {
+  const idSet = new Set(
+    String(idsCsv || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const targets = (app.stateCache.projects || []).filter(
+    (p) => idSet.has(p.id) && p.status === "active" && !p._queued
+  );
+  if (!targets.length) return;
+  if (targets.length === 1) {
+    const p = targets[0];
+    const doneCount = (app.stateCache.allTasks || []).filter(
+      (t) => t.project_id === p.id && t.status === "done"
+    ).length;
+    openProjectEmptyPrompt(p, doneCount);
+    return;
+  }
+  const shown = targets.slice(0, 4).map((p) => `"${p.title}"`);
+  const more = targets.length > 4 ? ` (+${targets.length - 4} more)` : "";
+  detailState.pendingConfirmAction = {
+    type: "cleanup_empty_projects",
+    projectIds: targets.map((p) => p.id),
+  };
+  const confirmTitle = byId("confirm-title");
+  confirmTitle.textContent = "Clean up empty projects?";
+  confirmTitle.style.color = "var(--text)";
+  byId("confirm-message").textContent =
+    `${targets.length} active projects have no open tasks: ${shown.join(", ")}${more}. ` +
+    "Mark them all Completed or move them to Trash?";
+  byId("confirm-cascade-wrap").style.display = "none";
+  const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+  if (cancelBtn) cancelBtn.textContent = "Cancel";
+  const secBtn = maybeButtonEl("confirm-secondary-btn");
+  if (secBtn) {
+    secBtn.textContent = "Move All to Trash";
+    secBtn.style.display = "inline-flex";
+  }
+  const btn = maybeButtonEl("confirm-primary-btn");
+  if (btn) {
+    btn.textContent = "Mark All Completed";
+    btn.style.background = "var(--accent)";
+  }
+  byId("confirm-modal").classList.add("open");
+}
+
+async function trashProjectsByIds(ids: string[]): Promise<void> {
+  let done = 0;
+  let queued = 0;
+  const q = new URLSearchParams({ delete_tasks: "false", actor: app.activeUser });
+  for (const id of ids) {
+    try {
+      await api(`/api/projects/${encodeURIComponent(id)}?${q.toString()}`, { method: "DELETE" });
+      done += 1;
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "delete_project", projectId: id, deleteTasks: false, actor: app.activeUser });
+        queued += 1;
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  if (queued) {
+    toast(
+      queued === 1
+        ? "Saved offline — will move project to Trash when reconnected"
+        : `Saved offline — will move ${queued} projects to Trash when reconnected`
+    );
+    render();
+  } else if (done) {
+    toast(done === 1 ? "Project moved to Trash" : `${done} projects moved to Trash`);
+    refresh();
+  }
+}
+
+async function completeProjectsByIds(ids: string[]): Promise<void> {
+  let done = 0;
+  let queued = 0;
+  for (const id of ids) {
+    const payload = { status: "completed", actor: app.activeUser };
+    try {
+      await api(`/api/projects/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      done += 1;
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (isConnectivityError(err)) {
+        setOffline(true);
+        enqueueAction({ kind: "update_project", projectId: id, payload });
+        queued += 1;
+      } else {
+        toast(`Error: ${err.message}`);
+      }
+    }
+  }
+  if (queued) {
+    toast(
+      queued === 1
+        ? "Saved offline — will complete project when reconnected"
+        : `Saved offline — will complete ${queued} projects when reconnected`
+    );
+    render();
+  } else if (done) {
+    toast(done === 1 ? "Project marked Completed" : `${done} projects marked Completed`);
+    refresh();
+  }
+}
+
 export function closeDeleteConfirm(cancelled = true): void {
   const action = detailState.pendingConfirmAction;
   if (cancelled && action && action.type === "complete_project" && action.selectEl && action.prevStatus) {
@@ -867,7 +1010,10 @@ export function closeDeleteConfirm(cancelled = true): void {
   const cancelBtn = maybeButtonEl("confirm-cancel-btn");
   if (cancelBtn) cancelBtn.textContent = "Cancel";
   const secBtn = maybeButtonEl("confirm-secondary-btn");
-  if (secBtn) secBtn.style.display = "none";
+  if (secBtn) {
+    secBtn.textContent = "Discard & Continue";
+    secBtn.style.display = "none";
+  }
   byId("confirm-modal").classList.remove("open");
   detailState.pendingConfirmAction = null;
 }
@@ -875,7 +1021,16 @@ export function closeDeleteConfirm(cancelled = true): void {
 export function confirmSecondary(): void {
   const action = detailState.pendingConfirmAction;
   closeDeleteConfirm(false);
-  if (!action || action.type !== "dirty_external_action") return;
+  if (!action) return;
+  if (action.type === "project_now_empty" && action.projectId) {
+    void trashProjectsByIds([action.projectId]);
+    return;
+  }
+  if (action.type === "cleanup_empty_projects" && action.projectIds && action.projectIds.length) {
+    void trashProjectsByIds(action.projectIds);
+    return;
+  }
+  if (action.type !== "dirty_external_action") return;
   if (action.externalAction === "ask_agent") {
     launchAskOpenClawForEmailBlocker();
   } else if (action.externalAction === "explode_checklist") {
@@ -907,6 +1062,14 @@ export async function confirmDelete(): Promise<void> {
       status: "completed",
       complete_open_tasks: checked,
     });
+    return;
+  }
+  if (action.type === "project_now_empty" && action.projectId) {
+    await updateProjectField(action.projectId, { status: "completed" });
+    return;
+  }
+  if (action.type === "cleanup_empty_projects" && action.projectIds && action.projectIds.length) {
+    await completeProjectsByIds(action.projectIds);
     return;
   }
   if (action.type === "complete_project_detail" && action.projectId && action.payload) {

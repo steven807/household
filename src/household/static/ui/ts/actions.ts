@@ -3,7 +3,7 @@
 import qrcode from "qrcode-generator";
 
 import { updateAlertButtonState } from "./agent-live";
-import { defaultScopeForProject } from "./detail-modal";
+import { defaultScopeForProject, openProjectEmptyPrompt } from "./detail-modal";
 import { detailState, renderDetailChecklist } from "./detail-tabs";
 import { byId, inputEl, maybeById, maybeInputEl } from "./dom";
 import {
@@ -899,6 +899,31 @@ export async function completeTask(taskId: string, btnEl: HTMLElement | null = n
       toast("Marked done", undoOpts);
     }
     refresh();
+    if (
+      existing &&
+      existing.project_id &&
+      !res.already_rolled &&
+      !res.rolled_in_place &&
+      !res.next_occurrence
+    ) {
+      const proj = (app.stateCache.projects || []).find((p) => p.id === existing.project_id);
+      if (proj && proj.status === "active" && !proj._queued) {
+        const hasOtherOpen =
+          (app.stateCache.allTasks || []).some(
+            (t) =>
+              t.project_id === proj.id &&
+              t.id !== taskId &&
+              (t.status === "todo" || t.status === "in_progress")
+          ) || (res.newly_unblocked || []).some((t) => t.project_id === proj.id);
+        if (!hasOtherOpen) {
+          const doneCount =
+            (app.stateCache.allTasks || []).filter(
+              (t) => t.project_id === proj.id && t.id !== taskId && t.status === "done"
+            ).length + 1;
+          openProjectEmptyPrompt(proj, doneCount);
+        }
+      }
+    }
   } catch (rawErr) {
     const err = rawErr as ApiError;
     if (isConnectivityError(err)) {

@@ -56,6 +56,7 @@ import {
   onDetailRemindChange,
   onToggleAlsoDue,
   openAddModal,
+  openCleanupEmptyProjectsConfirm,
   openClearBlockerConfirm,
   openDeleteConfirm,
   openExplodeChecklistConfirm,
@@ -216,6 +217,7 @@ const WINDOW_HANDLERS = {
   editEmailBlockerQuery,
   toggleDownstreamPanel,
   askOpenClawForEmailBlocker,
+  openCleanupEmptyProjectsConfirm,
 
   // Agent chat & sync
   submitAuthLogin,

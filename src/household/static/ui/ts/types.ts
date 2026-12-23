@@ -294,6 +294,8 @@ export interface PendingConfirmAction {
     | "clear_blocker"
     | "complete_project"
     | "complete_project_detail"
+    | "project_now_empty"
+    | "cleanup_empty_projects"
     | "explode_checklist"
     | "discard_detail"
     | "dirty_external_action";
@@ -305,6 +307,7 @@ export interface PendingConfirmAction {
   depType?: string;
   description?: string;
   projectId?: string;
+  projectIds?: string[];
   selectEl?: HTMLSelectElement | null;
   prevStatus?: string;
   payload?: Record<string, unknown>;

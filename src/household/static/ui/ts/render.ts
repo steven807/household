@@ -583,7 +583,8 @@ export function render(): void {
           : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
       return;
     }
-    const renderProjectCard = (p: Project): string => {
+    const canFlagEmpty = Boolean(app.stateCache.lastSyncedAt);
+    const getProjCounts = (p: Project) => {
       const allProjTasks = (app.stateCache.allTasks || []).filter((t) => t.project_id === p.id);
       const nNext = allProjTasks.filter(
         (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
@@ -592,15 +593,25 @@ export function render(): void {
         (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
       ).length;
       const nDone = allProjTasks.filter((t) => t.status === "done").length;
+      return { nNext, nBlocked, nDone };
+    };
+    const renderProjectCard = (p: Project): string => {
+      const { nNext, nBlocked, nDone } = getProjCounts(p);
       const isList = p.status === "list";
+      const isEmptyActive = canFlagEmpty && p.status === "active" && !p._queued && nNext === 0 && nBlocked === 0;
       const countParts: string[] = [];
       if (nNext)
         countParts.push(
           `${nNext} ${isList ? (nNext === 1 ? "item" : "items") : p.status === "active" ? "next" : "open"}`
         );
       if (nBlocked) countParts.push(`${nBlocked} blocked`);
-      if (!countParts.length && nDone) countParts.push(`${nDone} done`);
-      if (!countParts.length) countParts.push(isList ? "0 items" : "0 tasks");
+      if (!countParts.length && nDone) {
+        countParts.push(isEmptyActive ? `All done · ${nDone}` : `${nDone} done`);
+      }
+      if (!countParts.length) {
+        countParts.push(isEmptyActive ? "Empty" : isList ? "0 items" : "0 tasks");
+      }
+      const countBadgeClass = isEmptyActive ? "badge-warn" : "badge-neutral";
       const cardClick = p._queued
         ? `openDetailModal('project', '${escapeHtml(p.id)}')`
         : `openProjectTasks('${escapeHtml(p.id)}')`;
@@ -608,14 +619,14 @@ export function render(): void {
       <div class="card card-project ${cardPriorityClass(p.priority)}">
         <div class="proj-header-row">
           <div class="card-body" onclick="${cardClick}">
-            <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge badge-neutral compact-only">${escapeHtml(countParts.join(" · "))}</span></div>
+            <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge ${countBadgeClass} compact-only">${escapeHtml(countParts.join(" · "))}</span></div>
             ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
               ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
-              <span class="badge badge-neutral">${escapeHtml(countParts.join(" · "))}</span>
+              <span class="badge ${countBadgeClass}">${escapeHtml(countParts.join(" · "))}</span>
               ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
               ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
             </div>
@@ -637,7 +648,24 @@ export function render(): void {
       content.innerHTML = listProjs.map(renderProjectCard).join("");
       return;
     }
+    const emptyActiveProjs = canFlagEmpty
+      ? activeProjs.filter((p) => {
+          if (p._queued) return false;
+          const { nNext, nBlocked } = getProjCounts(p);
+          return nNext === 0 && nBlocked === 0;
+        })
+      : [];
     const sections: string[] = [];
+    if (emptyActiveProjs.length) {
+      const idsAttr = escapeHtml(emptyActiveProjs.map((p) => p.id).join(","));
+      const bannerText =
+        emptyActiveProjs.length === 1
+          ? `1 active project has no open tasks.`
+          : `${emptyActiveProjs.length} active projects have no open tasks.`;
+      sections.push(
+        `<div class="empty-proj-banner"><span>${bannerText}</span><button type="button" class="mini-btn" onclick="openCleanupEmptyProjectsConfirm('${idsAttr}')">Clean up</button></div>`
+      );
+    }
     if (activeProjs.length) {
       sections.push(
         (otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") +
