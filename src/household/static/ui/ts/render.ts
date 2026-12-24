@@ -582,9 +582,33 @@ export function render(): void {
           : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
       return;
     }
+    const allTasks = app.stateCache.allTasks || [];
+    const lastActivityMs = (p: Project): number => {
+      if (p._queued) return Number.MAX_SAFE_INTEGER;
+      let latest = 0;
+      const bump = (iso: string | null | undefined) => {
+        if (!iso) return;
+        const ms = Date.parse(iso);
+        if (!Number.isNaN(ms) && ms > latest) latest = ms;
+      };
+      bump(p.updated_at);
+      bump(p.created_at);
+      for (const t of allTasks) {
+        if (t.project_id !== p.id) continue;
+        bump(t.updated_at);
+        bump(t.completed_at);
+        bump(t.created_at);
+      }
+      return latest;
+    };
+    items.sort((a, b) => {
+      const diff = lastActivityMs(b) - lastActivityMs(a);
+      if (diff !== 0) return diff;
+      return a.title.localeCompare(b.title);
+    });
     const canFlagEmpty = Boolean(app.stateCache.lastSyncedAt);
     const getProjCounts = (p: Project) => {
-      const allProjTasks = (app.stateCache.allTasks || []).filter((t) => t.project_id === p.id);
+      const allProjTasks = allTasks.filter((t) => t.project_id === p.id);
       const nNext = allProjTasks.filter(
         (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
       ).length;
