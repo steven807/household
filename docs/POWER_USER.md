@@ -33,7 +33,7 @@ When you realize a task is waiting on something that doesn't exist yet, you don'
 
 The prerequisite task inherits the open task's **project**, **Who/scope**, **priority** (including `inherit`), and **place** override, and is linked immediately.
 
-- **Walk the block chain (phone or desktop):** Tap any `task` blocker (on a blocked card or inside **Blockers**) to jump *up* to its prerequisite; tap the **🔓 N** badge to jump *down* to tasks waiting on it.
+- **Walk the block chain:** Tap any `task` blocker (on a blocked card or inside **Blockers**) to jump *up* to its prerequisite; tap the **🔓 N** badge to jump *down* to tasks waiting on it.
 
 ---
 
