@@ -180,6 +180,7 @@ def build_skill_data() -> dict[str, Any]:
         ],
         "authoring_and_safety": [
             "Keep task titles concise and action-oriented (4-10 words, <= 60 chars); keep descriptions short or empty; store checklist items with `--item` / `hh checklist` (never in description); put longer Markdown details in `--notes`.",
+            "Never reference tasks, projects, or dependencies by internal ID (e.g., `p-17`, `t-42`) in user-visible text — titles, descriptions, notes, checklists, or UI copy. Always refer to them by human-readable title.",
             "Use project `--status list` for shared/personal collections (e.g., Media to See, Books to Read, Restaurants to Try): items stay out of Next Actions, Blocked, and Morning Briefings while keeping full per-item `#tags`, notes, search, and completion.",
             "For bulk imports or multi-project reorganizations, a local agent or script can import `HouseholdEngine` directly (`from household.engine import HouseholdEngine`) to run the same validated, audited (`activity_log`), soft-delete-safe operations in one pass instead of many individual CLI/MCP calls. Run `hh skill --api` to inspect live method signatures.",
             "Deletes are soft-deletes into Trash by default (`hh trash list|restore|empty`). Ask for user confirmation before deleting non-empty projects or passing `--permanent`.",

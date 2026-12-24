@@ -28,6 +28,7 @@ Read only the single doc that matches the task:
 - **No hardcoded members:** Read members via `household.config` (`data/household_config.json`; built-in `SHARED_SCOPE = "Shared"`).
 - **Gmail read-only guardrail:** Never add send/delete/trash/label-modifying methods to `gmail_client.py` or `mcp_server.py` (`READONLY_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]`).
 - **Schema extensibility:** Keep `scope`, `status`, and `dep_type` as unconstrained `TEXT`; put experimental fields in JSON `metadata` before promoting via `schema_migrations`.
+- **No internal IDs in user-visible text:** Never reference tasks, projects, or dependencies by internal ID (e.g., `p-17`, `t-329`) in visible user text — titles, descriptions, notes, checklists, or UI copy. Always refer to them by human-readable title.
 - **Keep `hh skill` in sync:** Update `src/household/skill.py` whenever changing `hh` CLI commands or operational rules.
 - **Docs perspective:** Write user-facing docs (`README.md`, `docs/*.md`) for first-time readers with weight proportional to importance (never overemphasize recent changes).
 
