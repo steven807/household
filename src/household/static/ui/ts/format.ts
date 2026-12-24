@@ -274,7 +274,7 @@ export function renderGuideDocument(markdown: string, openFirst = true): string 
     const openAttr = openFirst && idx === 0 ? " open" : "";
     chunks.push(
       `<details class="guide-section"${openAttr}>` +
-        `<summary>${renderInlineMarkdown(heading)}</summary>` +
+        `<summary><span class="guide-summary-text">${renderInlineMarkdown(heading)}</span></summary>` +
         `<div class="guide-body md-content">${renderMarkdown(body)}</div>` +
         `</details>`
     );

@@ -326,13 +326,13 @@ function renderPrefsSyncInfo(): void {
     .join("");
 }
 
-export function setPrefsTab(tab: "general" | "alerts" | "tools"): void {
+export function setPrefsTab(tab: "general" | "alerts" | "tools" | "help"): void {
   document.querySelectorAll<HTMLButtonElement>(".prefs-tabs .detail-tab").forEach((btn) => {
     const active = btn.dataset.ptab === tab;
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-selected", active ? "true" : "false");
   });
-  (["general", "alerts", "tools"] as const).forEach((t) => {
+  (["general", "alerts", "tools", "help"] as const).forEach((t) => {
     const pane = maybeById(`prefs-pane-${t}`);
     if (pane) pane.classList.toggle("active", t === tab);
   });

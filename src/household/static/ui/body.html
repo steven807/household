@@ -122,6 +122,7 @@
           <button type="button" class="detail-tab active" role="tab" aria-selected="true" data-ptab="general" onclick="setPrefsTab('general')">General</button>
           <button type="button" class="detail-tab" role="tab" aria-selected="false" data-ptab="alerts" onclick="setPrefsTab('alerts')">Alerts</button>
           <button type="button" class="detail-tab" role="tab" aria-selected="false" data-ptab="tools" onclick="setPrefsTab('tools')">Tools</button>
+          <button type="button" class="detail-tab" role="tab" aria-selected="false" data-ptab="help" onclick="setPrefsTab('help')">Help</button>
         </div>
       </div>
 
@@ -230,16 +231,6 @@
                 </span>
                 <span class="prefs-nav-chev" aria-hidden="true">›</span>
               </button>
-              <button type="button" class="prefs-nav-row" onclick="openHelpSheet('walkthroughs')">
-                <span class="prefs-nav-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                </span>
-                <span class="prefs-nav-text">
-                  <span class="prefs-nav-title">Help &amp; Guides</span>
-                  <span class="prefs-nav-sub">Walkthroughs, User Guide &amp; Agent Guide</span>
-                </span>
-                <span class="prefs-nav-chev" aria-hidden="true">›</span>
-              </button>
               <button type="button" class="prefs-nav-row" onclick="openQrModal()">
                 <span class="prefs-nav-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M19 14h2v2"/><path d="M14 19h2v2"/><path d="M19 19h2v2"/></svg>
@@ -281,6 +272,55 @@
           </div>
 
           <button id="prefs-signout-btn" type="button" class="icon-btn prefs-signout-btn" style="display:none;" onclick="logoutAuth()">Sign Out</button>
+        </div>
+
+        <!-- Tab 4: Help -->
+        <div id="prefs-pane-help" class="prefs-pane" role="tabpanel">
+          <div class="prefs-group">
+            <div class="prefs-group-label">Guides &amp; Documentation</div>
+            <div class="prefs-card">
+              <button type="button" class="prefs-nav-row" onclick="openHelpSheet('walkthroughs')">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Walkthroughs</span>
+                  <span class="prefs-nav-sub">Hands-on step-by-step tours</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="openHelpSheet('user-guide')">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">User Guide</span>
+                  <span class="prefs-nav-sub">Complete reference for the app</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="openHelpSheet('power-user')">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Power User</span>
+                  <span class="prefs-nav-sub">Shortcuts, workflows &amp; automation tips</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="openHelpSheet('agent')">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Agent Guide</span>
+                  <span class="prefs-nav-sub">Using the built-in household Agent</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

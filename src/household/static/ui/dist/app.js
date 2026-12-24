@@ -3690,7 +3690,7 @@
       const body = (nlIdx >= 0 ? sec.slice(nlIdx + 1) : "").trim();
       const openAttr = openFirst && idx === 0 ? " open" : "";
       chunks.push(
-        `<details class="guide-section"${openAttr}><summary>${renderInlineMarkdown(heading)}</summary><div class="guide-body md-content">${renderMarkdown(body)}</div></details>`
+        `<details class="guide-section"${openAttr}><summary><span class="guide-summary-text">${renderInlineMarkdown(heading)}</span></summary><div class="guide-body md-content">${renderMarkdown(body)}</div></details>`
       );
     });
     return chunks.join("");
@@ -7103,7 +7103,7 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
-    ["general", "alerts", "tools"].forEach((t) => {
+    ["general", "alerts", "tools", "help"].forEach((t) => {
       const pane = maybeById(`prefs-pane-${t}`);
       if (pane) pane.classList.toggle("active", t === tab);
     });

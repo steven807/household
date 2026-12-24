@@ -533,8 +533,9 @@
       flex-shrink: 0;
     }
 
-    .prefs-tabs {
-      grid-template-columns: repeat(3, 1fr);
+    .detail-tabs.prefs-tabs {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
     }
 
     .prefs-body {
@@ -1437,6 +1438,20 @@
       user-select: none;
     }
     .guide-section summary::-webkit-details-marker { display: none; }
+    .guide-summary-text {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.35;
+    }
+    .guide-section summary code {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-size: 0.9em;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 600;
+    }
     .guide-section summary::after {
       content: "▸";
       font-size: 13px;
