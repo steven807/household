@@ -35,6 +35,7 @@ interface SearchField {
   text: string;
   weight: number;
   isTitle: boolean;
+  isId?: boolean;
 }
 
 interface SearchScore {
@@ -414,6 +415,7 @@ export function render(): void {
         .map((x) => `#${x}`)
         .join(" ");
       const res = scoreItemSearch(searchGroups, [
+        { text: t.id, weight: 120, isTitle: true, isId: true },
         { text: t.title, weight: 100, isTitle: true },
         { text: tagText, weight: 95, isTitle: false },
         { text: t.project_title || "", weight: 45, isTitle: false },
@@ -507,6 +509,7 @@ export function render(): void {
           if (!matchScope(p)) return false;
           const notes = (p.metadata && p.metadata.notes) || "";
           const res = scoreItemSearch(searchGroups, [
+            { text: p.id, weight: 120, isTitle: true, isId: true },
             { text: p.title, weight: 100, isTitle: true },
             { text: p.description, weight: 50, isTitle: false },
             { text: notes, weight: 35, isTitle: false },
@@ -1099,6 +1102,13 @@ function scoreAndClause(terms: string[], fields: SearchField[]): SearchScore | n
     for (const f of fields) {
       const lower = (f.text || "").toLowerCase();
       if (!lower) continue;
+      if (f.isId) {
+        if ((tok.startsWith("t-") || tok.startsWith("p-")) && lower.startsWith(tok)) {
+          const pts = f.weight + (lower === tok ? 25 : 0);
+          if (pts > best) best = pts;
+        }
+        continue;
+      }
       const idx = lower.indexOf(tok);
       if (idx !== -1) {
         const pts = f.weight + (idx === 0 ? 15 : 0);
