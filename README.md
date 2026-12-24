@@ -60,6 +60,10 @@ tailscale serve --bg 8787
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 - **[Contributing](CONTRIBUTING.md)** — local dev setup, tests, and pull request guidelines.
 
+## Contributing
+
+Pull requests, bug reports, and suggestions are welcome! See **[Contributing](CONTRIBUTING.md)** for local dev setup, test commands, and guidelines.
+
 ## License
 
 [BSD 3-Clause License](LICENSE).
