@@ -1621,6 +1621,43 @@ def test_create_task_and_graph_idempotent_on_retry(tmp_path: Path) -> None:
     assert "client_request_id: clientRequestId" in detail_ts
 
 
+def test_api_rejects_unknown_fields_and_supports_top_level_checklist(tmp_path: Path) -> None:
+    """Unknown fields must return 422 (never silently dropped); top-level checklist persists."""
+    client = _make_client(tmp_path)
+
+    # Unknown fields rejected on create/update
+    assert client.post("/api/projects", json={"title": "P", "bogus_field": 1}).status_code == 422
+    assert client.post("/api/tasks", json={"title": "T", "typo_field": True}).status_code == 422
+
+    # Top-level checklist + checklist_ordered work on POST /api/tasks
+    created = client.post(
+        "/api/tasks",
+        json={
+            "title": "Pack bag",
+            "scope": "Alice",
+            "checklist_ordered": True,
+            "checklist": ["Passport", "Charger"],
+        },
+    )
+    assert created.status_code == 201
+    t = created.json()
+    assert t["metadata"]["checklist_ordered"] is True
+    assert [i["text"] for i in t["metadata"]["checklist"]] == ["Passport", "Charger"]
+
+    # Unknown field rejected on PATCH /api/tasks/{id}
+    assert client.patch(f"/api/tasks/{t['id']}", json={"nonexistent": "x"}).status_code == 422
+
+    # Top-level checklist works on PATCH /api/tasks/{id}
+    patched = client.patch(
+        f"/api/tasks/{t['id']}",
+        json={"checklist_ordered": False, "checklist": ["Passport", "Charger", "Book"]},
+    )
+    assert patched.status_code == 200
+    pt = patched.json()
+    assert pt["metadata"]["checklist_ordered"] is False
+    assert [i["text"] for i in pt["metadata"]["checklist"]] == ["Passport", "Charger", "Book"]
+
+
 def test_search_contiguous_and_or_quotes_and_highlighting(tmp_path: Path) -> None:
     """Regression test for t-244: contiguous matching, AND/OR/quotes, and safe <mark> highlighting."""
     import shutil

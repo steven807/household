@@ -29,13 +29,14 @@ Read only the single doc that matches the task:
 - **Gmail read-only guardrail:** Never add send/delete/trash/label-modifying methods to `gmail_client.py` or `mcp_server.py` (`READONLY_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]`).
 - **Schema extensibility:** Keep `scope`, `status`, and `dep_type` as unconstrained `TEXT`; put experimental fields in JSON `metadata` before promoting via `schema_migrations`.
 - **No internal IDs in user-visible text:** Never reference tasks, projects, or dependencies by internal ID (e.g., `p-17`, `t-329`) in visible user text — titles, descriptions, notes, checklists, or UI copy. Always refer to them by human-readable title.
+- **Verify writes from returned payloads:** After creating or updating tasks/projects via REST API, CLI, or MCP (especially checklists, tags, dates, places, and blockers), verify the returned fields and counts actually persisted before reporting success.
 - **Keep `hh skill` in sync:** Update `src/household/skill.py` whenever changing `hh` CLI commands or operational rules.
 - **Docs perspective:** Write user-facing docs (`README.md`, `docs/*.md`) for first-time readers with weight proportional to importance (never overemphasize recent changes).
 
 ## 4. Codebase Layout
 - `src/household/config.py` — paths (`HOUSEHOLD_HOME`, `HOUSEHOLD_DB_PATH`, `HOUSEHOLD_AUTH_PATH`, `HOUSEHOLD_EXPORT_DIR`) and member/admin config.
 - `src/household/auth.py` — optional lightweight web auth (`data/web_auth.json`, `scrypt` + HMAC cookie, rate limiter, `--trust-tailnet`).
-- `src/household/db.py` — SQLite WAL connection, schema, `schema_migrations` (currently **v6**).
+- `src/household/db.py` — SQLite WAL connection, schema, `schema_migrations` (currently **v7**).
 - `src/household/engine.py` — `HouseholdEngine`: CRUD, `#tags`, checklists, Trash, stale-edit conflict checks, timezones, cycle detection, `next_actions()`, `complete_task()`, `move_project_scope()`.
 - `src/household/types.py` — shared `TypedDict` models.
 - `src/household/exporter.py` — Markdown exporter (`exports/`).

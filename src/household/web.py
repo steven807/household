@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from household.auth import (
     AuthConfigError,
@@ -105,6 +105,7 @@ class AuthLogin(BaseModel):
 
 
 class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str
     scope: str | None = None
     description: str = ""
@@ -116,12 +117,14 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectMove(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     new_scope: str
     cascade_tasks: CascadeMode = "none"
     actor: str = "Shared"
 
 
 class ProjectUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str | None = None
     description: str | None = None
     scope: str | None = None
@@ -136,6 +139,7 @@ class ProjectUpdate(BaseModel):
 
 
 class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str
     project_id: str | None = None
     scope: str | None = None
@@ -146,6 +150,8 @@ class TaskCreate(BaseModel):
     defer_until: str | None = None
     recurrence: dict[str, Any] | None = None
     remind_at: str | None = None
+    checklist: list[Any] | None = None
+    checklist_ordered: bool | None = None
     tags: list[str] | None = None
     metadata: dict[str, Any] | None = None
     client_request_id: str | None = None
@@ -157,6 +163,7 @@ class TaskGraphCreate(TaskCreate):
 
 
 class TaskUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str | None = None
     description: str | None = None
     project_id: str | None = None
@@ -174,6 +181,8 @@ class TaskUpdate(BaseModel):
     clear_recurrence: bool = False
     remind_at: str | None = None
     clear_remind_at: bool = False
+    checklist: list[Any] | None = None
+    checklist_ordered: bool | None = None
     tags: list[str] | None = None
     metadata: dict[str, Any] | None = None
     expected_updated_at: str | None = None
@@ -193,11 +202,13 @@ class TaskComplete(BaseModel):
 
 
 class ChecklistOpsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     ops: list[dict[str, Any]]
     actor: str = "Shared"
 
 
 class DependencyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     dep_type: DependencyType
     target_task_id: str | None = None
     unlock_at: str | None = None
@@ -208,12 +219,14 @@ class DependencyCreate(BaseModel):
 
 
 class DependencyResolve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     status: ResolveDependencyStatus = "satisfied"
     satisfied_by: str = "Shared"
     note: str | None = None
 
 
 class DependencyUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     description: str | None = None
     source_query: str | None = None
     unlock_at: str | None = None
@@ -872,6 +885,8 @@ def create_app(
                 defer_until=body.defer_until,
                 recurrence=body.recurrence,
                 remind_at=body.remind_at,
+                checklist=body.checklist,
+                checklist_ordered=body.checklist_ordered,
                 tags=body.tags,
                 metadata=body.metadata,
                 client_request_id=body.client_request_id,
@@ -896,6 +911,8 @@ def create_app(
                 defer_until=body.defer_until,
                 recurrence=body.recurrence,
                 remind_at=body.remind_at,
+                checklist=body.checklist,
+                checklist_ordered=body.checklist_ordered,
                 tags=body.tags,
                 metadata=body.metadata,
                 blockers=body.blockers,
@@ -957,6 +974,8 @@ def create_app(
                 clear_recurrence=body.clear_recurrence,
                 remind_at=body.remind_at,
                 clear_remind_at=body.clear_remind_at,
+                checklist=body.checklist,
+                checklist_ordered=body.checklist_ordered,
                 tags=body.tags,
                 metadata=body.metadata,
                 expected_updated_at=body.expected_updated_at,
