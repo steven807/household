@@ -10,13 +10,13 @@ This guide is a complete reference to the Household web and mobile app. If you'r
 - **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Defer until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
 - **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, **Who**, priority, type, status, or notes.
 - **Lists:** Holds non-todo collections (*Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas*) so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**. Tap **+ Add** from the **Lists** tab to create a new list right away.
+- **Prefs:** Device member identity, list density, scope filter, push alerts, Morning Briefing, Developer tools, and Trash.
 
 ### Top Bar
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
 - **Find:** Opens the search bar, `#tag` filter chips, and **Upcoming / Blocked / Done** views.
 - **Agent:** Opens the optional conversational AI assistant (see the [Agent Guide](AGENT.md)).
 - **+ Add:** Creates a new **Task**, **Project**, or **List** from anywhere.
-- **⚙ Preferences:** Device member identity, list density, push alerts, Morning Briefing, Developer tools, and Trash.
 
 ---
 
