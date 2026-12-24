@@ -77,7 +77,7 @@ Read-only Gmail blockers automatically unblock tasks when a matching reply arriv
 ## 7. `List` vs. `Project` (and Converting Anytime)
 
 - Use **Lists** (`status: list`) for reference collections (*To Watch*, *Books*, *Restaurants*, *Gift Ideas*) so they stay completely out of **Next**, **Blocked**, and **Morning Briefings**.
-- When editing an item inside a **List**, **Priority**, **Defer until**, **Blockers**, and **Schedule** automatically stay hidden.
+- When editing an item inside a **List**, **Defer until**, **Blockers**, and **Schedule** automatically stay hidden.
 - You can convert a **List ↔ Project** anytime in the edit dialog without losing its items.
 
 ---
