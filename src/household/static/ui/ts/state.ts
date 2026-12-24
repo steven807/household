@@ -1,7 +1,7 @@
 /** Application state store, household config, chat history, and toast helpers. */
 
 import { maybeById, maybeSelectEl } from "./dom";
-import { escapeHtml, renderMarkdown } from "./format";
+import { escapeHtml, escapeJsAttr, renderMarkdown } from "./format";
 import { render } from "./render";
 import { api, updateConnectionUI } from "./sync";
 import type {
@@ -165,7 +165,7 @@ export function applyHouseholdConfig(): void {
     userToggle.innerHTML = members
       .map(
         (m) =>
-          `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
+          `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeJsAttr(m)}')">${escapeHtml(m)}</button>`
       )
       .join("");
   }
@@ -223,9 +223,16 @@ export function saveChatHistory(): void {
   }
 }
 
-export function appendChatMessage(user: string, role: ChatMessage["role"], text: string): void {
+export function appendChatMessage(
+  user: string,
+  role: ChatMessage["role"],
+  text: string,
+  id?: string
+): void {
   if (!app.chatHistory[user]) app.chatHistory[user] = [];
-  app.chatHistory[user].push({ role, text, ts: new Date().toISOString() });
+  const entry: ChatMessage = { role, text, ts: new Date().toISOString() };
+  if (id) entry.id = id;
+  app.chatHistory[user].push(entry);
   if (app.chatHistory[user].length > 60) app.chatHistory[user] = app.chatHistory[user].slice(-60);
   saveChatHistory();
   renderChatMessages();
@@ -234,7 +241,14 @@ export function appendChatMessage(user: string, role: ChatMessage["role"], text:
 export function renderChatMessages(): void {
   const box = maybeById("chat-messages");
   if (!box) return;
-  const msgs = app.chatHistory[app.activeUser] || [];
+  const rawMsgs = app.chatHistory[app.activeUser] || [];
+  const msgs = rawMsgs.filter(
+    (m): m is ChatMessage => Boolean(m && typeof m === "object" && typeof m.role === "string" && typeof m.text === "string")
+  );
+  if (msgs.length !== rawMsgs.length) {
+    app.chatHistory[app.activeUser] = msgs;
+    saveChatHistory();
+  }
   const label = maybeById("chat-session-label");
   if (label) label.textContent = `${app.activeUser}'s session`;
   if (!msgs.length) {

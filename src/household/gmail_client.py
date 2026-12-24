@@ -285,12 +285,15 @@ def clean_email_body(text: str, *, max_chars: int = 2000) -> str:
     return out[:max_chars]
 
 
+_SCOPE_OPERATOR_RE = re.compile(r"(?:^|\s)-?(?:in|label):\S", re.IGNORECASE)
+
+
 def build_effective_query(user_query: str, policy: GmailPolicy) -> str:
     """Combine a user/blocker query with policy guardrails."""
     parts: list[str] = []
     q = user_query.strip()
-    # Apply base_query (e.g. in:inbox) unless the query already specifies in: or label:
-    if policy.base_query and not any(tok in q.lower() for tok in ("in:", "label:")):
+    # Apply base_query (e.g. in:inbox) unless the query already specifies an in: or label: operator
+    if policy.base_query and not _SCOPE_OPERATOR_RE.search(q):
         parts.append(policy.base_query)
     if q:
         parts.append(f"({q})")

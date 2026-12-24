@@ -12,7 +12,21 @@ export function escapeHtml(str: unknown): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Escape a string for safe embedding inside a single-quoted JS string literal in a double-quoted HTML attribute. */
+export function escapeJsAttr(str: unknown): string {
+  return String(str || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "\\x3c")
+    .replace(/>/g, "\\x3e");
 }
 
 const MONTH_MAP: Record<string, number> = {

@@ -2193,7 +2193,8 @@
         app.outbox.shift();
         saveOutbox();
         syncedAny = true;
-      } catch (err) {
+      } catch (rawErr) {
+        const err = rawErr;
         if (err?.status === 401) {
           openAuthModal("Session expired \u2014 sign in to sync your queued changes.");
           break;
@@ -2202,8 +2203,19 @@
           app.isOffline = true;
           break;
         }
+        const isIdempotent404 = err?.status === 404 && (item.kind === "complete_task" || item.kind === "delete_task" || item.kind === "delete_project" || item.kind === "resolve_dep");
         app.outbox.shift();
         saveOutbox();
+        if (!isIdempotent404) {
+          try {
+            const prev = JSON.parse(localStorage.getItem("hh_outbox_failed_v1") || "[]");
+            const failedList = Array.isArray(prev) ? prev : [];
+            failedList.push({ item, error: err?.message || "Sync failed", failedAt: (/* @__PURE__ */ new Date()).toISOString() });
+            localStorage.setItem("hh_outbox_failed_v1", JSON.stringify(failedList.slice(-20)));
+          } catch {
+          }
+          toast(`Offline edit failed to sync: ${err?.message || "server error"}`);
+        }
       }
     }
     app.isSyncing = false;
@@ -2450,7 +2462,7 @@
     if (userField) userField.style.display = members.length > 1 ? "" : "none";
     if (userToggle) {
       userToggle.innerHTML = members.map(
-        (m) => `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
+        (m) => `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeJsAttr(m)}')">${escapeHtml(m)}</button>`
       ).join("");
     }
     const dScope = maybeSelectEl("d-scope");
@@ -2496,9 +2508,11 @@
     } catch {
     }
   }
-  function appendChatMessage(user, role, text) {
+  function appendChatMessage(user, role, text, id) {
     if (!app.chatHistory[user]) app.chatHistory[user] = [];
-    app.chatHistory[user].push({ role, text, ts: (/* @__PURE__ */ new Date()).toISOString() });
+    const entry = { role, text, ts: (/* @__PURE__ */ new Date()).toISOString() };
+    if (id) entry.id = id;
+    app.chatHistory[user].push(entry);
     if (app.chatHistory[user].length > 60) app.chatHistory[user] = app.chatHistory[user].slice(-60);
     saveChatHistory();
     renderChatMessages();
@@ -2506,7 +2520,14 @@
   function renderChatMessages() {
     const box = maybeById("chat-messages");
     if (!box) return;
-    const msgs = app.chatHistory[app.activeUser] || [];
+    const rawMsgs = app.chatHistory[app.activeUser] || [];
+    const msgs = rawMsgs.filter(
+      (m) => Boolean(m && typeof m === "object" && typeof m.role === "string" && typeof m.text === "string")
+    );
+    if (msgs.length !== rawMsgs.length) {
+      app.chatHistory[app.activeUser] = msgs;
+      saveChatHistory();
+    }
     const label = maybeById("chat-session-label");
     if (label) label.textContent = `${app.activeUser}'s session`;
     if (!msgs.length) {
@@ -3486,7 +3507,10 @@
 
   // src/household/static/ui/ts/format.ts
   function escapeHtml(str) {
-    return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function escapeJsAttr(str) {
+    return String(str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "\\x3c").replace(/>/g, "\\x3e");
   }
   var MONTH_MAP = {
     jan: 1,
@@ -4101,6 +4125,10 @@
   }
   var checklistPendingByTask = /* @__PURE__ */ new Map();
   var checklistChain = Promise.resolve();
+  function hasPendingChecklistOps(taskId) {
+    if ((checklistPendingByTask.get(taskId) || 0) > 0) return true;
+    return app.outbox.some((o) => o.kind === "checklist_ops" && o.taskId === taskId);
+  }
   function advanceUpdatedAt(current, next) {
     if (!next) return current || null;
     if (!current) return next;
@@ -4560,13 +4588,13 @@
     const savedHtml = detailState.blockers.map((b) => {
       const isEmail = b.dep_type === "email";
       const queryLine = isEmail ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">Query: ${b.source_query ? escapeHtml(b.source_query) : "(none)"}</div>` : "";
-      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeHtml(b.source_query).replace(/'/g, "\\'")}')">Test</button>` : "") : "";
+      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeJsAttr(b.source_query)}')">Test</button>` : "") : "";
       return `
       <div class="checklist-row" style="align-items:flex-start;">
         <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, false)}${blockerStateNoteHtml(b)}${queryLine}</span>
         <div style="display:flex;gap:4px;flex-shrink:0;">
           ${emailBtns}
-          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">\xD7</button>` : ""}
+          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeJsAttr(b.id)}', '${escapeJsAttr(b.dep_type)}', '${escapeJsAttr(b.description)}')" aria-label="Clear blocker">\xD7</button>` : ""}
         </div>
       </div>`;
     }).join("");
@@ -4691,7 +4719,7 @@
     picker.style.display = "block";
     picker.innerHTML = createRowHtml + candidates.slice(0, 12).map(
       ({ t }) => `
-    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeHtml(t.id)}', '${escapeHtml(t.title).replace(/'/g, "\\'")}')">
+    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeJsAttr(t.id)}', '${escapeJsAttr(t.title)}')">
       ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
     </div>
   `
@@ -6035,13 +6063,26 @@
         );
         if (overwrite) {
           const { expected_updated_at: _ignored, ...forcePayload } = reqPayload;
-          await api(`/api/projects/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            body: JSON.stringify(forcePayload)
-          });
-          toast("Project saved (overwrote newer changes)");
-          closeDetailModal(true);
-          refresh();
+          try {
+            await api(`/api/projects/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              body: JSON.stringify(forcePayload)
+            });
+            toast("Project saved (overwrote newer changes)");
+            closeDetailModal(true);
+            refresh();
+          } catch (rawRetryErr) {
+            const retryErr = rawRetryErr;
+            if (isConnectivityError(retryErr)) {
+              setOffline(true);
+              enqueueAction({ kind: "update_project", projectId: id, payload: forcePayload });
+              toast("Saved offline \u2014 will sync when reconnected");
+              closeDetailModal(true);
+              render();
+            } else {
+              toast(`Error: ${retryErr?.message || "Failed to save project"}`);
+            }
+          }
         } else {
           await refresh();
           openDetailModal("project", id);
@@ -6372,19 +6413,38 @@
             "This task was updated elsewhere since you opened it.\n\nPress OK to overwrite with your changes, or Cancel to reload the latest version."
           );
           if (overwrite) {
-            await api(`/api/tasks/${encodeURIComponent(id)}`, {
-              method: "PATCH",
-              body: JSON.stringify(payload)
-            });
-            if (draftBlocker) {
-              await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
-                method: "POST",
-                body: JSON.stringify(draftBlocker)
+            try {
+              await api(`/api/tasks/${encodeURIComponent(id)}`, {
+                method: "PATCH",
+                body: JSON.stringify(payload)
               });
+              if (draftBlocker) {
+                await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
+                  method: "POST",
+                  body: JSON.stringify(draftBlocker)
+                });
+              }
+              toast("Task saved (overwrote newer changes)");
+              closeDetailModal(true);
+              refresh();
+            } catch (rawRetryErr) {
+              const retryErr = rawRetryErr;
+              if (isConnectivityError(retryErr)) {
+                setOffline(true);
+                enqueueAction({ kind: "update_task", taskId: id, payload });
+                if (draftBlocker) {
+                  enqueueAction({
+                    kind: "add_dependency",
+                    taskId: id,
+                    payload: draftBlocker
+                  });
+                }
+                toast("Saved offline \u2014 will sync when reconnected");
+                closeDetailModal(true);
+              } else {
+                toast(`Error: ${retryErr?.message || "Failed to save task"}`);
+              }
             }
-            toast("Task saved (overwrote newer changes)");
-            closeDetailModal(true);
-            refresh();
           } else {
             await refresh();
             openDetailModal("task", id);
@@ -6439,10 +6499,20 @@
       toast("Question queued for Agent");
       return;
     }
+    const sender = app.activeUser;
+    const thinkingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const replaceThinking = (role, text) => {
+      const history = app.chatHistory[sender];
+      if (!Array.isArray(history)) return;
+      const idx = history.findIndex((m) => m && m.id === thinkingId);
+      if (idx === -1) return;
+      history[idx] = { role, text, ts: (/* @__PURE__ */ new Date()).toISOString() };
+      saveChatHistory();
+      renderChatMessages();
+    };
     chatBtn.disabled = true;
     chatBtn.textContent = "...";
-    appendChatMessage(app.activeUser, "agent", "Thinking...");
-    const thinkingIdx = (app.chatHistory[app.activeUser] || []).length - 1;
+    appendChatMessage(sender, "agent", "Thinking...", thinkingId);
     try {
       const res = await api(
         "/api/agent",
@@ -6451,36 +6521,26 @@
       );
       app.agentStatus = "ok";
       app.agentLastError = "";
-      app.chatHistory[app.activeUser][thinkingIdx] = {
-        role: "agent",
-        text: res.reply,
-        ts: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      saveChatHistory();
-      renderChatMessages();
+      replaceThinking("agent", res.reply);
       refresh();
     } catch (rawErr) {
       const err = rawErr;
       if (err && err.isNetworkError) {
         setOffline(true);
         enqueueAgentMessage(payload);
-        app.chatHistory[app.activeUser][thinkingIdx] = {
-          role: "queued",
-          text: "Connection lost \u2014 saved offline and will send automatically when reconnected.",
-          ts: (/* @__PURE__ */ new Date()).toISOString()
-        };
+        replaceThinking(
+          "queued",
+          "Connection lost \u2014 saved offline and will send automatically when reconnected."
+        );
       } else {
         app.agentStatus = "error";
         app.agentLastError = err.message || "Agent unavailable";
         enqueueAgentMessage(payload);
-        app.chatHistory[app.activeUser][thinkingIdx] = {
-          role: "queued",
-          text: `Agent unavailable (${shortAgentError(app.agentLastError)}) \u2014 message queued. Tap Retry when ready.`,
-          ts: (/* @__PURE__ */ new Date()).toISOString()
-        };
+        replaceThinking(
+          "queued",
+          `Agent unavailable (${shortAgentError(app.agentLastError)}) \u2014 message queued. Tap Retry when ready.`
+        );
       }
-      saveChatHistory();
-      renderChatMessages();
     } finally {
       chatBtn.disabled = false;
       updateConnectionUI();
@@ -6880,13 +6940,16 @@
   }
 
   // src/household/static/ui/ts/actions.ts
+  var refreshSeq = 0;
   async function refresh() {
+    const seq = ++refreshSeq;
     try {
       const [projects, allTasks, presenceRows] = await Promise.all([
         api("/api/projects"),
         api("/api/tasks"),
         api("/api/presence").catch(() => null)
       ]);
+      if (seq !== refreshSeq) return;
       const nextActions = allTasks.filter((t) => t.is_actionable);
       const blockedTasks = allTasks.filter(
         (t) => (t.status === "todo" || t.status === "in_progress") && (t.project_id == null || t.project_status === "active") && (t.blockers || []).length > 0
@@ -6905,9 +6968,9 @@
       setOffline(false);
       if (detailState.target && detailState.target.mode === "edit" && detailState.target.kind === "task" && detailState.target.id) {
         const targetId = detailState.target.id;
-        const hasPendingChecklistOps = app.outbox.some((o) => o.kind === "checklist_ops" && o.taskId === targetId);
+        const pendingChecklist = hasPendingChecklistOps(targetId);
         const liveTask = (app.stateCache.allTasks || []).find((t) => t.id === targetId);
-        if (!hasPendingChecklistOps && liveTask && liveTask.metadata) {
+        if (!pendingChecklist && liveTask && liveTask.metadata) {
           if (Array.isArray(liveTask.metadata.checklist)) {
             detailState.checklist = liveTask.metadata.checklist.map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) })).filter((i) => i.text);
           }
@@ -6916,6 +6979,7 @@
         }
       }
     } catch (rawErr) {
+      if (seq !== refreshSeq) return;
       const err = rawErr;
       if (isConnectivityError(err)) {
         setOffline(true);

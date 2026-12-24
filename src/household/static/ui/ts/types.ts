@@ -196,6 +196,7 @@ export interface StateCache {
 }
 
 export interface ChatMessage {
+  id?: string;
   role: "user" | "agent" | "queued" | "system";
   text: string;
   ts: string;

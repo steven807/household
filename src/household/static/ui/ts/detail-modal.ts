@@ -1238,13 +1238,26 @@ export async function saveProjectPatch(id: string, payload: Record<string, unkno
       );
       if (overwrite) {
         const { expected_updated_at: _ignored, ...forcePayload } = reqPayload;
-        await api(`/api/projects/${encodeURIComponent(id)}`, {
-          method: "PATCH",
-          body: JSON.stringify(forcePayload),
-        });
-        toast("Project saved (overwrote newer changes)");
-        closeDetailModal(true);
-        refresh();
+        try {
+          await api(`/api/projects/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify(forcePayload),
+          });
+          toast("Project saved (overwrote newer changes)");
+          closeDetailModal(true);
+          refresh();
+        } catch (rawRetryErr) {
+          const retryErr = rawRetryErr as ApiError;
+          if (isConnectivityError(retryErr)) {
+            setOffline(true);
+            enqueueAction({ kind: "update_project", projectId: id, payload: forcePayload });
+            toast("Saved offline — will sync when reconnected");
+            closeDetailModal(true);
+            render();
+          } else {
+            toast(`Error: ${retryErr?.message || "Failed to save project"}`);
+          }
+        }
       } else {
         await refresh();
         openDetailModal("project", id);
@@ -1593,19 +1606,38 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
           "This task was updated elsewhere since you opened it.\n\nPress OK to overwrite with your changes, or Cancel to reload the latest version."
         );
         if (overwrite) {
-          await api(`/api/tasks/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          });
-          if (draftBlocker) {
-            await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
-              method: "POST",
-              body: JSON.stringify(draftBlocker),
+          try {
+            await api(`/api/tasks/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
             });
+            if (draftBlocker) {
+              await api(`/api/tasks/${encodeURIComponent(id)}/dependencies`, {
+                method: "POST",
+                body: JSON.stringify(draftBlocker),
+              });
+            }
+            toast("Task saved (overwrote newer changes)");
+            closeDetailModal(true);
+            refresh();
+          } catch (rawRetryErr) {
+            const retryErr = rawRetryErr as ApiError;
+            if (isConnectivityError(retryErr)) {
+              setOffline(true);
+              enqueueAction({ kind: "update_task", taskId: id, payload });
+              if (draftBlocker) {
+                enqueueAction({
+                  kind: "add_dependency",
+                  taskId: id,
+                  payload: draftBlocker as unknown as Record<string, unknown>,
+                });
+              }
+              toast("Saved offline — will sync when reconnected");
+              closeDetailModal(true);
+            } else {
+              toast(`Error: ${retryErr?.message || "Failed to save task"}`);
+            }
           }
-          toast("Task saved (overwrote newer changes)");
-          closeDetailModal(true);
-          refresh();
         } else {
           await refresh();
           openDetailModal("task", id);

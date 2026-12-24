@@ -409,6 +409,31 @@ def test_cli_web_auth_enable_rotate_disable_status(
     assert dis["enabled"] is False
 
 
+def test_backup_restore_works_when_live_db_is_corrupt(tmp_path: Path) -> None:
+    db_file = tmp_path / "live.db"
+    bak_dir = tmp_path / "backups"
+    assert main(["--db", str(db_file), "--json", "project", "add", "Keep Me", "--scope", "Shared"]) == 0
+    assert main(["--db", str(db_file), "--json", "backup", "run", "--dir", str(bak_dir)]) == 0
+    backups = sorted(bak_dir.glob("household-*.db"))
+    assert len(backups) == 1
+
+    # Corrupt live DB so HouseholdEngine(db_path=db_file) would crash
+    db_file.write_bytes(b"not a sqlite database at all")
+    rc = main(
+        [
+            "--db",
+            str(db_file),
+            "--json",
+            "backup",
+            "restore",
+            str(backups[0]),
+            "--no-safety-backup",
+        ]
+    )
+    assert rc == 0
+    assert main(["--db", str(db_file), "--json", "project", "list"]) == 0
+
+
 
 
 

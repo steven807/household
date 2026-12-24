@@ -10,6 +10,7 @@ import {
   blockerTypeIcon,
   collectKnownTags,
   escapeHtml,
+  escapeJsAttr,
   idTag,
   normalizeTagSlug,
   scopeBadge,
@@ -185,6 +186,11 @@ export function makeChecklistId(): string {
 
 const checklistPendingByTask = new Map<string, number>();
 let checklistChain: Promise<void> = Promise.resolve();
+
+export function hasPendingChecklistOps(taskId: string): boolean {
+  if ((checklistPendingByTask.get(taskId) || 0) > 0) return true;
+  return app.outbox.some((o) => o.kind === "checklist_ops" && o.taskId === taskId);
+}
 
 function advanceUpdatedAt(
   current: string | null | undefined,
@@ -717,7 +723,7 @@ export function renderDetailBlockersRows(): void {
         isEmail && b.id
           ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` +
             (b.source_query
-              ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeHtml(b.source_query).replace(/'/g, "\\'")}')">Test</button>`
+              ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeJsAttr(b.source_query)}')">Test</button>`
               : "")
           : "";
       return `
@@ -725,7 +731,7 @@ export function renderDetailBlockersRows(): void {
         <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, false)}${blockerStateNoteHtml(b)}${queryLine}</span>
         <div style="display:flex;gap:4px;flex-shrink:0;">
           ${emailBtns}
-          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeHtml(b.id)}', '${escapeHtml(b.dep_type)}', '${escapeHtml(b.description).replace(/'/g, "\\'")}')" aria-label="Clear blocker">×</button>` : ""}
+          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeJsAttr(b.id)}', '${escapeJsAttr(b.dep_type)}', '${escapeJsAttr(b.description)}')" aria-label="Clear blocker">×</button>` : ""}
         </div>
       </div>`;
     })
@@ -875,7 +881,7 @@ export function renderBlockerTaskPicker(): void {
       .slice(0, 12)
       .map(
         ({ t }) => `
-    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeHtml(t.id)}', '${escapeHtml(t.title).replace(/'/g, "\\'")}')">
+    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeJsAttr(t.id)}', '${escapeJsAttr(t.title)}')">
       ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
     </div>
   `

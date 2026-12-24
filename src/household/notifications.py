@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
+import socket
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -24,6 +27,43 @@ def get_vapid_keys_path() -> Path:
     if env_path:
         return Path(env_path).expanduser().resolve()
     return get_project_root() / "data" / "vapid_keys.json"
+
+
+def validate_push_endpoint(endpoint: str) -> str:
+    """Validate that a Web Push endpoint uses HTTPS:443 and resolves only to public IPs."""
+    if not isinstance(endpoint, str) or not endpoint or endpoint != endpoint.strip():
+        raise ValueError("Invalid Web Push endpoint")
+    if any(ch in endpoint for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Invalid Web Push endpoint")
+    parsed = urlparse(endpoint)
+    if parsed.scheme != "https":
+        raise ValueError("Invalid Web Push endpoint: scheme must be https")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Invalid Web Push endpoint: credentials are not allowed")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError("Invalid Web Push endpoint: hostname is required")
+    if parsed.port not in (None, 443):
+        raise ValueError("Invalid Web Push endpoint: port must be 443")
+
+    try:
+        addr_infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError("Invalid Web Push endpoint: unable to resolve hostname") from exc
+    if not addr_infos:
+        raise ValueError("Invalid Web Push endpoint: unable to resolve hostname")
+
+    for info in addr_infos:
+        raw_ip = info[4][0]
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError as exc:
+            raise ValueError("Invalid Web Push endpoint: invalid resolved IP") from exc
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            raise ValueError("Invalid Web Push endpoint: host must resolve to a public IP address")
+    return endpoint
 
 
 def _b64url(data: bytes) -> str:
@@ -57,9 +97,27 @@ def ensure_vapid_keys(keys_path: Path | None = None) -> dict[str, str]:
     return keys
 
 
+def _is_valid_vapid_subject(subject: str) -> bool:
+    """Validate an HTTPS or mailto VAPID subject suitable for APNs/Web Push."""
+    s = (subject or "").strip()
+    if not s or any(ch in s for ch in ("\r", "\n", "\x00")):
+        return False
+    if s.startswith("mailto:"):
+        addr = s[len("mailto:") :]
+        local, sep, domain = addr.partition("@")
+        return bool(sep and local and domain and "." in domain and "localhost" not in domain.lower())
+    parsed = urlparse(s)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".localhost") or host.endswith(".example"):
+        return False
+    return True
+
+
 def update_vapid_subject(subject: str, keys_path: Path | None = None) -> None:
     """Persist a valid HTTPS/mailto VAPID subject (required by Apple APNs)."""
-    if not subject or "localhost" in subject or "127.0.0.1" in subject:
+    if not _is_valid_vapid_subject(subject):
         return
     path = keys_path or get_vapid_keys_path()
     keys = ensure_vapid_keys(path)
@@ -96,6 +154,7 @@ class NotificationService:
         auth = keys.get("auth")
         if not endpoint or not p256dh or not auth:
             raise ValueError("Invalid Web Push subscription: endpoint, keys.p256dh, and keys.auth are required")
+        endpoint = validate_push_endpoint(str(endpoint))
 
         now = utc_now_iso()
         with connect(self.db_path) as conn:
@@ -161,8 +220,13 @@ class NotificationService:
         errors: list[str] = []
 
         for sub in subs:
+            try:
+                validated_endpoint = validate_push_endpoint(str(sub["endpoint"]))
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
             sub_info = {
-                "endpoint": sub["endpoint"],
+                "endpoint": validated_endpoint,
                 "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
             }
             try:
@@ -172,6 +236,7 @@ class NotificationService:
                     vapid_private_key=vapid,
                     vapid_claims={"sub": subject},
                     ttl=3600,
+                    timeout=10.0,
                 )
                 sent += 1
             except WebPushException as exc:

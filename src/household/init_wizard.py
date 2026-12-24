@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable
+from xml.sax.saxutils import escape as xml_escape
 
 from household.config import SHARED_SCOPE, get_project_root
 from household.engine import HouseholdEngine, validate_timezone
@@ -71,27 +73,46 @@ def detect_tailscale_url() -> str | None:
     return None
 
 
+def _validate_no_newlines(value: str, label: str) -> str:
+    if "\n" in value or "\r" in value or "\x00" in value:
+        raise ValueError(f"{label} must not contain newline or NUL characters")
+    return value
+
+
+def _systemd_quote(value: str) -> str:
+    escaped = value.replace("%", "%%").replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def render_launchagent_plist(repo_dir: Path, user_home: Path | None = None) -> str:
     """Render deploy/com.household.web.plist with concrete REPO_DIR and HOME paths."""
-    home = (user_home or Path.home()).expanduser().resolve()
-    repo = repo_dir.expanduser().resolve()
-    template_path = repo / "deploy" / "com.household.web.plist"
+    home = _validate_no_newlines(str((user_home or Path.home()).expanduser().resolve()), "user_home")
+    repo = _validate_no_newlines(str(repo_dir.expanduser().resolve()), "repo_dir")
+    template_path = Path(repo) / "deploy" / "com.household.web.plist"
     if not template_path.exists():
         # Fall back to the package's own repo template (e.g., when initializing a separate HOUSEHOLD_HOME)
         template_path = get_project_root() / "deploy" / "com.household.web.plist"
     raw = template_path.read_text(encoding="utf-8")
-    return raw.replace("{{REPO_DIR}}", str(repo)).replace("{{HOME}}", str(home))
+    return raw.replace("{{REPO_DIR}}", xml_escape(repo)).replace("{{HOME}}", xml_escape(home))
 
 
 def render_systemd_unit(repo_dir: Path, user_home: Path | None = None) -> str:
     """Render deploy/household-web.service with concrete REPO_DIR and HOME paths."""
-    home = (user_home or Path.home()).expanduser().resolve()
-    repo = repo_dir.expanduser().resolve()
-    template_path = repo / "deploy" / "household-web.service"
+    home = _validate_no_newlines(str((user_home or Path.home()).expanduser().resolve()), "user_home")
+    repo = _validate_no_newlines(str(repo_dir.expanduser().resolve()), "repo_dir")
+    template_path = Path(repo) / "deploy" / "household-web.service"
     if not template_path.exists():
         template_path = get_project_root() / "deploy" / "household-web.service"
     raw = template_path.read_text(encoding="utf-8")
-    return raw.replace("{{REPO_DIR}}", str(repo)).replace("{{HOME}}", str(home))
+    needs_systemd_escape = any(ch in repo for ch in (' ', '\t', '%', '"', '\\'))
+    safe_repo = _systemd_quote(repo) if needs_systemd_escape else repo
+    safe_exec = (
+        _systemd_quote(f"{repo}/.venv/bin/hh-web")
+        if needs_systemd_escape
+        else f"{repo}/.venv/bin/hh-web"
+    )
+    rendered = raw.replace("ExecStart={{REPO_DIR}}/.venv/bin/hh-web", f"ExecStart={safe_exec}")
+    return rendered.replace("{{REPO_DIR}}", safe_repo).replace("{{HOME}}", _systemd_quote(home) if any(ch in home for ch in (' ', '\t', '%', '"', '\\')) else home)
 
 
 def build_service_commands(
@@ -123,15 +144,41 @@ def build_service_commands(
         },
         separators=(",", ":"),
     )
+    start_argv = [str(hh_bin), "web", "start"]
     start_shell = (
-        f"{hh_bin} web start  # installs {svc_dst}"
+        f"{shlex.join(start_argv)}  # installs {svc_dst}"
         if svc_dst is not None
-        else f"{repo / '.venv' / 'bin' / 'hh-web'}  # run directly in foreground"
+        else f"{shlex.quote(str(repo / '.venv' / 'bin' / 'hh-web'))}  # run directly in foreground"
     )
+    mcp_argv = ["openclaw", "mcp", "set", "household", mcp_json]
+    email_argv = [
+        "openclaw", "cron", "add", "Email blocker monitor",
+        "--every", "15m",
+        "--command", f"{shlex.quote(str(hh_bin))} monitor run",
+        "--command-cwd", str(repo),
+    ]
+    reminders_argv = [
+        "openclaw", "cron", "add", "Task reminders",
+        "--every", "5m",
+        "--command", f"{shlex.quote(str(hh_bin))} monitor reminders",
+        "--command-cwd", str(repo),
+    ]
+    digest_argv = [
+        "openclaw", "cron", "add", "Morning briefing",
+        "--every", "5m",
+        "--command", f"{shlex.quote(str(hh_bin))} monitor digest",
+        "--command-cwd", str(repo),
+    ]
+    backup_argv = [
+        "openclaw", "cron", "add", "Daily SQLite backup",
+        "--every", "24h",
+        "--command", f"{shlex.quote(str(hh_bin))} backup run --keep 14",
+        "--command-cwd", str(repo),
+    ]
     return [
         {
             "label": svc_label,
-            "argv": [str(hh_bin), "web", "start"],
+            "argv": start_argv,
             "shell": start_shell,
         },
         {
@@ -141,72 +188,28 @@ def build_service_commands(
         },
         {
             "label": "Register Household MCP server in OpenClaw",
-            "argv": ["openclaw", "mcp", "set", "household", mcp_json],
-            "shell": f"openclaw mcp set household '{mcp_json}'",
+            "argv": mcp_argv,
+            "shell": shlex.join(mcp_argv),
         },
         {
             "label": "Add Email blocker monitor cron (15m, zero-LLM)",
-            "argv": [
-                "openclaw",
-                "cron",
-                "add",
-                "Email blocker monitor",
-                "--every",
-                "15m",
-                "--command",
-                f"{hh_bin} monitor run",
-                "--command-cwd",
-                str(repo),
-            ],
-            "shell": f'openclaw cron add "Email blocker monitor" --every 15m --command "{hh_bin} monitor run" --command-cwd "{repo}"',
+            "argv": email_argv,
+            "shell": shlex.join(email_argv),
         },
         {
             "label": "Add Task reminders cron (5m, zero-LLM)",
-            "argv": [
-                "openclaw",
-                "cron",
-                "add",
-                "Task reminders",
-                "--every",
-                "5m",
-                "--command",
-                f"{hh_bin} monitor reminders",
-                "--command-cwd",
-                str(repo),
-            ],
-            "shell": f'openclaw cron add "Task reminders" --every 5m --command "{hh_bin} monitor reminders" --command-cwd "{repo}"',
+            "argv": reminders_argv,
+            "shell": shlex.join(reminders_argv),
         },
         {
             "label": "Add Morning briefing cron (5m, zero-LLM)",
-            "argv": [
-                "openclaw",
-                "cron",
-                "add",
-                "Morning briefing",
-                "--every",
-                "5m",
-                "--command",
-                f"{hh_bin} monitor digest",
-                "--command-cwd",
-                str(repo),
-            ],
-            "shell": f'openclaw cron add "Morning briefing" --every 5m --command "{hh_bin} monitor digest" --command-cwd "{repo}"',
+            "argv": digest_argv,
+            "shell": shlex.join(digest_argv),
         },
         {
             "label": "Add Daily SQLite backup cron (daily, 14-day rotation, zero-LLM)",
-            "argv": [
-                "openclaw",
-                "cron",
-                "add",
-                "Daily SQLite backup",
-                "--every",
-                "24h",
-                "--command",
-                f"{hh_bin} backup run --keep 14",
-                "--command-cwd",
-                str(repo),
-            ],
-            "shell": f'openclaw cron add "Daily SQLite backup" --every 24h --command "{hh_bin} backup run --keep 14" --command-cwd "{repo}"',
+            "argv": backup_argv,
+            "shell": shlex.join(backup_argv),
         },
     ]
 

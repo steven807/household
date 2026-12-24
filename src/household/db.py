@@ -114,6 +114,9 @@ CREATE INDEX IF NOT EXISTS idx_projects_deleted_at ON projects(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_deleted_at ON tasks(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_scope_status ON tasks(scope, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_request_id
+    ON tasks(json_extract(metadata, '$.client_request_id'))
+    WHERE json_extract(metadata, '$.client_request_id') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_deps_task_id ON dependencies(task_id);
 CREATE INDEX IF NOT EXISTS idx_deps_target_task_id ON dependencies(target_task_id);
 CREATE INDEX IF NOT EXISTS idx_deps_type_status ON dependencies(dep_type, status);
@@ -167,8 +170,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
     path = Path(db_path) if db_path is not None else get_db_path()
     conn = connect(path)
     try:
+        conn.executescript(SCHEMA_SQL)
         with conn:
-            conn.executescript(SCHEMA_SQL)
             row = conn.execute(
                 "SELECT MAX(version) AS v FROM schema_migrations"
             ).fetchone()

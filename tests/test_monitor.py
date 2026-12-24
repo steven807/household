@@ -702,6 +702,92 @@ def test_scheduler_tick_intervals_error_isolation_and_cli_once(tmp_path: Path) -
     assert rc == 0
 
 
+def test_due_soon_shared_fans_out_to_all_disabled_members(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    cfg_path = tmp_path / "household_config.json"
+    cfg_path.write_text(
+        json.dumps({"members": ["Alice", "Bob", "Carol"], "admin": "Alice"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_path))
+
+    engine = HouseholdEngine(db_path=tmp_path / "fanout.db")
+    engine.set_digest_settings("Alice", enabled=True, time="07:30")
+    engine.set_digest_settings("Bob", enabled=False, time="07:30")
+    engine.set_digest_settings("Carol", enabled=False, time="07:30")
+
+    now = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)
+    task = engine.create_task(
+        "Take out trash",
+        scope="Shared",
+        due_at="2026-12-23",
+    )
+
+    sent_scopes: list[str] = []
+
+    class _FakeNotifier:
+        def send_push(self, *, title: str, body: str, scope: str, url: str) -> dict[str, Any]:
+            # Verify due_reminded_at was persisted BEFORE send_push was called
+            fresh = engine.get_task(task["id"])
+            assert fresh is not None and fresh["metadata"].get("due_reminded_at")
+            sent_scopes.append(scope)
+            return {"sent": 1}
+
+    res = check_task_reminders(
+        engine,
+        notifier=_FakeNotifier(),  # type: ignore[arg-type]
+        as_of=now,
+    )
+    assert res["triggered_count"] == 1
+    assert sent_scopes == ["Bob", "Carol"]
+
+
+def test_scheduler_survives_gmail_discovery_error_and_retries_backup() -> None:
+    from household.monitor import SchedulerState, run_scheduler_tick
+
+    state = SchedulerState()
+    backup_calls = 0
+
+    def flaky_backup(*, keep: int) -> dict[str, Any]:
+        nonlocal backup_calls
+        backup_calls += 1
+        if backup_calls == 1:
+            raise RuntimeError("disk busy")
+        return {"ok": True}
+
+    def boom_gmail() -> list[str]:
+        raise OSError("config unreadable")
+
+    r1 = run_scheduler_tick(
+        state,
+        now_mono=100.0,
+        reminders_fn=lambda **kw: {},
+        digest_fn=lambda **kw: {},
+        email_fn=lambda **kw: {},
+        backup_fn=flaky_backup,
+        gmail_members_fn=boom_gmail,
+    )
+    assert r1["gmail_discovery"]["ok"] is False
+    assert r1["backup"]["ok"] is False
+    assert state.last_backup_at is None  # must NOT advance on failure
+
+    r2 = run_scheduler_tick(
+        state,
+        now_mono=130.0,
+        reminders_fn=lambda **kw: {},
+        digest_fn=lambda **kw: {},
+        email_fn=lambda **kw: {},
+        backup_fn=flaky_backup,
+        gmail_members_fn=lambda: [],
+    )
+    assert r2["backup"]["ok"] is True
+    assert state.last_backup_at == 130.0
+    assert backup_calls == 2
+
+
 
 
 

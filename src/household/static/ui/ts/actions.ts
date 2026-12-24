@@ -4,7 +4,7 @@ import qrcode from "qrcode-generator";
 
 import { updateAlertButtonState } from "./agent-live";
 import { defaultScopeForProject, openProjectEmptyPrompt } from "./detail-modal";
-import { detailState, renderDetailChecklist } from "./detail-tabs";
+import { detailState, hasPendingChecklistOps, renderDetailChecklist } from "./detail-tabs";
 import { byId, inputEl, maybeById, maybeInputEl } from "./dom";
 import {
   collectKnownTags,
@@ -48,13 +48,17 @@ import type {
   Task,
 } from "./types";
 
+let refreshSeq = 0;
+
 export async function refresh(): Promise<void> {
+  const seq = ++refreshSeq;
   try {
     const [projects, allTasks, presenceRows] = await Promise.all([
       api<Project[]>("/api/projects"),
       api<Task[]>("/api/tasks"),
       api<PresenceEntry[]>("/api/presence").catch(() => null),
     ]);
+    if (seq !== refreshSeq) return;
     const nextActions = allTasks.filter((t) => t.is_actionable);
     const blockedTasks = allTasks.filter(
       (t) =>
@@ -84,9 +88,9 @@ export async function refresh(): Promise<void> {
       detailState.target.id
     ) {
       const targetId = detailState.target.id;
-      const hasPendingChecklistOps = app.outbox.some((o) => o.kind === "checklist_ops" && o.taskId === targetId);
+      const pendingChecklist = hasPendingChecklistOps(targetId);
       const liveTask = (app.stateCache.allTasks || []).find((t) => t.id === targetId);
-      if (!hasPendingChecklistOps && liveTask && liveTask.metadata) {
+      if (!pendingChecklist && liveTask && liveTask.metadata) {
         if (Array.isArray(liveTask.metadata.checklist)) {
           detailState.checklist = liveTask.metadata.checklist
             .map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) }))
@@ -97,6 +101,7 @@ export async function refresh(): Promise<void> {
       }
     }
   } catch (rawErr) {
+    if (seq !== refreshSeq) return;
     const err = rawErr as ApiError;
     if (isConnectivityError(err)) {
       setOffline(true);

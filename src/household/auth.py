@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -24,8 +25,12 @@ _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
 
-# Mtime cache keyed by resolved path -> (mtime_ns, parsed_dict)
-_AUTH_CACHE: dict[Path, tuple[int, dict[str, Any]]] = {}
+# File-signature cache keyed by resolved path -> ((mtime_ns, size, ino), parsed_dict)
+_AUTH_CACHE: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}
+
+
+class AuthConfigError(RuntimeError):
+    """Raised when an existing web_auth.json cannot be safely read or parsed."""
 
 
 def _utc_now_iso() -> str:
@@ -50,34 +55,53 @@ def _hash_passphrase(passphrase: str, salt: bytes) -> bytes:
 
 def _write_auth_file(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(data, indent=2) + "\n"
+    tmp_path = path.parent / f".{path.name}.{secrets.token_hex(6)}.tmp"
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     _AUTH_CACHE.pop(path.resolve(), None)
 
 
 def load_auth_config(path: Path | None = None) -> dict[str, Any] | None:
-    """Load data/web_auth.json if it exists (cached by mtime)."""
+    """Load data/web_auth.json if it exists (cached by file signature).
+
+    Returns None only when the file does not exist. Raises AuthConfigError if
+    an existing file cannot be read or contains invalid JSON/schema so callers
+    can fail closed instead of silently disabling authentication.
+    """
     resolved = (path or get_auth_path()).resolve()
-    if not resolved.exists():
+    try:
+        st = resolved.stat()
+    except FileNotFoundError:
         _AUTH_CACHE.pop(resolved, None)
         return None
-    try:
-        mtime_ns = resolved.stat().st_mtime_ns
-    except OSError:
-        return None
+    except OSError as exc:
+        _AUTH_CACHE.pop(resolved, None)
+        raise AuthConfigError(f"Unable to stat auth config: {exc}") from exc
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
     cached = _AUTH_CACHE.get(resolved)
-    if cached is not None and cached[0] == mtime_ns:
+    if cached is not None and cached[0] == sig:
         return cached[1]
     try:
         raw = json.loads(resolved.read_text(encoding="utf-8"))
-    except Exception:
-        return None
+    except (OSError, ValueError, TypeError) as exc:
+        _AUTH_CACHE.pop(resolved, None)
+        raise AuthConfigError(f"Unable to parse auth config: {exc}") from exc
     if not isinstance(raw, dict):
-        return None
-    _AUTH_CACHE[resolved] = (mtime_ns, raw)
+        _AUTH_CACHE.pop(resolved, None)
+        raise AuthConfigError("Auth config must be a JSON object")
+    _AUTH_CACHE[resolved] = (sig, raw)
     return raw
 
 
@@ -143,9 +167,42 @@ def verify_session_token(
     return (True, age >= SLIDING_RENEWAL_THRESHOLD_SECONDS)
 
 
-def is_trusted_tailnet_request(cfg: dict[str, Any], headers: Mapping[str, str]) -> bool:
-    """Return True iff trust_tailnet is enabled and Tailscale verified a tailnet peer (not Funnel)."""
+def is_trusted_proxy_ip(client_host: str | None) -> bool:
+    """Return True if client_host is loopback or in HOUSEHOLD_TRUSTED_PROXIES."""
+    if not client_host:
+        return False
+    try:
+        ip = ipaddress.ip_address(client_host.strip())
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return True
+    extra = os.environ.get("HOUSEHOLD_TRUSTED_PROXIES", "")
+    for entry in extra.split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            net = ipaddress.ip_network(candidate, strict=False)
+        except ValueError:
+            continue
+        if ip in net:
+            return True
+    return False
+
+
+def is_trusted_tailnet_request(
+    cfg: dict[str, Any],
+    headers: Mapping[str, str],
+    *,
+    client_host: str | None = None,
+) -> bool:
+    """Return True iff trust_tailnet is enabled, peer is a trusted proxy, and Tailscale verified a tailnet peer (not Funnel)."""
     if not cfg.get("trust_tailnet"):
+        return False
+    if not is_trusted_proxy_ip(client_host):
         return False
     # Case-insensitive lookup across Starlette/FastAPI Headers or plain dicts
     lowered = {k.lower(): v for k, v in headers.items()}
@@ -205,7 +262,7 @@ def disable_web_auth(path: Path | None = None) -> dict[str, Any]:
     """Disable web auth (keeps file non-secret or marks disabled)."""
     resolved = path or get_auth_path()
     if resolved.exists():
-        existing = load_auth_config(resolved) or {}
+        existing = dict(load_auth_config(resolved) or {})
         existing["enabled"] = False
         existing["updated_at"] = _utc_now_iso()
         _write_auth_file(resolved, existing)
@@ -226,14 +283,23 @@ def get_web_auth_status(path: Path | None = None) -> dict[str, Any]:
 
 
 def extract_client_ip(headers: Mapping[str, str], fallback_host: str | None) -> str:
-    """Extract client IP respecting X-Forwarded-For (used by Tailscale Funnel / reverse proxies)."""
-    lowered = {k.lower(): v for k, v in headers.items()}
-    xff = lowered.get("x-forwarded-for", "").strip()
-    if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first
-    return (fallback_host or "unknown").strip() or "unknown"
+    """Extract client IP, honoring X-Forwarded-For only from a trusted proxy peer.
+
+    When behind a trusted proxy, returns the rightmost hop that is not itself a
+    trusted proxy so spoofed client-supplied leftmost entries cannot bypass rate limiting.
+    """
+    host = (fallback_host or "").strip()
+    if is_trusted_proxy_ip(host):
+        lowered = {k.lower(): v for k, v in headers.items()}
+        xff = lowered.get("x-forwarded-for", "").strip()
+        if xff:
+            hops = [p.strip() for p in xff.split(",") if p.strip()]
+            for hop in reversed(hops):
+                if not is_trusted_proxy_ip(hop):
+                    return hop
+            if hops:
+                return hops[0]
+    return host or "unknown"
 
 
 class LoginRateLimiter:

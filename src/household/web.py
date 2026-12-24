@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from household.auth import (
+    AuthConfigError,
     SESSION_COOKIE_NAME,
     SESSION_TTL_SECONDS,
     LoginRateLimiter,
@@ -336,7 +337,12 @@ async def default_openclaw_runner(message: str, sender: str) -> str:
         raise RuntimeError(
             "AI Agent is not enabled in this environment (OpenClaw CLI not installed)."
         ) from exc
-    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120.0)
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120.0)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip() or stdout.decode(
             "utf-8", errors="replace"
@@ -365,7 +371,12 @@ async def default_openclaw_resetter(sender: str) -> dict[str, Any]:
         raise RuntimeError(
             "AI Agent is not enabled in this environment (OpenClaw CLI not installed)."
         ) from exc
-    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30.0)
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30.0)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise
     if proc.returncode != 0:
         err = stderr.decode("utf-8", errors="replace").strip() or stdout.decode(
             "utf-8", errors="replace"
@@ -434,12 +445,19 @@ def create_app(
             or path == "/api/auth"
         ):
             return await call_next(request)
-        if not is_auth_enabled(auth_path):
-            return await call_next(request)
-        cfg = load_auth_config(auth_path)
+        try:
+            if not is_auth_enabled(auth_path):
+                return await call_next(request)
+            cfg = load_auth_config(auth_path)
+        except AuthConfigError:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Authentication configuration unavailable"},
+            )
         if cfg is None:
             return await call_next(request)
-        if is_trusted_tailnet_request(cfg, request.headers):
+        client_host = request.client.host if request.client else None
+        if is_trusted_tailnet_request(cfg, request.headers, client_host=client_host):
             response = await call_next(request)
             valid, should_renew = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
             if not valid or should_renew:
@@ -467,16 +485,23 @@ def create_app(
 
     @app.get("/api/auth/status")
     def api_auth_status(request: Request) -> Response:
-        enabled = is_auth_enabled(auth_path)
-        if not enabled:
-            return JSONResponse({
-                "enabled": False,
-                "authenticated": True,
-                "via_tailnet": False,
-                "trust_tailnet": False,
-            })
-        cfg = load_auth_config(auth_path) or {}
-        via_tailnet = is_trusted_tailnet_request(cfg, request.headers)
+        try:
+            enabled = is_auth_enabled(auth_path)
+            if not enabled:
+                return JSONResponse({
+                    "enabled": False,
+                    "authenticated": True,
+                    "via_tailnet": False,
+                    "trust_tailnet": False,
+                })
+            cfg = load_auth_config(auth_path) or {}
+        except AuthConfigError:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Authentication configuration unavailable"},
+            )
+        client_host = request.client.host if request.client else None
+        via_tailnet = is_trusted_tailnet_request(cfg, request.headers, client_host=client_host)
         valid, should_renew = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
         authenticated = via_tailnet or valid
         resp = JSONResponse({
@@ -608,11 +633,11 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/api/config")
-    async def api_config() -> dict[str, Any]:
+    def api_config() -> dict[str, Any]:
         return get_household_config()
 
     @app.get("/api/version")
-    async def api_version() -> dict[str, str]:
+    def api_version() -> dict[str, str]:
         return {"version": get_engine().state_version()}
 
     # --- Presence & Geofency Webhook ---
@@ -643,14 +668,14 @@ def create_app(
         return (query_tok or None, None)
 
     @app.get("/api/presence")
-    async def api_list_presence(
+    def api_list_presence(
         member: str | None = Query(default=None),
         place: str | None = Query(default=None),
     ) -> list[dict[str, Any]]:
         return list_presence(member=member, place=place, db_path=db_path)
 
     @app.post("/api/presence")
-    async def api_set_presence(body: PresenceUpdate) -> dict[str, Any]:
+    def api_set_presence(body: PresenceUpdate) -> dict[str, Any]:
         try:
             return set_manual_presence(
                 body.member,
@@ -755,14 +780,14 @@ def create_app(
     @app.get("/api/events")
     async def api_events(request: Request) -> StreamingResponse:
         async def event_stream() -> AsyncIterator[str]:
-            last_version = get_engine().state_version()
+            last_version = await asyncio.to_thread(lambda: get_engine().state_version())
             yield f"event: connected\ndata: {json.dumps({'version': last_version})}\n\n"
             ticks_since_keepalive = 0
             while True:
                 if await request.is_disconnected():
                     break
                 await asyncio.sleep(1.5)
-                current = get_engine().state_version()
+                current = await asyncio.to_thread(lambda: get_engine().state_version())
                 if current != last_version:
                     last_version = current
                     ticks_since_keepalive = 0
@@ -786,7 +811,7 @@ def create_app(
     # --- Next Actions & Tasks ---
 
     @app.get("/api/next-actions")
-    async def api_next_actions(
+    def api_next_actions(
         scope: str | None = Query(default=None),
         include_shared: bool = Query(default=False),
         project_id: str | None = Query(default=None),
@@ -800,7 +825,7 @@ def create_app(
         )
 
     @app.get("/api/tags")
-    async def api_list_tags(
+    def api_list_tags(
         scope: str | None = Query(default=None),
         include_shared: bool = Query(default=True),
         include_done: bool = Query(default=False),
@@ -812,7 +837,7 @@ def create_app(
         )
 
     @app.get("/api/tasks")
-    async def api_list_tasks(
+    def api_list_tasks(
         project_id: str | None = Query(default=None),
         scope: str | None = Query(default=None),
         include_shared: bool = Query(default=False),
@@ -830,7 +855,7 @@ def create_app(
         )
 
     @app.post("/api/tasks", status_code=201)
-    async def api_create_task(body: TaskCreate) -> TaskDict:
+    def api_create_task(body: TaskCreate) -> TaskDict:
         try:
             task = get_engine().create_task(
                 body.title,
@@ -854,7 +879,7 @@ def create_app(
         return task
 
     @app.post("/api/tasks/graph", status_code=201)
-    async def api_create_task_graph(body: TaskGraphCreate) -> dict[str, Any]:
+    def api_create_task_graph(body: TaskGraphCreate) -> dict[str, Any]:
         try:
             res = get_engine().create_task_graph(
                 body.title,
@@ -880,7 +905,7 @@ def create_app(
         return res
 
     @app.post("/api/tasks/{task_id}/complete")
-    async def api_complete_task(task_id: str, body: TaskComplete) -> CompleteTaskResult:
+    def api_complete_task(task_id: str, body: TaskComplete) -> CompleteTaskResult:
         try:
             kwargs: dict[str, Any] = {"actor": body.actor}
             if "expected_due_at" in body.model_fields_set:
@@ -898,14 +923,14 @@ def create_app(
         return res
 
     @app.post("/api/tasks/{task_id}/reopen")
-    async def api_reopen_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
+    def api_reopen_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
         try:
             return get_engine().reopen_task(task_id, actor=body.actor)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.patch("/api/tasks/{task_id}")
-    async def api_update_task(task_id: str, body: TaskUpdate) -> TaskDict:
+    def api_update_task(task_id: str, body: TaskUpdate) -> TaskDict:
         engine = get_engine()
         prev_task = engine.get_task(task_id) if body.scope is not None else None
         try:
@@ -956,7 +981,7 @@ def create_app(
         return updated
 
     @app.delete("/api/tasks/{task_id}")
-    async def api_delete_task(
+    def api_delete_task(
         task_id: str,
         permanent: bool = Query(default=False),
         delete_downstream: bool = Query(default=False),
@@ -973,7 +998,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/restore")
-    async def api_restore_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
+    def api_restore_task(task_id: str, body: TaskComplete) -> dict[str, Any]:
         try:
             return get_engine().restore_task(task_id, actor=body.actor)
         except KeyError as exc:
@@ -982,14 +1007,14 @@ def create_app(
     # --- Projects ---
 
     @app.get("/api/projects")
-    async def api_list_projects(
+    def api_list_projects(
         scope: str | None = Query(default=None),
         status: ProjectStatus | None = Query(default=None),
     ) -> list[ProjectDict]:
         return get_engine().list_projects(scope=scope, status=status)
 
     @app.post("/api/projects", status_code=201)
-    async def api_create_project(body: ProjectCreate) -> ProjectDict:
+    def api_create_project(body: ProjectCreate) -> ProjectDict:
         try:
             return get_engine().create_project(
                 body.title,
@@ -1005,7 +1030,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/projects/{project_id}/move")
-    async def api_move_project(project_id: str, body: ProjectMove) -> dict[str, Any]:
+    def api_move_project(project_id: str, body: ProjectMove) -> dict[str, Any]:
         try:
             return get_engine().move_project_scope(
                 project_id,
@@ -1019,7 +1044,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.patch("/api/projects/{project_id}")
-    async def api_update_project(project_id: str, body: ProjectUpdate) -> ProjectDict:
+    def api_update_project(project_id: str, body: ProjectUpdate) -> ProjectDict:
         try:
             return get_engine().update_project(
                 project_id,
@@ -1051,7 +1076,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.delete("/api/projects/{project_id}")
-    async def api_delete_project(
+    def api_delete_project(
         project_id: str,
         delete_tasks: bool = Query(default=False),
         permanent: bool = Query(default=False),
@@ -1068,7 +1093,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/api/projects/{project_id}/restore")
-    async def api_restore_project(
+    def api_restore_project(
         project_id: str,
         restore_tasks: bool = Query(default=True),
         actor: str = Query(default="Shared"),
@@ -1083,17 +1108,17 @@ def create_app(
     # --- Trash ---
 
     @app.get("/api/trash")
-    async def api_list_trash() -> dict[str, Any]:
+    def api_list_trash() -> dict[str, Any]:
         return get_engine().list_trash()
 
     @app.post("/api/trash/empty")
-    async def api_empty_trash(body: TaskComplete) -> dict[str, Any]:
+    def api_empty_trash(body: TaskComplete) -> dict[str, Any]:
         return get_engine().empty_trash(actor=body.actor)
 
     # --- Activity Log ---
 
     @app.get("/api/activity")
-    async def api_list_activity(
+    def api_list_activity(
         limit: int = Query(default=25, ge=1, le=500),
         before_id: int | None = Query(default=None),
         entity_type: str | None = Query(default=None),
@@ -1111,7 +1136,7 @@ def create_app(
         )
 
     @app.get("/api/notifications")
-    async def api_list_notifications(
+    def api_list_notifications(
         scope: str | None = Query(default=None),
         limit: int = Query(default=30, ge=1, le=200),
         before_id: int | None = Query(default=None),
@@ -1125,11 +1150,11 @@ def create_app(
     # --- Settings (Timezone) ---
 
     @app.get("/api/settings/timezone")
-    async def api_get_timezones() -> dict[str, Any]:
+    def api_get_timezones() -> dict[str, Any]:
         return get_engine().get_all_timezones()
 
     @app.post("/api/settings/timezone")
-    async def api_set_timezone(body: TimezoneUpdate) -> dict[str, Any]:
+    def api_set_timezone(body: TimezoneUpdate) -> dict[str, Any]:
         try:
             return get_engine().set_timezone(
                 body.timezone,
@@ -1141,7 +1166,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/settings/digest")
-    async def api_get_digest_settings(
+    def api_get_digest_settings(
         scope: str | None = Query(default=None),
     ) -> dict[str, Any]:
         eng = get_engine()
@@ -1153,7 +1178,7 @@ def create_app(
         return eng.get_all_digest_settings()
 
     @app.post("/api/settings/digest")
-    async def api_set_digest_settings(body: DigestSettingsUpdate) -> dict[str, Any]:
+    def api_set_digest_settings(body: DigestSettingsUpdate) -> dict[str, Any]:
         try:
             return get_engine().set_digest_settings(
                 body.scope,
@@ -1167,7 +1192,7 @@ def create_app(
     # --- Dependencies ---
 
     @app.post("/api/tasks/{task_id}/checklist")
-    async def api_apply_checklist_ops(
+    def api_apply_checklist_ops(
         task_id: str, body: ChecklistOpsRequest
     ) -> TaskDict:
         try:
@@ -1180,7 +1205,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/explode-checklist", status_code=201)
-    async def api_explode_checklist(
+    def api_explode_checklist(
         task_id: str, body: TaskComplete
     ) -> dict[str, Any]:
         try:
@@ -1191,7 +1216,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/tasks/{task_id}/dependencies", status_code=201)
-    async def api_add_dependency(task_id: str, body: DependencyCreate) -> DependencyDict:
+    def api_add_dependency(task_id: str, body: DependencyCreate) -> DependencyDict:
         try:
             return get_engine().add_dependency(
                 task_id,
@@ -1209,7 +1234,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/dependencies/{dependency_id}/resolve")
-    async def api_resolve_dependency(
+    def api_resolve_dependency(
         dependency_id: str, body: DependencyResolve
     ) -> dict[str, Any]:
         try:
@@ -1223,7 +1248,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.patch("/api/dependencies/{dependency_id}")
-    async def api_update_dependency(
+    def api_update_dependency(
         dependency_id: str, body: DependencyUpdate
     ) -> DependencyDict:
         try:
@@ -1240,7 +1265,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/gmail/test-query")
-    async def api_gmail_test_query(
+    def api_gmail_test_query(
         q: str = Query(..., min_length=1),
         max_results: int = Query(default=3, ge=1, le=10),
         member: str | None = Query(default=None),
@@ -1292,29 +1317,33 @@ def create_app(
     # --- Native Web Push (PWA) ---
 
     @app.get("/api/push/vapid-public-key")
-    async def api_vapid_key() -> dict[str, str]:
+    def api_vapid_key() -> dict[str, str]:
         return {"publicKey": get_notifier().public_key()}
 
     @app.post("/api/push/subscribe")
-    async def api_push_subscribe(
+    def api_push_subscribe(
         body: PushSubscribeRequest, request: Request
     ) -> dict[str, Any]:
         try:
             ua = request.headers.get("user-agent", "")
-            origin = request.headers.get("origin") or str(request.base_url).rstrip("/")
-            if origin.startswith("https://"):
-                update_vapid_subject(origin, keys_path=vapid_keys_path)
+            configured_subject = os.environ.get("HOUSEHOLD_VAPID_SUBJECT", "").strip()
+            if configured_subject:
+                update_vapid_subject(configured_subject, keys_path=vapid_keys_path)
+            else:
+                base_origin = str(request.base_url).rstrip("/")
+                if base_origin.startswith("https://"):
+                    update_vapid_subject(base_origin, keys_path=vapid_keys_path)
             return get_notifier().subscribe(body.scope, body.subscription, user_agent=ua)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/push/unsubscribe")
-    async def api_push_unsubscribe(body: PushUnsubscribeRequest) -> dict[str, Any]:
+    def api_push_unsubscribe(body: PushUnsubscribeRequest) -> dict[str, Any]:
         removed = get_notifier().unsubscribe(body.endpoint)
         return {"removed": removed}
 
     @app.post("/api/push/test")
-    async def api_push_test(body: PushTestRequest) -> JSONResponse:
+    def api_push_test(body: PushTestRequest) -> JSONResponse:
         res = get_notifier().send_push(body.title, body.body, scope=body.scope, url="/")
         return JSONResponse(res)
 

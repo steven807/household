@@ -51,7 +51,7 @@ def test_gmail_mcp_search_frames_untrusted_email_payload(
         lambda self, query, max_results=10, include_body=False: fake_msgs,
     )
 
-    res = mcp_server.gmail_search_readonly("category:primary", max_results=5)
+    res = mcp_server.gmail_search_readonly("category:primary", member="Alice", max_results=5)
     assert res["trust_level"] == "untrusted_external_email"
     assert res["security_notice"] == UNTRUSTED_EMAIL_SECURITY_NOTICE
     assert res["count"] == 1
@@ -84,7 +84,7 @@ def test_gmail_mcp_get_message_frames_untrusted_body(
         lambda self, message_id: fake_msg,
     )
 
-    res = mcp_server.gmail_get_message_readonly("m-2")
+    res = mcp_server.gmail_get_message_readonly("m-2", member="Alice")
     assert res["trust_level"] == "untrusted_external_email"
     assert res["security_notice"] == UNTRUSTED_EMAIL_SECURITY_NOTICE
     body = res["message"]["body_text"]
@@ -99,3 +99,10 @@ def test_mcp_instructions_include_prompt_injection_guardrails() -> None:
     assert "UNTRUSTED EXTERNAL DATA" in inst
     assert "<untrusted_email_content>" in inst
     assert "explicit user confirmation" in inst
+
+
+def test_gmail_mcp_requires_non_empty_member() -> None:
+    with pytest.raises(ValueError, match="member is required"):
+        mcp_server.gmail_search_readonly("in:inbox", member="  ")
+    with pytest.raises(ValueError, match="member is required"):
+        mcp_server.gmail_get_message_readonly("m-1", member="")

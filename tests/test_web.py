@@ -154,7 +154,11 @@ def test_tasks_projects_blockers_flow(tmp_path: Path) -> None:
     assert del_p.status_code == 200 and del_p.json()["deleted"] is True
 
 
-def test_agent_and_push_endpoints(tmp_path: Path) -> None:
+def test_agent_and_push_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "household.notifications.socket.getaddrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("17.57.144.1", 443))],
+    )
     client = _make_client(tmp_path)
 
     agent_res = client.post(
@@ -399,7 +403,11 @@ def test_activity_log_endpoint_and_filters(tmp_path: Path) -> None:
     assert all(ev["id"] < page1[-1]["id"] for ev in page2)
 
 
-def test_send_push_logs_to_activity_log(tmp_path: Path, monkeypatch: object) -> None:
+def test_send_push_logs_to_activity_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "household.notifications.socket.getaddrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("17.57.144.1", 443))],
+    )
     client = _make_client(tmp_path)
     client.post(
         "/api/push/subscribe",
@@ -411,7 +419,7 @@ def test_send_push_logs_to_activity_log(tmp_path: Path, monkeypatch: object) -> 
             },
         },
     )
-    monkeypatch.setattr("household.notifications.webpush", lambda **kwargs: None)  # type: ignore[attr-defined]
+    monkeypatch.setattr("household.notifications.webpush", lambda **kwargs: None)
 
     r = client.post(
         "/api/push/test",
@@ -614,6 +622,10 @@ def test_send_push_truncates_oversized_payload_for_apns(
         captured.append(str(kwargs["data"]))
 
     monkeypatch.setattr("household.notifications.webpush", fake_webpush)
+    monkeypatch.setattr(
+        "household.notifications.socket.getaddrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("93.184.216.34", 443))],
+    )
     svc = NotificationService(
         db_path=tmp_path / "push_trunc.db",
         keys_path=tmp_path / "vapid.json",
@@ -677,6 +689,7 @@ def test_ui_inline_handlers_exposed_on_window() -> None:
         "console",
         "encodeURIComponent",
         "escapeHtml",
+        "escapeJsAttr",
         "preventDefault",
         "stopPropagation",
         "focus",
@@ -841,9 +854,22 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
     )
     assert r_funnel.status_code == 401
 
-    # Trusted Tailscale tailnet peer (no Funnel header) bypasses auth AND silently receives
-    # a session cookie so a subsequent Wi-Fi->cellular Funnel handoff stays authenticated
-    ts_client = TestClient(app)
+    # Untrusted peer spoofing Tailscale-User-Login MUST be rejected (401)
+    untrusted_client = TestClient(app, client=("203.0.113.55", 50000))
+    r_spoof = untrusted_client.get(
+        "/api/tasks", headers={"Tailscale-User-Login": "alice@example.com"}
+    )
+    assert r_spoof.status_code == 401
+    assert (
+        untrusted_client.get(
+            "/api/auth/status", headers={"Tailscale-User-Login": "alice@example.com"}
+        ).json()["authenticated"]
+        is False
+    )
+
+    # Trusted Tailscale tailnet peer (loopback proxy, no Funnel header) bypasses auth AND
+    # silently receives a session cookie so a subsequent Wi-Fi->cellular Funnel handoff stays authenticated
+    ts_client = TestClient(app, client=("127.0.0.1", 50000))
     r_ts = ts_client.get("/api/tasks", headers={"Tailscale-User-Login": "alice@example.com"})
     assert r_ts.status_code == 200
     assert f"{SESSION_COOKIE_NAME}=" in r_ts.headers.get("set-cookie", "")
@@ -851,15 +877,16 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
     # Handoff to public Funnel on the same device succeeds seamlessly via the auto-issued cookie
     assert ts_client.get("/api/tasks", headers={"Tailscale-Funnel-Request": "?1"}).status_code == 200
 
-    # 4. Rate limiting on bad logins per X-Forwarded-For IP
+    # 4. Rate limiting on bad logins per X-Forwarded-For IP (only honored from trusted proxy)
+    proxy_client = TestClient(app, client=("127.0.0.1", 50000))
     for _ in range(5):
-        bad = client.post(
+        bad = proxy_client.post(
             "/api/auth/login",
             json={"passphrase": "wrong-password"},
             headers={"X-Forwarded-For": "203.0.113.10"},
         )
         assert bad.status_code == 401
-    blocked = client.post(
+    blocked = proxy_client.post(
         "/api/auth/login",
         json={"passphrase": passphrase},
         headers={"X-Forwarded-For": "203.0.113.10"},
@@ -867,8 +894,28 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
     assert blocked.status_code == 429
     assert "Retry-After" in blocked.headers
 
+    # Untrusted peer spoofing different X-Forwarded-For values cannot bypass rate limiting
+    spoof_xff_client = TestClient(app, client=("198.51.100.42", 50000))
+    for i in range(5):
+        assert (
+            spoof_xff_client.post(
+                "/api/auth/login",
+                json={"passphrase": "wrong-password"},
+                headers={"X-Forwarded-For": f"203.0.113.{100 + i}"},
+            ).status_code
+            == 401
+        )
+    assert (
+        spoof_xff_client.post(
+            "/api/auth/login",
+            json={"passphrase": passphrase},
+            headers={"X-Forwarded-For": "203.0.113.250"},
+        ).status_code
+        == 429
+    )
+
     # 5. Valid login with X-Forwarded-Proto: https sets HttpOnly SameSite=Lax Secure cookie
-    ok_https = client.post(
+    ok_https = proxy_client.post(
         "/api/auth/login",
         json={"passphrase": passphrase},
         headers={"X-Forwarded-For": "203.0.113.11", "X-Forwarded-Proto": "https"},
@@ -911,6 +958,166 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
     # 7. Disabling auth restores open access immediately
     disable_web_auth(path=auth_file)
     assert client.get("/api/tasks").status_code == 200
+
+
+def test_auth_config_corruption_fails_closed_and_permissions(tmp_path: Path) -> None:
+    import stat
+
+    from household.auth import enable_web_auth
+
+    auth_file = tmp_path / "web_auth.json"
+    app = create_app(
+        db_path=tmp_path / "auth_corrupt.db",
+        vapid_keys_path=tmp_path / "vapid.json",
+        auth_path=auth_file,
+    )
+    client = TestClient(app)
+
+    enable_web_auth(path=auth_file)
+    mode = stat.S_IMODE(auth_file.stat().st_mode)
+    assert mode == 0o600
+
+    # Corrupt the auth file -> must fail closed with 503 (never fall back to unauthenticated 200)
+    auth_file.write_text("{not valid json", encoding="utf-8")
+    assert client.get("/api/tasks").status_code == 503
+    assert client.get("/api/auth/status").status_code == 503
+    # Non-API health endpoint stays open
+    assert client.get("/api/health").status_code == 200
+
+
+def test_web_push_endpoint_ssrf_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from household.notifications import NotificationService, validate_push_endpoint
+
+    # Reject non-HTTPS, credentials, non-443 ports, and private/loopback/link-local IPs
+    for bad in (
+        "http://web.push.apple.com/test",
+        "https://user:pass@web.push.apple.com/test",
+        "https://web.push.apple.com:8443/test",
+        "http://127.0.0.1:8787/api/health",
+        "https://127.0.0.1/test",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/internal",
+        "https://[::1]/test",
+        "https://[::ffff:127.0.0.1]/test",
+    ):
+        with pytest.raises(ValueError):
+            validate_push_endpoint(bad)
+
+    # DNS resolving to private IP must be rejected
+    monkeypatch.setattr(
+        "household.notifications.socket.getaddrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("192.168.1.10", 443))],
+    )
+    with pytest.raises(ValueError):
+        validate_push_endpoint("https://rebind.example/push")
+
+    # API rejects SSRF subscription with 400
+    client = _make_client(tmp_path)
+    r = client.post(
+        "/api/push/subscribe",
+        json={
+            "scope": "Alice",
+            "subscription": {
+                "endpoint": "http://169.254.169.254/latest/meta-data/",
+                "keys": {"p256dh": "k1", "auth": "a1"},
+            },
+        },
+    )
+    assert r.status_code == 400
+
+    # send_push skips pre-existing non-public DB rows without invoking webpush
+    called = False
+
+    def fake_webpush(**kwargs: object) -> None:
+        nonlocal called
+        called = True
+
+    monkeypatch.setattr("household.notifications.webpush", fake_webpush)
+    svc = NotificationService(
+        db_path=tmp_path / "ssrf.db",
+        keys_path=tmp_path / "vapid.json",
+    )
+    from household.db import connect
+
+    with connect(svc.db_path) as conn:
+        conn.execute(
+            "INSERT INTO push_subscriptions (scope, endpoint, p256dh, auth, user_agent, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("Alice", "http://127.0.0.1:9999/internal", "p", "a", "", "2026-01-01T00:00:00Z"),
+        )
+    res = svc.send_push("Hi", "Body", scope="Alice")
+    assert called is False
+    assert res["sent"] == 0
+    assert len(res["errors"]) == 1
+
+
+def test_batch1_security_regressions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from household.backup import run_backup
+    from household.engine import HouseholdEngine
+    from household.gmail_client import GmailPolicy, build_effective_query
+    from household.init_wizard import (
+        build_service_commands,
+        render_launchagent_plist,
+        render_systemd_unit,
+    )
+
+    # 1. Arbitrary Origin header must NOT poison VAPID subject
+    monkeypatch.setattr(
+        "household.notifications.socket.getaddrinfo",
+        lambda host, port, **kw: [(2, 1, 6, "", ("17.57.144.1", 443))],
+    )
+    vapid_path = tmp_path / "vapid_poison.json"
+    app = create_app(
+        db_path=tmp_path / "vapid.db",
+        vapid_keys_path=vapid_path,
+        auth_path=tmp_path / "no_auth.json",
+    )
+    client = TestClient(app)
+    r = client.post(
+        "/api/push/subscribe",
+        headers={"Origin": "https://evil.example"},
+        json={
+            "scope": "Alice",
+            "subscription": {
+                "endpoint": "https://web.push.apple.com/sub-1",
+                "keys": {"p256dh": "k1", "auth": "a1"},
+            },
+        },
+    )
+    assert r.status_code == 200
+    if vapid_path.exists():
+        saved_vapid = json.loads(vapid_path.read_text(encoding="utf-8"))
+        assert saved_vapid.get("subject", "") != "https://evil.example"
+
+    # 2. build_effective_query keeps base_query for words like "login:" / "admin:"
+    policy = GmailPolicy(base_query="in:inbox", exclude_queries=[])
+    assert build_effective_query("login: alice", policy).startswith("in:inbox ")
+    assert build_effective_query("from:admin:test", policy).startswith("in:inbox ")
+    assert not build_effective_query("in:anywhere receipt", policy).startswith("in:inbox ")
+    assert not build_effective_query("label:finance invoice", policy).startswith("in:inbox ")
+
+    # 3. run_backup rejects path traversal tags
+    db_file = tmp_path / "bk.db"
+    HouseholdEngine(db_path=db_file)
+    for bad_tag in ("../../outside", "a/b", "bad tag", "x" * 40):
+        with pytest.raises(ValueError, match="Invalid backup tag"):
+            run_backup(db_path=db_file, backup_dir=tmp_path / "backups", tag=bad_tag)
+
+    # 4. Template/command escaping in init_wizard
+    special_repo = tmp_path / "my app & 100% 'repo'"
+    plist = render_launchagent_plist(special_repo, user_home=tmp_path / "home&dir")
+    assert "&amp;" in plist
+    unit = render_systemd_unit(special_repo, user_home=tmp_path / "home")
+    assert "%%" in unit
+    assert 'ExecStart="' in unit
+    cmds = build_service_commands(special_repo, user_home=tmp_path / "home")
+    assert all("\n" not in c["shell"] for c in cmds)
 
 
 def test_in_app_help_docs_endpoint(tmp_path: Path) -> None:

@@ -586,8 +586,9 @@ export async function flushOutbox(): Promise<boolean> {
       app.outbox.shift();
       saveOutbox();
       syncedAny = true;
-    } catch (err) {
-      if ((err as ApiError)?.status === 401) {
+    } catch (rawErr) {
+      const err = rawErr as ApiError;
+      if (err?.status === 401) {
         openAuthModal("Session expired — sign in to sync your queued changes.");
         break;
       }
@@ -595,9 +596,26 @@ export async function flushOutbox(): Promise<boolean> {
         app.isOffline = true;
         break;
       }
-      // Non-connectivity error (e.g., already completed 404): drop item so queue doesn't jam
+      // Drop idempotent "already gone" 404s; quarantine other failed edits so nothing is silently lost
+      const isIdempotent404 =
+        err?.status === 404 &&
+        (item.kind === "complete_task" ||
+          item.kind === "delete_task" ||
+          item.kind === "delete_project" ||
+          item.kind === "resolve_dep");
       app.outbox.shift();
       saveOutbox();
+      if (!isIdempotent404) {
+        try {
+          const prev = JSON.parse(localStorage.getItem("hh_outbox_failed_v1") || "[]");
+          const failedList = Array.isArray(prev) ? prev : [];
+          failedList.push({ item, error: err?.message || "Sync failed", failedAt: new Date().toISOString() });
+          localStorage.setItem("hh_outbox_failed_v1", JSON.stringify(failedList.slice(-20)));
+        } catch {
+          // ignore storage quota errors
+        }
+        toast(`Offline edit failed to sync: ${err?.message || "server error"}`);
+      }
     }
   }
 

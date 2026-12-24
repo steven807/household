@@ -68,10 +68,21 @@ export async function sendAgentMessage(e: Event, inputId = "chat-input"): Promis
     return;
   }
 
+  const sender = app.activeUser;
+  const thinkingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const replaceThinking = (role: "agent" | "queued", text: string): void => {
+    const history = app.chatHistory[sender];
+    if (!Array.isArray(history)) return;
+    const idx = history.findIndex((m) => m && m.id === thinkingId);
+    if (idx === -1) return;
+    history[idx] = { role, text, ts: new Date().toISOString() };
+    saveChatHistory();
+    renderChatMessages();
+  };
+
   chatBtn.disabled = true;
   chatBtn.textContent = "...";
-  appendChatMessage(app.activeUser, "agent", "Thinking...");
-  const thinkingIdx = (app.chatHistory[app.activeUser] || []).length - 1;
+  appendChatMessage(sender, "agent", "Thinking...", thinkingId);
 
   try {
     const res = await api<{ reply: string }>(
@@ -81,37 +92,27 @@ export async function sendAgentMessage(e: Event, inputId = "chat-input"): Promis
     );
     app.agentStatus = "ok";
     app.agentLastError = "";
-    app.chatHistory[app.activeUser][thinkingIdx] = {
-      role: "agent",
-      text: res.reply,
-      ts: new Date().toISOString(),
-    };
-    saveChatHistory();
-    renderChatMessages();
+    replaceThinking("agent", res.reply);
     refresh();
   } catch (rawErr) {
     const err = rawErr as ApiError;
     if (err && err.isNetworkError) {
       setOffline(true);
       enqueueAgentMessage(payload);
-      app.chatHistory[app.activeUser][thinkingIdx] = {
-        role: "queued",
-        text: "Connection lost — saved offline and will send automatically when reconnected.",
-        ts: new Date().toISOString(),
-      };
+      replaceThinking(
+        "queued",
+        "Connection lost — saved offline and will send automatically when reconnected."
+      );
     } else {
       // Backend is reachable, but Agent (OpenClaw/LLM) failed (e.g., 502 / 429 spend cap)
       app.agentStatus = "error";
       app.agentLastError = err.message || "Agent unavailable";
       enqueueAgentMessage(payload);
-      app.chatHistory[app.activeUser][thinkingIdx] = {
-        role: "queued",
-        text: `Agent unavailable (${shortAgentError(app.agentLastError)}) — message queued. Tap Retry when ready.`,
-        ts: new Date().toISOString(),
-      };
+      replaceThinking(
+        "queued",
+        `Agent unavailable (${shortAgentError(app.agentLastError)}) — message queued. Tap Retry when ready.`
+      );
     }
-    saveChatHistory();
-    renderChatMessages();
   } finally {
     chatBtn.disabled = false;
     updateConnectionUI();

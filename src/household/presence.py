@@ -456,34 +456,81 @@ def set_manual_presence(
         raise ValueError(f"Unknown household member {member!r}. Valid members: {valid}")
     slug = normalize_place_slug(place)
     init_db(db_path)
-    if expected_updated_at is not None:
-        conn = connect(db_path)
+    now = _utc_now_iso()
+    present_int = 1 if present else 0
+    action = "enter" if present else "exit"
+    conn = connect(db_path)
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
         try:
             existing = conn.execute(
                 "SELECT member, place, present, source, updated_at FROM member_presence "
                 "WHERE member = ? AND place = ?",
                 (canonical, slug),
             ).fetchone()
-        finally:
-            conn.close()
-        if existing is not None and str(existing["updated_at"]) > expected_updated_at:
-            return {
-                "member": str(existing["member"]),
-                "place": str(existing["place"]),
-                "present": bool(existing["present"]),
-                "source": str(existing["source"]),
-                "updated_at": str(existing["updated_at"]),
-                "changed": False,
-                "stale": True,
+            if (
+                expected_updated_at is not None
+                and existing is not None
+                and str(existing["updated_at"]) > expected_updated_at
+            ):
+                conn.execute("COMMIT")
+                return {
+                    "member": str(existing["member"]),
+                    "place": str(existing["place"]),
+                    "present": bool(existing["present"]),
+                    "source": str(existing["source"]),
+                    "updated_at": str(existing["updated_at"]),
+                    "changed": False,
+                    "stale": True,
+                }
+            changed = existing is None or int(existing["present"]) != present_int
+            conn.execute(
+                """
+                INSERT INTO member_presence (member, place, present, source, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(member, place) DO UPDATE SET
+                    present = excluded.present,
+                    source = excluded.source,
+                    updated_at = excluded.updated_at
+                """,
+                (canonical, slug, present_int, "manual", now),
+            )
+            note = f"Manual {action}: {slug}" + ("" if changed else " (unchanged)")
+            details: dict[str, Any] = {
+                "member": canonical,
+                "place": slug,
+                "present": bool(present),
+                "changed": changed,
+                "note": note,
             }
-    saved = record_presence(
-        canonical,
-        slug,
-        present=present,
-        source="manual",
-        db_path=db_path,
-    )
-    return {**saved, "stale": False}
+            conn.execute(
+                "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    "presence",
+                    f"{canonical}:{slug}",
+                    action,
+                    "manual",
+                    json.dumps(details, ensure_ascii=False),
+                    now,
+                ),
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+    return {
+        "member": canonical,
+        "place": slug,
+        "present": bool(present),
+        "source": "manual",
+        "updated_at": now,
+        "changed": changed,
+        "stale": False,
+    }
 
 
 def _redact_url(raw_url: str) -> str:

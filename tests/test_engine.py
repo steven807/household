@@ -946,6 +946,69 @@ def test_dependency_counter_consistency_collision_skip_and_concurrency(tmp_path:
     assert {b["target_task_id"] for b in loaded["dependencies"]} == set(blockers)
 
 
+def test_client_request_id_unique_index_enforced(tmp_path: Path) -> None:
+    import json
+    import sqlite3
+
+    eng = HouseholdEngine(db_path=tmp_path / "uniq_req.db")
+    t1 = eng.create_task("First", metadata={"client_request_id": "req-abc-123"})
+    t2 = eng.create_task("Replay", metadata={"client_request_id": "req-abc-123"})
+    assert t1["id"] == t2["id"]
+
+    # Direct raw duplicate insert must fail at the SQLite index level
+    with pytest.raises(sqlite3.IntegrityError):
+        with eng._conn() as conn:
+            conn.execute(
+                "INSERT INTO tasks (id, title, description, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES (?, ?, '', 'Shared', 'todo', 'medium', ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                ("t-dup", "Dup", json.dumps({"client_request_id": "req-abc-123"})),
+            )
+
+
+def test_list_tasks_uses_constant_sql_queries_with_chains(tmp_path: Path) -> None:
+    import sqlite3
+    from household.db import connect as real_connect
+
+    eng = HouseholdEngine(db_path=tmp_path / "batch_enrich.db")
+    prev_id: str | None = None
+    for i in range(25):
+        t = eng.create_task(f"Step {i}", due_at="2026-12-30" if i == 24 else None)
+        if prev_id is not None:
+            eng.add_dependency(t["id"], "task", target_task_id=prev_id)
+        prev_id = t["id"]
+
+    query_count = 0
+
+    def counting_connect(db_path: object = None) -> sqlite3.Connection:
+        conn = real_connect(db_path)  # type: ignore[arg-type]
+
+        def trace(sql: str) -> None:
+            nonlocal query_count
+            if sql.lstrip().upper().startswith("SELECT"):
+                query_count += 1
+
+        conn.set_trace_callback(trace)
+        return conn
+
+    import household.engine as engine_mod
+
+    orig_connect = engine_mod.connect
+    engine_mod.connect = counting_connect
+    try:
+        tasks = eng.list_tasks()
+    finally:
+        engine_mod.connect = orig_connect
+
+    assert len(tasks) == 25
+    # 1 task/project query + 1 tz settings + 1 deps + 1 task meta map = 4 SELECTs
+    assert query_count <= 5, f"Expected constant queries, got {query_count}"
+    by_title = {t["title"]: t for t in tasks}
+    assert by_title["Step 0"]["is_actionable"] is True
+    assert by_title["Step 0"]["unblocks_count"] == 1
+    assert by_title["Step 1"]["is_actionable"] is False
+    assert any("Step 24" in w for w in by_title["Step 0"]["constraint_warnings"])
+
+
 
 
 

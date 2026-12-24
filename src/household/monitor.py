@@ -425,6 +425,8 @@ def check_task_reminders(
         title = "Reminder"
         body = task["title"]
 
+        push_scopes: list[str] = [push_scope]
+
         task_tz = ZoneInfo(engine.get_timezone(task["scope"]))
         remind_dt = parse_reminder_iso(remind_at_raw, tz=task_tz) if remind_at_raw else None
         if remind_dt is not None and not reminded_at and remind_dt <= now:
@@ -453,7 +455,10 @@ def check_task_reminders(
                     ]
                     if not disabled:
                         continue
-                    push_scope = get_shared_scope() if len(disabled) == len(members) else disabled[0]
+                    push_scopes = (
+                        [get_shared_scope()] if len(disabled) == len(members) else disabled
+                    )
+                    push_scope = push_scopes[0] if len(push_scopes) == 1 else ", ".join(push_scopes)
                 elif task["scope"].lower() in member_lows:
                     if engine.get_digest_settings(task["scope"])["enabled"]:
                         continue
@@ -477,14 +482,7 @@ def check_task_reminders(
             continue
 
         try:
-            if notifier is not None:
-                push_res = notifier.send_push(
-                    title=title,
-                    body=body,
-                    scope=push_scope,
-                    url="/",
-                )
-                notifications_sent += push_res.get("sent", 0)
+            # Persist marker BEFORE sending push to avoid duplicate push storms on crash/DB error.
             meta_update = (
                 {"reminded_at": now_iso}
                 if trigger_kind == "remind_at"
@@ -495,6 +493,15 @@ def check_task_reminders(
                 metadata=meta_update,
                 actor="reminder-monitor",
             )
+            if notifier is not None:
+                for target_scope in push_scopes:
+                    push_res = notifier.send_push(
+                        title=title,
+                        body=body,
+                        scope=target_scope,
+                        url="/",
+                    )
+                    notifications_sent += push_res.get("sent", 0)
         except Exception as exc:
             errors.append(f"task {task['id']}: {exc}")
 
@@ -722,6 +729,8 @@ def check_morning_briefings(
             continue
 
         try:
+            # Persist digest-sent marker BEFORE sending push to avoid duplicate push storms on crash/DB error.
+            engine.mark_digest_sent(scope, local_today_str)
             if notifier is not None:
                 push_res = notifier.send_push(
                     title=briefing["title"],
@@ -730,7 +739,6 @@ def check_morning_briefings(
                     url="/",
                 )
                 notifications_sent += push_res.get("sent", 0)
-            engine.mark_digest_sent(scope, local_today_str)
             sent_count += 1
             results.append(entry)
         except Exception as exc:
@@ -1271,8 +1279,12 @@ def run_scheduler_tick(
         except Exception as exc:
             ran["digest"] = {"ok": False, "error": str(exc)}
 
-    connected_raw = (gmail_members_fn or list_connected_gmail_members)()
-    connected_gmail = [str(m[0]) if isinstance(m, tuple) else str(m) for m in connected_raw]
+    try:
+        connected_raw = (gmail_members_fn or list_connected_gmail_members)()
+        connected_gmail = [str(m[0]) if isinstance(m, tuple) else str(m) for m in connected_raw]
+    except Exception as exc:
+        ran["gmail_discovery"] = {"ok": False, "error": str(exc)}
+        connected_gmail = []
 
     if state.last_email_at is None or (mono - state.last_email_at) >= email_interval_sec:
         state.last_email_at = mono
@@ -1286,13 +1298,14 @@ def run_scheduler_tick(
             ran["email"] = {"ok": True, "skipped": "no connected Gmail members"}
 
     if state.last_backup_at is None or (mono - state.last_backup_at) >= backup_interval_sec:
-        state.last_backup_at = mono
         if dry_run:
+            state.last_backup_at = mono
             ran["backup"] = {"ok": True, "skipped": "dry_run"}
         else:
             try:
                 bak_callable = backup_fn or run_backup
                 ran["backup"] = {"ok": True, "result": bak_callable(keep=backup_keep)}
+                state.last_backup_at = mono
             except Exception as exc:
                 ran["backup"] = {"ok": False, "error": str(exc)}
 
@@ -1308,13 +1321,13 @@ def run_scheduler_tick(
             target_h, target_m = _parse_hhmm(inbox_scan_time)
             past_window = (local_dt.hour, local_dt.minute) >= (target_h, target_m)
             if past_window and state.last_inbox_scan_date != today_str:
-                state.last_inbox_scan_date = today_str
                 try:
                     inbox_callable = inbox_fn or run_default_inbox_scan
                     ran["inbox"] = {
                         "ok": True,
                         "result": inbox_callable(member=resolved, dry_run=dry_run, notify=notify),
                     }
+                    state.last_inbox_scan_date = today_str
                 except Exception as exc:
                     ran["inbox"] = {"ok": False, "error": str(exc)}
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 import json
@@ -358,6 +359,22 @@ class HouseholdEngine:
         try:
             with conn:
                 yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _write_conn(self) -> Iterator[sqlite3.Connection]:
+        """Open a write transaction with BEGIN IMMEDIATE to prevent TOCTOU lost updates."""
+        conn = connect(self.db_path)
+        conn.isolation_level = None
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
         finally:
             conn.close()
 
@@ -764,7 +781,7 @@ class HouseholdEngine:
         expected_updated_at: str | None = None,
         actor: str = "system",
     ) -> ProjectDict:
-        with self._conn() as conn:
+        with self._write_conn() as conn:
             resolved_id = self._resolve_project_id(conn, project_id)
             if not resolved_id:
                 raise KeyError(f"Project not found: {project_id}")
@@ -1178,7 +1195,7 @@ class HouseholdEngine:
                 meta.pop("tags", None)
         now = utc_now_iso()
         existing_tid: str | None = None
-        with self._conn() as conn:
+        with self._write_conn() as conn:
             existing_tid = self._find_task_by_client_request_id(conn, req_id or None)
             if existing_tid is None:
                 if project_id:
@@ -1294,7 +1311,8 @@ class HouseholdEngine:
         now_iso = utc_now_iso()
         prereq_ids: list[str] = []
         existing_tid: str | None = None
-        with self._conn() as conn:
+        existing_prereq_ids: list[str] = []
+        with self._write_conn() as conn:
             existing_tid = self._find_task_by_client_request_id(conn, req_id or None)
             if existing_tid is not None:
                 dep_rows = conn.execute(
@@ -1304,7 +1322,146 @@ class HouseholdEngine:
                 existing_prereq_ids = [str(r["target_task_id"]) for r in dep_rows]
                 tid = existing_tid
             else:
-                existing_prereq_ids = []
+                resolved_proj: str | None = None
+                if project_id:
+                    resolved_proj = self._resolve_project_id(conn, project_id)
+                    if not resolved_proj:
+                        raise KeyError(f"Project not found: {project_id}")
+                tid = self._alloc_id(conn, "task")
+                conn.execute(
+                    "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        tid,
+                        resolved_proj,
+                        title,
+                        "",
+                        resolved_scope,
+                        status,
+                        norm_priority,
+                        due_at,
+                        defer_until,
+                        _dumps_json(meta),
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                self._log(
+                    conn,
+                    "task",
+                    tid,
+                    "created",
+                    actor=actor,
+                    details={"title": title, "project_id": resolved_proj, "scope": resolved_scope},
+                )
+
+                for raw_b in blockers or []:
+                    dep_type = str(raw_b.get("dep_type") or "").strip().lower()
+                    if dep_type == "task_new":
+                        pre_title = str(raw_b.get("title") or "").strip()
+                        if not pre_title:
+                            raise ValueError("Prerequisite task title cannot be empty.")
+                        pre_proj = resolved_proj
+                        raw_pre_proj = raw_b.get("project_id")
+                        if raw_pre_proj is not None:
+                            if str(raw_pre_proj).strip():
+                                pre_proj = self._resolve_project_id(conn, str(raw_pre_proj))
+                                if not pre_proj:
+                                    raise KeyError(f"Project not found: {raw_pre_proj}")
+                            else:
+                                pre_proj = None
+                        pre_scope = str(raw_b.get("scope") or resolved_scope)
+                        pre_prio = normalize_priority(
+                            raw_b.get("priority") if raw_b.get("priority") is not None else norm_priority,
+                            allow_inherit=True,
+                        )
+                        pre_meta: dict[str, Any] = {}
+                        raw_pre_place = raw_b.get("place")
+                        if raw_pre_place is not None:
+                            norm_pp = normalize_task_place(str(raw_pre_place))
+                            if norm_pp != "inherit":
+                                pre_meta["place"] = norm_pp
+                        elif meta.get("place"):
+                            pre_meta["place"] = meta["place"]
+                        pre_id = self._alloc_id(conn, "task")
+                        conn.execute(
+                            "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                pre_id,
+                                pre_proj,
+                                pre_title,
+                                "",
+                                pre_scope,
+                                "todo",
+                                pre_prio,
+                                None,
+                                None,
+                                _dumps_json(pre_meta),
+                                now_iso,
+                                now_iso,
+                            ),
+                        )
+                        prereq_ids.append(pre_id)
+                        self._log(
+                            conn,
+                            "task",
+                            pre_id,
+                            "created",
+                            actor=actor,
+                            details={"title": pre_title, "project_id": pre_proj, "scope": pre_scope, "blocker_for": tid},
+                        )
+                        self._insert_dependency(
+                            conn,
+                            tid,
+                            "task",
+                            target_task_id=pre_id,
+                            description=pre_title,
+                            created_at=now_iso,
+                        )
+                    elif dep_type == "task":
+                        target_id = str(raw_b.get("target_task_id") or "").strip()
+                        if not target_id:
+                            raise ValueError("Task blocker requires target_task_id.")
+                        t_row = conn.execute("SELECT id, title FROM tasks WHERE id = ?", (target_id,)).fetchone()
+                        if not t_row:
+                            raise KeyError(f"Task not found: {target_id}")
+                        desc = str(raw_b.get("description") or t_row["title"])
+                        self._insert_dependency(
+                            conn,
+                            tid,
+                            "task",
+                            target_task_id=target_id,
+                            description=desc,
+                            created_at=now_iso,
+                        )
+                    elif dep_type == "date":
+                        unlock_at = str(raw_b.get("unlock_at") or "").strip()
+                        if not unlock_at:
+                            raise ValueError("Date blocker requires unlock_at.")
+                        desc = str(raw_b.get("description") or f"Until {unlock_at}")
+                        self._insert_dependency(
+                            conn,
+                            tid,
+                            "date",
+                            unlock_at=unlock_at,
+                            description=desc,
+                            created_at=now_iso,
+                        )
+                    elif dep_type in ("email", "external"):
+                        source_query = str(raw_b.get("source_query") or "").strip()
+                        desc = str(raw_b.get("description") or source_query or "Waiting")
+                        self._insert_dependency(
+                            conn,
+                            tid,
+                            dep_type,
+                            description=desc,
+                            source_query=source_query,
+                            created_at=now_iso,
+                        )
+                    else:
+                        raise ValueError(f"Unsupported blocker dep_type: {dep_type!r}")
+
         if existing_tid is not None:
             existing_task = self.get_task(existing_tid)
             existing_prereqs: list[TaskDict] = []
@@ -1319,148 +1476,8 @@ class HouseholdEngine:
                         f"WHERE t.id IN ({','.join('?' for _ in existing_prereq_ids)}) ORDER BY t.rowid ASC",
                         existing_prereq_ids,
                     ).fetchall()
-                    existing_prereqs = [self._enrich_task(conn, r, now_dt) for r in p_rows]
+                    existing_prereqs = self._enrich_tasks_batch(conn, p_rows, now_dt)
             return {"task": existing_task, "created_prereqs": existing_prereqs, "idempotent_replay": True}
-        with self._conn() as conn:
-            resolved_proj: str | None = None
-            if project_id:
-                resolved_proj = self._resolve_project_id(conn, project_id)
-                if not resolved_proj:
-                    raise KeyError(f"Project not found: {project_id}")
-            tid = self._alloc_id(conn, "task")
-            conn.execute(
-                "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    tid,
-                    resolved_proj,
-                    title,
-                    "",
-                    resolved_scope,
-                    status,
-                    norm_priority,
-                    due_at,
-                    defer_until,
-                    _dumps_json(meta),
-                    now_iso,
-                    now_iso,
-                ),
-            )
-            self._log(
-                conn,
-                "task",
-                tid,
-                "created",
-                actor=actor,
-                details={"title": title, "project_id": resolved_proj, "scope": resolved_scope},
-            )
-
-            for raw_b in blockers or []:
-                dep_type = str(raw_b.get("dep_type") or "").strip().lower()
-                if dep_type == "task_new":
-                    pre_title = str(raw_b.get("title") or "").strip()
-                    if not pre_title:
-                        raise ValueError("Prerequisite task title cannot be empty.")
-                    pre_proj = resolved_proj
-                    raw_pre_proj = raw_b.get("project_id")
-                    if raw_pre_proj is not None:
-                        if str(raw_pre_proj).strip():
-                            pre_proj = self._resolve_project_id(conn, str(raw_pre_proj))
-                            if not pre_proj:
-                                raise KeyError(f"Project not found: {raw_pre_proj}")
-                        else:
-                            pre_proj = None
-                    pre_scope = str(raw_b.get("scope") or resolved_scope)
-                    pre_prio = normalize_priority(
-                        raw_b.get("priority") if raw_b.get("priority") is not None else norm_priority,
-                        allow_inherit=True,
-                    )
-                    pre_meta: dict[str, Any] = {}
-                    raw_pre_place = raw_b.get("place")
-                    if raw_pre_place is not None:
-                        norm_pp = normalize_task_place(str(raw_pre_place))
-                        if norm_pp != "inherit":
-                            pre_meta["place"] = norm_pp
-                    elif meta.get("place"):
-                        pre_meta["place"] = meta["place"]
-                    pre_id = self._alloc_id(conn, "task")
-                    conn.execute(
-                        "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            pre_id,
-                            pre_proj,
-                            pre_title,
-                            "",
-                            pre_scope,
-                            "todo",
-                            pre_prio,
-                            None,
-                            None,
-                            _dumps_json(pre_meta),
-                            now_iso,
-                            now_iso,
-                        ),
-                    )
-                    prereq_ids.append(pre_id)
-                    self._log(
-                        conn,
-                        "task",
-                        pre_id,
-                        "created",
-                        actor=actor,
-                        details={"title": pre_title, "project_id": pre_proj, "scope": pre_scope, "blocker_for": tid},
-                    )
-                    self._insert_dependency(
-                        conn,
-                        tid,
-                        "task",
-                        target_task_id=pre_id,
-                        description=pre_title,
-                        created_at=now_iso,
-                    )
-                elif dep_type == "task":
-                    target_id = str(raw_b.get("target_task_id") or "").strip()
-                    if not target_id:
-                        raise ValueError("Task blocker requires target_task_id.")
-                    t_row = conn.execute("SELECT id, title FROM tasks WHERE id = ?", (target_id,)).fetchone()
-                    if not t_row:
-                        raise KeyError(f"Task not found: {target_id}")
-                    desc = str(raw_b.get("description") or t_row["title"])
-                    self._insert_dependency(
-                        conn,
-                        tid,
-                        "task",
-                        target_task_id=target_id,
-                        description=desc,
-                        created_at=now_iso,
-                    )
-                elif dep_type == "date":
-                    unlock_at = str(raw_b.get("unlock_at") or "").strip()
-                    if not unlock_at:
-                        raise ValueError("Date blocker requires unlock_at.")
-                    desc = str(raw_b.get("description") or f"Until {unlock_at}")
-                    self._insert_dependency(
-                        conn,
-                        tid,
-                        "date",
-                        unlock_at=unlock_at,
-                        description=desc,
-                        created_at=now_iso,
-                    )
-                elif dep_type in ("email", "external"):
-                    source_query = str(raw_b.get("source_query") or "").strip()
-                    desc = str(raw_b.get("description") or source_query or "Waiting")
-                    self._insert_dependency(
-                        conn,
-                        tid,
-                        dep_type,
-                        description=desc,
-                        source_query=source_query,
-                        created_at=now_iso,
-                    )
-                else:
-                    raise ValueError(f"Unsupported blocker dep_type: {dep_type!r}")
 
         parent_task = self.get_task(tid)
         created_prereqs: list[TaskDict] = []
@@ -1539,7 +1556,7 @@ class HouseholdEngine:
                 "ORDER BY t.rowid DESC"
             )
             rows = conn.execute(sql, params).fetchall()
-            tasks = [self._enrich_task(conn, r, now) for r in rows]
+            tasks = self._enrich_tasks_batch(conn, rows, now)
         if tag:
             want_tag = normalize_tag(tag)
             tasks = [t for t in tasks if want_tag in (t.get("tags") or [])]
@@ -1596,7 +1613,7 @@ class HouseholdEngine:
         expected_updated_at: str | None = None,
         actor: str = "system",
     ) -> TaskDict:
-        with self._conn() as conn:
+        with self._write_conn() as conn:
             existing = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if not existing:
                 raise KeyError(f"Task not found: {task_id}")
@@ -2810,6 +2827,270 @@ class HouseholdEngine:
             return False
         return self._enrich_task(conn, row, now)["is_actionable"]
 
+    def _enrich_tasks_batch(
+        self, conn: sqlite3.Connection, rows: list[sqlite3.Row], now: datetime
+    ) -> list[TaskDict]:
+        """Batch-enrich task rows in constant SQL round-trips (eliminates N+1 queries)."""
+        if not rows:
+            return []
+
+        # 1. Load timezone settings once
+        tz_rows = conn.execute(
+            "SELECT key, value FROM settings WHERE key LIKE 'timezone.%'"
+        ).fetchall()
+        tz_map: dict[str, str] = {str(r["key"]): str(r["value"]) for r in tz_rows}
+        default_tz_name = tz_map.get("timezone.default") or "UTC"
+        tz_cache: dict[str, ZoneInfo] = {}
+
+        def _get_tz(scope: str | None) -> ZoneInfo:
+            key = (scope or "").strip().lower()
+            if key in tz_cache:
+                return tz_cache[key]
+            candidates: list[str] = []
+            if key and key != "shared":
+                scoped_val = tz_map.get(f"timezone.scope.{key}")
+                if scoped_val:
+                    candidates.append(scoped_val)
+            candidates.append(default_tz_name)
+            for cand in candidates:
+                try:
+                    zi = ZoneInfo(cand)
+                    tz_cache[key] = zi
+                    return zi
+                except (ZoneInfoNotFoundError, ValueError):
+                    continue
+            zi = ZoneInfo("UTC")
+            tz_cache[key] = zi
+            return zi
+
+        # 2. Load all dependencies once (feeds per-task deps, unblocks_count, and downstream BFS)
+        all_deps = conn.execute(
+            "SELECT * FROM dependencies ORDER BY created_at ASC"
+        ).fetchall()
+        deps_by_task: dict[str, list[sqlite3.Row]] = {}
+        downstream_adj: dict[str, list[str]] = {}
+        for d in all_deps:
+            deps_by_task.setdefault(str(d["task_id"]), []).append(d)
+            if (
+                d["dep_type"] == "task"
+                and d["target_task_id"] is not None
+                and d["status"] == "pending"
+            ):
+                downstream_adj.setdefault(str(d["target_task_id"]), []).append(str(d["task_id"]))
+
+        # 3. Load compact task/project metadata map once
+        meta_rows = conn.execute(
+            "SELECT t.id, t.title, t.status, t.deleted_at, t.due_at, t.priority, t.project_id, "
+            "p.status AS project_status, p.title AS project_title, p.priority AS project_priority "
+            "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id"
+        ).fetchall()
+        task_info: dict[str, sqlite3.Row] = {str(r["id"]): r for r in meta_rows}
+
+        def _is_dep_sat_mem(dep: sqlite3.Row, task_tz: ZoneInfo) -> bool:
+            if dep["status"] in ("satisfied", "waived"):
+                return True
+            if dep["dep_type"] == "task":
+                target_id = dep["target_task_id"]
+                if not target_id:
+                    return False
+                target = task_info.get(str(target_id))
+                return bool(
+                    target is not None
+                    and (target["status"] == "done" or target["deleted_at"] is not None)
+                )
+            if dep["dep_type"] == "date":
+                unlock_dt = parse_iso(dep["unlock_at"], tz=task_tz)
+                return unlock_dt is not None and unlock_dt <= now
+            return False
+
+        def _is_open_row(r: sqlite3.Row) -> bool:
+            return r["deleted_at"] is None and r["status"] in ("todo", "in_progress")
+
+        def _downstream_warnings_mem(
+            task_id: str, task_due_at: str | None, task_priority: str
+        ) -> list[str]:
+            visited: set[str] = {task_id}
+            queue: deque[str] = deque([task_id])
+            downstream_with_due: list[tuple[datetime, str, str, str]] = []
+            downstream_priorities: list[tuple[int, str, str, str]] = []
+            while queue:
+                current = queue.popleft()
+                for did in downstream_adj.get(current, ()):
+                    if did in visited:
+                        continue
+                    r = task_info.get(did)
+                    if r is None or not _is_open_row(r):
+                        continue
+                    visited.add(did)
+                    queue.append(did)
+                    dt = parse_iso(r["due_at"])
+                    if dt is not None:
+                        downstream_with_due.append((dt, r["due_at"], did, r["title"]))
+                    d_own = normalize_priority(r["priority"], allow_inherit=True)
+                    d_proj = (
+                        normalize_priority(r["project_priority"], allow_inherit=False)
+                        if r["project_id"] is not None
+                        else "medium"
+                    )
+                    d_prio = d_proj if d_own == "inherit" else d_own
+                    downstream_priorities.append(
+                        (PRIORITY_RANK.get(d_prio, 2), d_prio, did, r["title"])
+                    )
+            warnings: list[str] = []
+            if downstream_with_due:
+                downstream_with_due.sort(key=lambda item: item[0])
+                earliest_dt, earliest_raw, earliest_id, earliest_title = downstream_with_due[0]
+                task_due_dt = parse_iso(task_due_at)
+                if task_due_dt is None:
+                    warnings.append(
+                        f"Blocks '{earliest_title}' ({earliest_id}, due {earliest_raw}), "
+                        f"so this task should have a due date on or before {earliest_raw}."
+                    )
+                elif task_due_dt > earliest_dt:
+                    warnings.append(
+                        f"Due {task_due_at} is after downstream task '{earliest_title}' "
+                        f"({earliest_id}, due {earliest_raw}); should be due on or before {earliest_raw}."
+                    )
+            if downstream_priorities:
+                downstream_priorities.sort(key=lambda item: (-item[0], item[2]))
+                top_rank, top_prio, top_id, top_title = downstream_priorities[0]
+                if top_rank > PRIORITY_RANK.get(task_priority, 2):
+                    warnings.append(
+                        f"Priority is {task_priority}, but this blocks higher-priority task "
+                        f"'{top_title}' ({top_id}, {top_prio}); consider raising priority to {top_prio}."
+                    )
+            return warnings
+
+        results: list[TaskDict] = []
+        for row in rows:
+            tid = str(row["id"])
+            task_tz = _get_tz(row["scope"])
+            dependencies: list[DependencyDict] = []
+            active_blockers: list[DependencyDict] = []
+            for d in deps_by_task.get(tid, ()):
+                d_dict = self._row_to_dep(d)
+                satisfied = _is_dep_sat_mem(d, task_tz)
+                d_dict["is_satisfied"] = satisfied
+                if d_dict["dep_type"] == "task":
+                    target_id = d_dict.get("target_task_id")
+                    target_row = task_info.get(str(target_id)) if target_id else None
+                    if target_row is None:
+                        d_dict["target_status"] = "missing"
+                        d_dict["target_project_status"] = None
+                        d_dict["target_project_title"] = None
+                    else:
+                        d_dict["target_status"] = (
+                            "trashed" if target_row["deleted_at"] is not None else target_row["status"]
+                        )
+                        d_dict["target_project_status"] = target_row["project_status"]
+                        d_dict["target_project_title"] = target_row["project_title"]
+                dependencies.append(d_dict)
+                if not satisfied:
+                    active_blockers.append(d_dict)
+
+            defer_dt = parse_iso(row["defer_until"], tz=task_tz)
+            if defer_dt is not None and defer_dt > now:
+                active_blockers.append(
+                    {
+                        "id": None,
+                        "task_id": row["id"],
+                        "dep_type": "defer",
+                        "description": f"Deferred until {row['defer_until']}",
+                        "unlock_at": row["defer_until"],
+                        "status": "pending",
+                        "is_satisfied": False,
+                    }
+                )
+
+            is_deleted = row["deleted_at"] is not None
+            project_active = row["project_id"] is None or row["project_status"] == "active"
+            is_open = row["status"] in ("todo", "in_progress")
+            is_actionable = (not is_deleted) and is_open and project_active and len(active_blockers) == 0
+
+            unblocks_count = len(
+                {
+                    did
+                    for did in downstream_adj.get(tid, ())
+                    if (dr := task_info.get(did)) is not None and _is_open_row(dr)
+                }
+            )
+
+            own_priority = normalize_priority(row["priority"], allow_inherit=True)
+            project_priority = (
+                normalize_priority(row["project_priority"], allow_inherit=False)
+                if row["project_id"] is not None
+                else "medium"
+            )
+            base_priority = project_priority if own_priority == "inherit" else own_priority
+
+            constraint_warnings = (
+                _downstream_warnings_mem(tid, row["due_at"], base_priority)
+                if is_open
+                else []
+            )
+
+            due_dt = parse_iso(row["due_at"], tz=task_tz, end_of_day=True)
+            due_soon = bool(
+                is_open and due_dt is not None and due_dt <= now + timedelta(days=1)
+            )
+            effective_priority = "high" if due_soon else base_priority
+
+            meta = _loads_json(row["metadata"])
+            rec = normalize_recurrence(meta.get("recurrence"))
+            has_project = row["project_id"] is not None
+            proj_meta = (
+                _loads_json(row["project_metadata"])
+                if has_project and "project_metadata" in row.keys()
+                else {}
+            )
+            project_place = normalize_project_place(proj_meta.get("place")) if has_project else None
+            own_place = normalize_task_place(meta.get("place"))
+            effective_place = resolve_effective_place(
+                own_place, project_place, has_project=has_project
+            )
+
+            results.append(
+                {
+                    "id": row["id"],
+                    "project_id": row["project_id"],
+                    "project_title": row["project_title"],
+                    "project_scope": row["project_scope"],
+                    "project_status": row["project_status"],
+                    "project_priority": project_priority if row["project_id"] is not None else None,
+                    "project_place": project_place if has_project else None,
+                    "title": row["title"],
+                    "description": row["description"],
+                    "scope": row["scope"],
+                    "status": row["status"],
+                    "priority": own_priority,
+                    "effective_priority": effective_priority,
+                    "place": own_place,
+                    "effective_place": effective_place,
+                    "due_escalated": due_soon and base_priority != "high",
+                    "due_at": row["due_at"],
+                    "defer_until": row["defer_until"],
+                    "recurrence": rec,
+                    "remind_at": meta.get("remind_at"),
+                    "reminded_at": meta.get("reminded_at"),
+                    "due_reminded_at": meta.get("due_reminded_at"),
+                    "last_completed_at": meta.get("last_completed_at"),
+                    "can_undo_roll": bool(meta.get("last_roll")),
+                    "tags": normalize_tags(meta.get("tags")),
+                    "metadata": meta,
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
+                    "completed_at": row["completed_at"],
+                    "deleted_at": row["deleted_at"],
+                    "dependencies": dependencies,
+                    "blockers": active_blockers,
+                    "is_actionable": is_actionable,
+                    "unblocks_count": unblocks_count,
+                    "constraint_warnings": constraint_warnings,
+                    "priority_warning": any(w.startswith("Priority is ") for w in constraint_warnings),
+                }
+            )
+        return results
+
     def _enrich_task(
         self, conn: sqlite3.Connection, row: sqlite3.Row, now: datetime
     ) -> TaskDict:
@@ -2958,12 +3239,12 @@ class HouseholdEngine:
         """
         # Single BFS over open, non-deleted downstream tasks that depend on task_id
         visited: set[str] = {task_id}
-        queue: list[str] = [task_id]
+        queue: deque[str] = deque([task_id])
         downstream_with_due: list[tuple[datetime, str, str, str]] = []
         downstream_priorities: list[tuple[int, str, str, str]] = []
 
         while queue:
-            current = queue.pop(0)
+            current = queue.popleft()
             rows = conn.execute(
                 "SELECT dt.id, dt.title, dt.due_at, dt.priority, dt.project_id, "
                 "p.priority AS project_priority "

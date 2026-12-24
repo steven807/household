@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,7 @@ from household.db import connect
 BACKUP_PREFIX = "household-"
 BACKUP_SUFFIX = ".db"
 DEFAULT_KEEP = 14
+_SAFE_TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
 def get_backup_dir(db_path: Path | str | None = None) -> Path:
@@ -88,8 +90,17 @@ def run_backup(
         pass
 
     ts = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%d-%H%M%S")
-    suffix = f"-{tag}" if tag else ""
+    if tag:
+        if not _SAFE_TAG_RE.match(tag):
+            raise ValueError(
+                f"Invalid backup tag {tag!r}: must match {_SAFE_TAG_RE.pattern}"
+            )
+        suffix = f"-{tag}"
+    else:
+        suffix = ""
     dest_path = bdir / f"{BACKUP_PREFIX}{ts}{suffix}{BACKUP_SUFFIX}"
+    if not dest_path.resolve().is_relative_to(bdir):
+        raise ValueError(f"Backup path escapes backup directory: {dest_path}")
     # Avoid collisions if run twice within the same second
     counter = 1
     while dest_path.exists():
@@ -169,13 +180,30 @@ def restore_backup(
         )
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dst_path.with_name(f".{dst_path.name}.restore-{os.getpid()}.tmp")
     src_conn = sqlite3.connect(str(src_backup), timeout=10.0)
-    dst_conn = connect(dst_path)
+    dst_conn = sqlite3.connect(str(tmp_path), timeout=10.0)
     try:
         src_conn.backup(dst_conn)
-    finally:
+        dst_conn.execute("PRAGMA journal_mode = WAL;")
+    except Exception:
         dst_conn.close()
         src_conn.close()
+        tmp_path.unlink(missing_ok=True)
+        raise
+    else:
+        dst_conn.close()
+        src_conn.close()
+    try:
+        os.chmod(tmp_path, 0o600)
+    except OSError:
+        pass
+    for sidecar in (Path(f"{dst_path}-wal"), Path(f"{dst_path}-shm")):
+        try:
+            sidecar.unlink(missing_ok=True)
+        except OSError:
+            pass
+    os.replace(tmp_path, dst_path)
 
     return {
         "restored_from": str(src_backup),

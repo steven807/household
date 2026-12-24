@@ -11,9 +11,14 @@ OPENCLAW_ENV="${OPENCLAW_DIR}/.env"
 mkdir -p "$OPENCLAW_DIR"
 
 GATEWAY_PID=""
+APP_PID=""
 cleanup() {
+  if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
+    kill -TERM "$APP_PID" 2>/dev/null || true
+    wait "$APP_PID" 2>/dev/null || true
+  fi
   if [[ -n "$GATEWAY_PID" ]] && kill -0 "$GATEWAY_PID" 2>/dev/null; then
-    kill "$GATEWAY_PID" 2>/dev/null || true
+    kill -TERM "$GATEWAY_PID" 2>/dev/null || true
     wait "$GATEWAY_PID" 2>/dev/null || true
   fi
 }
@@ -28,12 +33,14 @@ if [[ -n "${GEMINI_API_KEY:-}" ]]; then
     FALLBACK_MODEL="${OPENCLAW_FALLBACK_MODEL:-google/gemini-4-neon}"
     GW_TOKEN="${OPENCLAW_GATEWAY_TOKEN:-$(python -c 'import secrets; print(secrets.token_hex(24))')}"
 
-    python - "$OPENCLAW_CFG" "$PRIMARY_MODEL" "$FALLBACK_MODEL" "$GW_TOKEN" "${HOUSEHOLD_HOME:-/data}" <<'PY'
+    OPENCLAW_GW_TOKEN="$GW_TOKEN" python - "$OPENCLAW_CFG" "$PRIMARY_MODEL" "$FALLBACK_MODEL" "${HOUSEHOLD_HOME:-/data}" <<'PY'
 import json
+import os
 import sys
 from pathlib import Path
 
-cfg_path, primary, fallback, token, hh_home = sys.argv[1:6]
+cfg_path, primary, fallback, hh_home = sys.argv[1:5]
+token = os.environ["OPENCLAW_GW_TOKEN"]
 cfg = {
     "agents": {
         "defaults": {
