@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install Python dependencies
+        run: uv sync --python 3.13 --extra dev
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck & bundle
+        run: npm run check
+
+      - name: TypeScript unit tests
+        run: npm test
+
+      - name: UI assembly check
+        run: .venv/bin/python -m household.ui --check
+
+      - name: mypy
+        run: .venv/bin/mypy src tests
+
+      - name: pytest
+        run: .venv/bin/pytest -q
+
+  docker-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build core Docker image
+        run: docker build --target core -t household:core-ci .
+
+      - name: Smoke-test hh-web healthcheck
+        run: |
+          set -euo pipefail
+          docker run -d --name hh-ci-smoke \
+            -e HOUSEHOLD_MEMBERS=Alice,Bob \
+            -p 127.0.0.1:8787:8787 \
+            household:core-ci
+          trap 'docker rm -f hh-ci-smoke >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8787/api/health; then
+              echo ""
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs hh-ci-smoke
+          exit 1
