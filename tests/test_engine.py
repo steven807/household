@@ -675,7 +675,7 @@ def test_ordered_checklist_ops_and_markdown_export(
     # Markdown export should render numbered steps (1., 2., 3.) in exact order
     out_dir = tmp_path / "exports"
     export_all_markdown(engine, output_dir=out_dir)
-    proj_md = (out_dir / "projects" / "Setup.md").read_text(encoding="utf-8")
+    proj_md = (out_dir / "projects" / "setup.md").read_text(encoding="utf-8")
     assert "1. [x] Create app" in proj_md
     assert "2. [ ] Copy client secret" in proj_md
     assert "3. [ ] Add redirect URI" in proj_md
@@ -734,7 +734,7 @@ def test_task_tags_normalization_filtering_counts_and_export(
     # Markdown export includes #tags inline
     out_dir = tmp_path / "exports"
     export_all_markdown(engine, output_dir=out_dir)
-    proj_md = (out_dir / "projects" / "Household.md").read_text(encoding="utf-8")
+    proj_md = (out_dir / "projects" / "household.md").read_text(encoding="utf-8")
     assert "#distribute #docs #public-release" in proj_md
 
 
