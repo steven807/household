@@ -622,6 +622,7 @@ export function render(): void {
             ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
+              ${p.status === "completed" ? `<span class="badge badge-neutral">Completed</span>` : p.status === "archived" ? `<span class="badge badge-neutral">Archived</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
               ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
@@ -638,7 +639,8 @@ export function render(): void {
 
     const activeProjs = items.filter((p) => p.status === "active");
     const listProjs = items.filter((p) => p.status === "list");
-    const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
+    const onHoldProjs = items.filter((p) => p.status === "on_hold");
+    const completedProjs = items.filter((p) => p.status === "completed" || p.status === "archived");
     if (app.activeTab === "lists") {
       if (!listProjs.length) {
         content.innerHTML = `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`;
@@ -667,14 +669,27 @@ export function render(): void {
     }
     if (activeProjs.length) {
       sections.push(
-        (otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") +
-          activeProjs.map(renderProjectCard).join("")
+        (onHoldProjs.length || completedProjs.length
+          ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>`
+          : "") + activeProjs.map(renderProjectCard).join("")
       );
     }
-    if (otherProjs.length) {
+    if (onHoldProjs.length) {
       sections.push(
-        `<div class="proj-section-title">On Hold / Completed (${otherProjs.length})</div>` +
-          otherProjs.map(renderProjectCard).join("")
+        `<div class="proj-section-title">On Hold (${onHoldProjs.length})</div>` +
+          onHoldProjs.map(renderProjectCard).join("")
+      );
+    }
+    if (completedProjs.length) {
+      const toggleLabel = showCompletedProjects
+        ? `Hide completed (${completedProjs.length})`
+        : `Show completed (${completedProjs.length})`;
+      sections.push(
+        `<div class="proj-section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">` +
+          `<span>Completed (${completedProjs.length})</span>` +
+          `<button type="button" class="mini-btn" onclick="toggleShowCompletedProjects()">${toggleLabel}</button>` +
+          `</div>` +
+          (showCompletedProjects ? completedProjs.map(renderProjectCard).join("") : "")
       );
     }
     content.innerHTML = sections.length
@@ -1072,6 +1087,13 @@ export function openProjectTasks(projectId: string): void {
   render();
   const sa = maybeById("scroll-area");
   if (sa) sa.scrollTop = 0;
+}
+
+let showCompletedProjects = false;
+
+export function toggleShowCompletedProjects(): void {
+  showCompletedProjects = !showCompletedProjects;
+  render();
 }
 
 export function toggleFilterIncludeDone(checked: boolean): void {

@@ -124,6 +124,7 @@ import {
   toggleFilterIncludeDone,
   toggleFilterShowLater,
   toggleFilterUpcoming,
+  toggleShowCompletedProjects,
 } from "./render";
 import { clearChatDisplay, closeChatSheet, openChatSheet, runToastAction } from "./state";
 import { clearAgentQueue, logoutAuth, reloadApp, retryAgentQueue, submitAuthLogin } from "./sync";
@@ -140,6 +141,7 @@ const WINDOW_HANDLERS = {
   removeUpcomingFilter,
   toggleFilterShowLater,
   toggleFilterIncludeDone,
+  toggleShowCompletedProjects,
   removeProjectFilter,
   removeTagFilter,
   clearAllFilters,

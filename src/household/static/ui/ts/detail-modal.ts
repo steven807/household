@@ -902,20 +902,20 @@ export function openProjectEmptyPrompt(proj: Project, doneCount: number): void {
   confirmTitle.style.color = "var(--text)";
   byId("confirm-message").textContent =
     doneCount > 0
-      ? `"${proj.title}" has no more open tasks (${doneCount} done). Mark it Completed or move it to Trash?`
-      : `"${proj.title}" has no tasks left. Mark it Completed or move it to Trash?`;
+      ? `"${proj.title}" has no more open tasks (${doneCount} done). Move it to Trash or mark it Completed?`
+      : `"${proj.title}" has no tasks left. Move it to Trash or mark it Completed?`;
   byId("confirm-cascade-wrap").style.display = "none";
   const cancelBtn = maybeButtonEl("confirm-cancel-btn");
   if (cancelBtn) cancelBtn.textContent = "Keep Active";
   const secBtn = maybeButtonEl("confirm-secondary-btn");
   if (secBtn) {
-    secBtn.textContent = "Move to Trash";
+    secBtn.textContent = "Mark Completed";
     secBtn.style.display = "inline-flex";
   }
   const btn = maybeButtonEl("confirm-primary-btn");
   if (btn) {
-    btn.textContent = "Mark Completed";
-    btn.style.background = "var(--accent)";
+    btn.textContent = "Move to Trash";
+    btn.style.background = "var(--danger)";
   }
   byId("confirm-modal").classList.add("open");
 }
@@ -950,19 +950,19 @@ export function openCleanupEmptyProjectsConfirm(idsCsv: string): void {
   confirmTitle.style.color = "var(--text)";
   byId("confirm-message").textContent =
     `${targets.length} active projects have no open tasks: ${shown.join(", ")}${more}. ` +
-    "Mark them all Completed or move them to Trash?";
+    "Move them all to Trash or mark them Completed?";
   byId("confirm-cascade-wrap").style.display = "none";
   const cancelBtn = maybeButtonEl("confirm-cancel-btn");
   if (cancelBtn) cancelBtn.textContent = "Cancel";
   const secBtn = maybeButtonEl("confirm-secondary-btn");
   if (secBtn) {
-    secBtn.textContent = "Move All to Trash";
+    secBtn.textContent = "Mark All Completed";
     secBtn.style.display = "inline-flex";
   }
   const btn = maybeButtonEl("confirm-primary-btn");
   if (btn) {
-    btn.textContent = "Mark All Completed";
-    btn.style.background = "var(--accent)";
+    btn.textContent = "Move All to Trash";
+    btn.style.background = "var(--danger)";
   }
   byId("confirm-modal").classList.add("open");
 }
@@ -1055,11 +1055,11 @@ export function confirmSecondary(): void {
   closeDeleteConfirm(false);
   if (!action) return;
   if (action.type === "project_now_empty" && action.projectId) {
-    void trashProjectsByIds([action.projectId]);
+    void updateProjectField(action.projectId, { status: "completed" });
     return;
   }
   if (action.type === "cleanup_empty_projects" && action.projectIds && action.projectIds.length) {
-    void trashProjectsByIds(action.projectIds);
+    void completeProjectsByIds(action.projectIds);
     return;
   }
   if (action.type !== "dirty_external_action") return;
@@ -1098,11 +1098,11 @@ export async function confirmDelete(): Promise<void> {
     return;
   }
   if (action.type === "project_now_empty" && action.projectId) {
-    await updateProjectField(action.projectId, { status: "completed" });
+    await trashProjectsByIds([action.projectId]);
     return;
   }
   if (action.type === "cleanup_empty_projects" && action.projectIds && action.projectIds.length) {
-    await completeProjectsByIds(action.projectIds);
+    await trashProjectsByIds(action.projectIds);
     return;
   }
   if (action.type === "complete_project_detail" && action.projectId && action.payload) {

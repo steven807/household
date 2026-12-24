@@ -3057,6 +3057,7 @@
             ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
+              ${p.status === "completed" ? `<span class="badge badge-neutral">Completed</span>` : p.status === "archived" ? `<span class="badge badge-neutral">Archived</span>` : ""}
               ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
               ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
@@ -3072,7 +3073,8 @@
       };
       const activeProjs = items.filter((p) => p.status === "active");
       const listProjs = items.filter((p) => p.status === "list");
-      const otherProjs = items.filter((p) => p.status !== "active" && p.status !== "list");
+      const onHoldProjs = items.filter((p) => p.status === "on_hold");
+      const completedProjs = items.filter((p) => p.status === "completed" || p.status === "archived");
       if (app.activeTab === "lists") {
         if (!listProjs.length) {
           content.innerHTML = `<div class="empty">No lists yet \u2014 tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`;
@@ -3096,12 +3098,18 @@
       }
       if (activeProjs.length) {
         sections.push(
-          (otherProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") + activeProjs.map(renderProjectCard).join("")
+          (onHoldProjs.length || completedProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") + activeProjs.map(renderProjectCard).join("")
         );
       }
-      if (otherProjs.length) {
+      if (onHoldProjs.length) {
         sections.push(
-          `<div class="proj-section-title">On Hold / Completed (${otherProjs.length})</div>` + otherProjs.map(renderProjectCard).join("")
+          `<div class="proj-section-title">On Hold (${onHoldProjs.length})</div>` + onHoldProjs.map(renderProjectCard).join("")
+        );
+      }
+      if (completedProjs.length) {
+        const toggleLabel = showCompletedProjects ? `Hide completed (${completedProjs.length})` : `Show completed (${completedProjs.length})`;
+        sections.push(
+          `<div class="proj-section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>Completed (${completedProjs.length})</span><button type="button" class="mini-btn" onclick="toggleShowCompletedProjects()">${toggleLabel}</button></div>` + (showCompletedProjects ? completedProjs.map(renderProjectCard).join("") : "")
         );
       }
       content.innerHTML = sections.length ? sections.join("") : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
@@ -3441,6 +3449,11 @@
     render();
     const sa = maybeById("scroll-area");
     if (sa) sa.scrollTop = 0;
+  }
+  var showCompletedProjects = false;
+  function toggleShowCompletedProjects() {
+    showCompletedProjects = !showCompletedProjects;
+    render();
   }
   function toggleFilterIncludeDone(checked) {
     app.filterState.includeDone = Boolean(checked);
@@ -5687,19 +5700,19 @@
     const confirmTitle = byId("confirm-title");
     confirmTitle.textContent = doneCount > 0 ? "Project complete?" : "Empty project";
     confirmTitle.style.color = "var(--text)";
-    byId("confirm-message").textContent = doneCount > 0 ? `"${proj.title}" has no more open tasks (${doneCount} done). Mark it Completed or move it to Trash?` : `"${proj.title}" has no tasks left. Mark it Completed or move it to Trash?`;
+    byId("confirm-message").textContent = doneCount > 0 ? `"${proj.title}" has no more open tasks (${doneCount} done). Move it to Trash or mark it Completed?` : `"${proj.title}" has no tasks left. Move it to Trash or mark it Completed?`;
     byId("confirm-cascade-wrap").style.display = "none";
     const cancelBtn = maybeButtonEl("confirm-cancel-btn");
     if (cancelBtn) cancelBtn.textContent = "Keep Active";
     const secBtn = maybeButtonEl("confirm-secondary-btn");
     if (secBtn) {
-      secBtn.textContent = "Move to Trash";
+      secBtn.textContent = "Mark Completed";
       secBtn.style.display = "inline-flex";
     }
     const btn = maybeButtonEl("confirm-primary-btn");
     if (btn) {
-      btn.textContent = "Mark Completed";
-      btn.style.background = "var(--accent)";
+      btn.textContent = "Move to Trash";
+      btn.style.background = "var(--danger)";
     }
     byId("confirm-modal").classList.add("open");
   }
@@ -5728,19 +5741,19 @@
     const confirmTitle = byId("confirm-title");
     confirmTitle.textContent = "Clean up empty projects?";
     confirmTitle.style.color = "var(--text)";
-    byId("confirm-message").textContent = `${targets.length} active projects have no open tasks: ${shown.join(", ")}${more}. Mark them all Completed or move them to Trash?`;
+    byId("confirm-message").textContent = `${targets.length} active projects have no open tasks: ${shown.join(", ")}${more}. Move them all to Trash or mark them Completed?`;
     byId("confirm-cascade-wrap").style.display = "none";
     const cancelBtn = maybeButtonEl("confirm-cancel-btn");
     if (cancelBtn) cancelBtn.textContent = "Cancel";
     const secBtn = maybeButtonEl("confirm-secondary-btn");
     if (secBtn) {
-      secBtn.textContent = "Move All to Trash";
+      secBtn.textContent = "Mark All Completed";
       secBtn.style.display = "inline-flex";
     }
     const btn = maybeButtonEl("confirm-primary-btn");
     if (btn) {
-      btn.textContent = "Mark All Completed";
-      btn.style.background = "var(--accent)";
+      btn.textContent = "Move All to Trash";
+      btn.style.background = "var(--danger)";
     }
     byId("confirm-modal").classList.add("open");
   }
@@ -5825,11 +5838,11 @@
     closeDeleteConfirm(false);
     if (!action) return;
     if (action.type === "project_now_empty" && action.projectId) {
-      void trashProjectsByIds([action.projectId]);
+      void updateProjectField(action.projectId, { status: "completed" });
       return;
     }
     if (action.type === "cleanup_empty_projects" && action.projectIds && action.projectIds.length) {
-      void trashProjectsByIds(action.projectIds);
+      void completeProjectsByIds(action.projectIds);
       return;
     }
     if (action.type !== "dirty_external_action") return;
@@ -5867,11 +5880,11 @@
       return;
     }
     if (action.type === "project_now_empty" && action.projectId) {
-      await updateProjectField(action.projectId, { status: "completed" });
+      await trashProjectsByIds([action.projectId]);
       return;
     }
     if (action.type === "cleanup_empty_projects" && action.projectIds && action.projectIds.length) {
-      await completeProjectsByIds(action.projectIds);
+      await trashProjectsByIds(action.projectIds);
       return;
     }
     if (action.type === "complete_project_detail" && action.projectId && action.payload) {
@@ -8001,6 +8014,7 @@
     removeUpcomingFilter,
     toggleFilterShowLater,
     toggleFilterIncludeDone,
+    toggleShowCompletedProjects,
     removeProjectFilter,
     removeTagFilter,
     clearAllFilters,
