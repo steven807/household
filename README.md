@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/steven807/household/actions/workflows/ci.yml/badge.svg)](https://github.com/steven807/household/actions/workflows/ci.yml)
 
-> **Note:** This entire application — code, tests, UI, and documentation — was written by AI (specifically **Gemini 4 Neon**) under human direction.
+> **Note:** This entire application — code, tests, UI, and documentation — was written by AI (specifically **Gemini 4 Helium/Neon**) under human direction.
 
 A self-hosted, local-first task manager and dependency engine for a 1..N-member household—with an optional [OpenClaw](https://github.com/openclaw/openclaw) AI agent and strictly read-only Gmail blocker monitoring. Your data stays in a single local SQLite database on your own Linux, macOS, or Docker/NAS host, exposed over your private [Tailscale](https://tailscale.com/) network to a zero-CDN Progressive Web App (PWA).
 
@@ -13,10 +13,8 @@ A self-hosted, local-first task manager and dependency engine for a 1..N-member 
 - **Local-First Data with Optional AI Agent:** Tasks, notes, and history stay in local SQLite. The optional OpenClaw MCP agent knows who is speaking and updates every device live *(default Gemini inference runs in Google's cloud under paid Tier 1 privacy terms; local Ollama and other providers are supported)*.
 - **Tuned for a Household (`1..N` + `Shared`):** Independent project-vs-task **Who** assignment (no workspaces or enterprise ceremony), per-member IANA timezones, cross-user push alerts (assignments & unblocks), and configurable **Morning Briefings**.
 - **Ordered & Unordered Shared Checklists:** Switch any task checklist between unordered mode (groceries: checked items sink to the bottom, 1-tap *Clear checked*) and ordered steps (`1., 2., 3.` procedures: items stay in order when checked, with `↑`/`↓` reorder controls). Atomic per-item operations merge concurrent offline/online edits cleanly, and any checklist can be promoted to its own project.
-- **Unified Find, Views & `#tags`:** Combine Project chips, `#tag` chips, full-text search, and **Upcoming / Blocked / Done** views in one **Find** bar—plus dedicated **Lists** for non-todo collections (movies, books, restaurants) that stay out of **Next**.
+- **Zero-CDN, Offline-First PWA with Native Web Push:** Instant launch from local cache, offline action queueing, soft-delete Trash, stale-edit conflict protection, optional lightweight web auth (`--trust-tailnet`), and encrypted iOS/Android Home Screen Web Push alerts with no App Store or developer account.
 - **Place-Based Presence Filtering (Optional):** Mark projects or tasks for specific places (like `Home`) and optionally connect Geofency webhooks (GPS coordinates are discarded immediately) so **Next** reflects what's actionable where you are.
-- **Native Web Push, Themes & Offline-First PWA:** Zero external CDNs, Light/Dark modes and 4 themes, optional lightweight web auth (`--trust-tailnet`), instant launch from local cache, offline action queueing, soft-delete Trash, stale-edit conflict protection, and encrypted Web Push alerts (iOS & Android Home Screen PWAs + desktop browsers).
-- **Automated Hot SQLite Backups & Built-In Scheduler:** Online `hh backup run` with `PRAGMA integrity_check`, 14-day rotation (`data/backups/`), safe `hh backup restore`, and an optional built-in `hh monitor loop` scheduler for Docker/non-OpenClaw deployments.
 
 ## Quick Start
 
