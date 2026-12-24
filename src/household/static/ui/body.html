@@ -117,83 +117,169 @@
         <h2>Preferences</h2>
         <button type="button" class="primary-btn" onclick="closePrefsModal()">Done</button>
       </div>
+      <div class="prefs-tabs-bar">
+        <div class="detail-tabs prefs-tabs" role="tablist" aria-label="Preferences sections">
+          <button type="button" class="detail-tab active" role="tab" aria-selected="true" data-ptab="general" onclick="setPrefsTab('general')">General</button>
+          <button type="button" class="detail-tab" role="tab" aria-selected="false" data-ptab="alerts" onclick="setPrefsTab('alerts')">Alerts</button>
+          <button type="button" class="detail-tab" role="tab" aria-selected="false" data-ptab="tools" onclick="setPrefsTab('tools')">Tools</button>
+        </div>
+      </div>
+
       <div class="prefs-body">
-        <div class="prefs-section">
-          <div class="prefs-section-title">Device &amp; Appearance</div>
-          <div id="prefs-user-field" class="field">
-            <label>Who is using this device?</label>
-            <div id="prefs-user-toggle" class="user-toggle" role="group" aria-label="Active household member" style="width:100%;"></div>
-          </div>
-          <div class="field">
-            <label>List density</label>
-            <div class="user-toggle" role="group" aria-label="List density" style="width:100%;">
-              <button id="density-detailed" type="button" style="flex:1;padding:9px;" onclick="setCompactMode(false)">Detailed</button>
-              <button id="density-compact" type="button" style="flex:1;padding:9px;" onclick="setCompactMode(true)">Compact</button>
+        <!-- Tab 1: General -->
+        <div id="prefs-pane-general" class="prefs-pane active" role="tabpanel">
+          <div id="prefs-user-field" class="prefs-group">
+            <div class="prefs-group-label">Using This Device</div>
+            <div class="prefs-card prefs-card-pad">
+              <div id="prefs-user-toggle" class="user-toggle prefs-seg-full" role="group" aria-label="Active household member"></div>
             </div>
           </div>
-          <div class="field">
-            <label>Appearance</label>
-            <div class="user-toggle" role="group" aria-label="Appearance mode" style="width:100%;">
-              <button id="mode-auto" type="button" style="flex:1;padding:9px;" onclick="setMode('auto')">Auto</button>
-              <button id="mode-light" type="button" style="flex:1;padding:9px;" onclick="setMode('light')">Light</button>
-              <button id="mode-dark" type="button" style="flex:1;padding:9px;" onclick="setMode('dark')">Dark</button>
+
+          <div class="prefs-group">
+            <div class="prefs-group-label">Location / Places</div>
+            <div class="prefs-card">
+              <div id="prefs-places-status-list" class="prefs-place-list"></div>
             </div>
+            <div class="prefs-footnote">Manual overrides require a connection and won't overwrite newer Geofency updates.</div>
           </div>
-          <div class="field" style="margin-bottom:0;">
-            <label>Theme</label>
-            <div class="theme-picker" role="group" aria-label="Color theme">
-              <button id="theme-linen" type="button" class="theme-btn" onclick="setTheme('linen')"><span class="theme-swatch" style="background:#c25934;"></span>Linen</button>
-              <button id="theme-sage" type="button" class="theme-btn" onclick="setTheme('sage')"><span class="theme-swatch" style="background:#2f6f5b;"></span>Sage</button>
-              <button id="theme-plum" type="button" class="theme-btn" onclick="setTheme('plum')"><span class="theme-swatch" style="background:#7c4d8a;"></span>Plum</button>
-              <button id="theme-classic" type="button" class="theme-btn" onclick="setTheme('classic')"><span class="theme-swatch" style="background:#3b63d6;"></span>Classic</button>
+
+          <div class="prefs-group">
+            <div class="prefs-group-label">Display</div>
+            <div class="prefs-card">
+              <div class="prefs-row">
+                <span class="prefs-row-label">Density</span>
+                <div class="user-toggle prefs-seg" role="group" aria-label="List density">
+                  <button id="density-detailed" type="button" onclick="setCompactMode(false)">Detailed</button>
+                  <button id="density-compact" type="button" onclick="setCompactMode(true)">Compact</button>
+                </div>
+              </div>
+              <div class="prefs-row">
+                <span class="prefs-row-label">Appearance</span>
+                <div class="user-toggle prefs-seg" role="group" aria-label="Appearance mode">
+                  <button id="mode-auto" type="button" onclick="setMode('auto')">Auto</button>
+                  <button id="mode-light" type="button" onclick="setMode('light')">Light</button>
+                  <button id="mode-dark" type="button" onclick="setMode('dark')">Dark</button>
+                </div>
+              </div>
+              <div class="prefs-row-stack">
+                <span class="prefs-row-label">Theme</span>
+                <div class="theme-picker" role="group" aria-label="Color theme">
+                  <button id="theme-linen" type="button" class="theme-btn" onclick="setTheme('linen')"><span class="theme-swatch" style="background:#c25934;"></span>Linen</button>
+                  <button id="theme-sage" type="button" class="theme-btn" onclick="setTheme('sage')"><span class="theme-swatch" style="background:#2f6f5b;"></span>Sage</button>
+                  <button id="theme-plum" type="button" class="theme-btn" onclick="setTheme('plum')"><span class="theme-swatch" style="background:#7c4d8a;"></span>Plum</button>
+                  <button id="theme-classic" type="button" class="theme-btn" onclick="setTheme('classic')"><span class="theme-swatch" style="background:#3b63d6;"></span>Classic</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="prefs-section">
-          <div class="prefs-section-title">Notifications</div>
-          <div class="field">
-            <label>Push Alerts (this device)</label>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button id="alerts-btn" class="icon-btn" type="button" style="flex:1;min-width:130px;padding:10px;" onclick="handleAlertsClick()">Enable Alerts</button>
-              <button id="alerts-disable-btn" class="icon-btn" type="button" style="display:none;padding:10px 11px;white-space:nowrap;color:var(--danger);border-color:var(--danger);" onclick="disableAlerts()">Disable</button>
-              <button type="button" class="icon-btn" style="padding:10px 12px;white-space:nowrap;" onclick="openNotificationsSheet()">Past Alerts</button>
+        <!-- Tab 2: Alerts -->
+        <div id="prefs-pane-alerts" class="prefs-pane" role="tabpanel">
+          <div class="prefs-group">
+            <div class="prefs-group-label">Push Alerts (This Device)</div>
+            <div class="prefs-card">
+              <div class="prefs-alert-actions">
+                <button id="alerts-btn" class="icon-btn prefs-alert-primary" type="button" onclick="handleAlertsClick()">Enable Alerts</button>
+                <button id="alerts-disable-btn" class="icon-btn prefs-alert-disable" type="button" style="display:none;" onclick="disableAlerts()">Disable</button>
+              </div>
+              <button type="button" class="prefs-nav-row" onclick="openNotificationsSheet()">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Past Alerts</span>
+                  <span class="prefs-nav-sub">History of push alerts &amp; briefings</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
             </div>
           </div>
-          <div class="field" style="margin-bottom:0;">
-            <label>Morning Briefing (<span id="prefs-digest-user">...</span>)</label>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:14px;font-weight:500;color:var(--text);cursor:pointer;white-space:nowrap;">
-                <input id="prefs-digest-enabled" type="checkbox" onchange="saveDigestPrefs()" style="width:18px;height:18px;margin:0;" />
-                Daily push
+
+          <div class="prefs-group">
+            <div class="prefs-group-label">Morning Briefing · <span id="prefs-digest-user">...</span></div>
+            <div class="prefs-card">
+              <label class="prefs-row prefs-row-clickable">
+                <span class="prefs-row-label">Daily summary push</span>
+                <span class="prefs-switch">
+                  <input id="prefs-digest-enabled" type="checkbox" onchange="saveDigestPrefs()" />
+                  <span class="prefs-switch-track"></span>
+                </span>
               </label>
-              <input id="prefs-digest-time" type="time" value="08:00" onchange="saveDigestPrefs()" style="flex:1;min-width:0;" />
+              <div class="prefs-row">
+                <label for="prefs-digest-time" class="prefs-row-label">Delivery time</label>
+                <input id="prefs-digest-time" class="prefs-time-input" type="time" value="08:00" onchange="saveDigestPrefs()" />
+              </div>
             </div>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px;">Due today, newly visible, high-priority &amp; due tomorrow (replaces 24h due-soon alerts when on).</div>
+            <div class="prefs-footnote">Due today, newly visible, high-priority &amp; due tomorrow. Replaces 24h due-soon alerts when on.</div>
           </div>
         </div>
 
-        <div class="prefs-section">
-          <div class="prefs-section-title">Location / Places</div>
-          <div id="prefs-places-status-wrap" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);font-size:12px;">
-            <div id="prefs-places-status-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-            <div style="font-size:11px;color:var(--muted);margin-top:6px;">Manual override requires a connection (never queued offline) and won't overwrite newer Geofency updates.</div>
+        <!-- Tab 3: Tools -->
+        <div id="prefs-pane-tools" class="prefs-pane" role="tabpanel">
+          <div class="prefs-group">
+            <div class="prefs-group-label">App &amp; Utilities</div>
+            <div class="prefs-card">
+              <button type="button" class="prefs-nav-row" onclick="openTrashSheet()">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Trash</span>
+                  <span class="prefs-nav-sub">Restore or permanently delete items</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="openHelpSheet('walkthroughs')">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Help &amp; Guides</span>
+                  <span class="prefs-nav-sub">Walkthroughs, User Guide &amp; Agent Guide</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="openQrModal()">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M19 14h2v2"/><path d="M14 19h2v2"/><path d="M19 19h2v2"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">QR Code &amp; Link</span>
+                  <span class="prefs-nav-sub">Open Household on another device</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="openActivitySheet()">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Developer</span>
+                  <span class="prefs-nav-sub">Show IDs &amp; inspect event log</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+              <button type="button" class="prefs-nav-row" onclick="reloadApp()">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Reload App</span>
+                  <span class="prefs-nav-sub">Fetch the latest UI from server</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div class="prefs-section">
-          <div class="prefs-section-title">Tools &amp; App</div>
-          <div class="prefs-tools-grid">
-            <button type="button" class="icon-btn" onclick="openTrashSheet()">Trash</button>
-            <button type="button" class="icon-btn" onclick="openHelpSheet('walkthroughs')">Help &amp; Guides</button>
-            <button type="button" class="icon-btn" onclick="openQrModal()">QR Code &amp; Link</button>
-            <button type="button" class="icon-btn" onclick="openActivitySheet()">Developer</button>
-            <button type="button" class="icon-btn prefs-tools-span" onclick="reloadApp()">Reload App</button>
+          <div class="prefs-group">
+            <div class="prefs-group-label">System Status</div>
+            <div class="prefs-card">
+              <div id="prefs-sync-info" class="prefs-kv-grid"></div>
+            </div>
           </div>
-        </div>
 
-        <div class="prefs-section prefs-status-section">
-          <div id="prefs-sync-info" class="prefs-sync-info"></div>
           <button id="prefs-signout-btn" type="button" class="icon-btn prefs-signout-btn" style="display:none;" onclick="logoutAuth()">Sign Out</button>
         </div>
       </div>

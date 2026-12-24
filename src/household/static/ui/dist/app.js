@@ -2447,10 +2447,10 @@
     if (!members.length) return;
     const userField = maybeById("prefs-user-field");
     const userToggle = maybeById("prefs-user-toggle");
-    if (userField) userField.style.display = members.length > 1 ? "block" : "none";
+    if (userField) userField.style.display = members.length > 1 ? "" : "none";
     if (userToggle) {
       userToggle.innerHTML = members.map(
-        (m) => `<button type="button" data-member="${escapeHtml(m)}" style="flex:1;padding:9px;" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
+        (m) => `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
       ).join("");
     }
     const dScope = maybeSelectEl("d-scope");
@@ -6942,6 +6942,7 @@
     syncDeviceTimezone(user);
     if (maybeById("prefs-modal")?.classList.contains("open")) {
       loadDigestPrefs(user);
+      renderPrefsPresenceControls();
     }
     render();
   }
@@ -6998,14 +6999,19 @@
     list.innerHTML = places.map((pl) => {
       const entry = getViewerPresence(pl.slug);
       const stateText = !entry ? "Unknown" : `${entry.present ? "Present" : "Away"} \xB7 ${entry.source} \xB7 ${formatRelativeTime(entry.updated_at)}`;
-      const atBtnStyle = entry && entry.present ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);" : "";
-      const awayBtnStyle = entry && !entry.present ? "background:var(--accent-soft);color:var(--accent-text);border-color:var(--accent);" : "";
+      const dotCls = entry && entry.present ? "prefs-dot ok" : "prefs-dot";
+      const atCls = entry && entry.present ? "active" : "";
+      const awayCls = entry && !entry.present ? "active" : "";
+      const disabledAttr = app.isOffline ? "disabled" : "";
       return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <div><strong>${escapeHtml(pl.label)}</strong> <span style="color:var(--muted);">(${escapeHtml(stateText)})</span></div>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="mini-btn" style="${atBtnStyle}" ${app.isOffline ? "disabled" : ""} onclick="setManualPresence('${escapeHtml(pl.slug)}', true)">At ${escapeHtml(pl.label)}</button>
-            <button type="button" class="mini-btn" style="${awayBtnStyle}" ${app.isOffline ? "disabled" : ""} onclick="setManualPresence('${escapeHtml(pl.slug)}', false)">Away</button>
+        <div class="prefs-place-row">
+          <div class="prefs-place-info">
+            <div class="prefs-place-name"><span class="${dotCls}" aria-hidden="true"></span>${escapeHtml(pl.label)}</div>
+            <div class="prefs-place-meta">${escapeHtml(stateText)}</div>
+          </div>
+          <div class="user-toggle prefs-seg" role="group" aria-label="${escapeHtml(pl.label)} presence">
+            <button type="button" class="${atCls}" ${disabledAttr} onclick="setManualPresence('${escapeHtml(pl.slug)}', true)">At ${escapeHtml(pl.label)}</button>
+            <button type="button" class="${awayCls}" ${disabledAttr} onclick="setManualPresence('${escapeHtml(pl.slug)}', false)">Away</button>
           </div>
         </div>
       `;
@@ -7056,11 +7062,43 @@
     const syncInfo = maybeById("prefs-sync-info");
     if (!syncInfo) return;
     const last = app.stateCache.lastSyncedAt ? new Date(app.stateCache.lastSyncedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Never";
+    const backendVal = `${app.isOffline ? "Offline" : "Connected"}${app.outbox.length ? ` (${app.outbox.length} queued)` : ""}`;
+    const backendDot = app.isOffline ? "warn" : "ok";
     const agentStateLabel = app.agentStatus === "error" ? "Unavailable" : app.isOffline ? "Offline" : "Ready";
+    const agentVal = `${agentStateLabel}${app.agentOutbox.length ? ` (${app.agentOutbox.length} queued)` : ""}`;
+    const agentDot = agentStateLabel === "Ready" ? "ok" : "warn";
     const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    syncInfo.textContent = `Backend: ${app.isOffline ? "Offline" : "Connected"} (${app.outbox.length} queued) \xB7 Agent: ${agentStateLabel} (${app.agentOutbox.length} queued) \xB7 Auth: ${getAuthStatusLabel()} \xB7 TZ: ${localTz} \xB7 Last sync: ${last}`;
+    const rows = [
+      { key: "Backend", val: backendVal, dot: backendDot },
+      { key: "Agent", val: agentVal, dot: agentDot },
+      { key: "Auth", val: getAuthStatusLabel() },
+      { key: "Last sync", val: last },
+      { key: "Timezone", val: localTz }
+    ];
+    syncInfo.innerHTML = rows.map(
+      (r) => `
+        <div class="prefs-kv-row">
+          <span class="prefs-kv-key">${escapeHtml(r.key)}</span>
+          <span class="prefs-kv-val">${r.dot ? `<span class="prefs-dot ${r.dot}" aria-hidden="true"></span>` : ""}${escapeHtml(r.val)}</span>
+        </div>
+      `
+    ).join("");
+  }
+  function setPrefsTab(tab) {
+    document.querySelectorAll(".prefs-tabs .detail-tab").forEach((btn) => {
+      const active = btn.dataset.ptab === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    ["general", "alerts", "tools"].forEach((t) => {
+      const pane = maybeById(`prefs-pane-${t}`);
+      if (pane) pane.classList.toggle("active", t === tab);
+    });
+    const body = document.querySelector("#prefs-modal .prefs-body");
+    if (body) body.scrollTop = 0;
   }
   function openPrefsModal() {
+    setPrefsTab("general");
     updateAlertButtonState();
     loadDigestPrefs(app.activeUser);
     renderPrefsPresenceControls();
@@ -8066,6 +8104,7 @@
     setCompactMode,
     setTheme,
     setMode,
+    setPrefsTab,
     togglePlaceShowAll,
     setManualPresence,
     setShowIds,

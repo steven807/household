@@ -160,12 +160,12 @@ export function applyHouseholdConfig(): void {
   if (!members.length) return;
   const userField = maybeById("prefs-user-field");
   const userToggle = maybeById("prefs-user-toggle");
-  if (userField) userField.style.display = members.length > 1 ? "block" : "none";
+  if (userField) userField.style.display = members.length > 1 ? "" : "none";
   if (userToggle) {
     userToggle.innerHTML = members
       .map(
         (m) =>
-          `<button type="button" data-member="${escapeHtml(m)}" style="flex:1;padding:9px;" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
+          `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeHtml(m).replace(/'/g, "\\'")}')">${escapeHtml(m)}</button>`
       )
       .join("");
   }
