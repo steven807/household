@@ -1,9 +1,10 @@
 /** Application state store, household config, chat history, and toast helpers. */
 
+import { api } from "./api";
 import { maybeById, maybeSelectEl } from "./dom";
 import { escapeHtml, escapeJsAttr, renderMarkdown } from "./format";
 import { render } from "./render";
-import { api, updateConnectionUI } from "./sync";
+import { updateConnectionUI } from "./sync";
 import type {
   ActiveTab,
   AgentOutboxItem,

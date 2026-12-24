@@ -1667,6 +1667,52 @@
     return maybeById(id);
   }
 
+  // src/household/static/ui/ts/api.ts
+  var unauthorizedHandler = null;
+  function setUnauthorizedHandler(fn) {
+    unauthorizedHandler = fn;
+  }
+  function isConnectivityError(err) {
+    if (!err || typeof err !== "object") return false;
+    const e = err;
+    if (e.isNetworkError) return true;
+    const status = e.status;
+    return status === 502 || status === 503 || status === 504 || status === 0;
+  }
+  async function api(path, opts = {}, timeoutMs) {
+    const method = String(opts.method || "GET").toUpperCase();
+    const effectiveTimeout = timeoutMs ?? (method === "GET" ? 2500 : 1e4);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), effectiveTimeout);
+    try {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        ...opts
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({ detail: res.statusText }));
+        const err = new Error(errBody.detail || `HTTP ${res.status}`);
+        err.status = res.status;
+        if (res.status === 401 && !path.startsWith("/api/auth/") && unauthorizedHandler) {
+          unauthorizedHandler();
+        }
+        throw err;
+      }
+      return await res.json();
+    } catch (rawErr) {
+      const err = rawErr;
+      if (err.name === "AbortError" || err instanceof TypeError) {
+        const netErr = new Error("Backend unreachable");
+        netErr.isNetworkError = true;
+        throw netErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // src/household/static/ui/ts/sync.ts
   var authEnabled = false;
   var authViaTailnet = false;
@@ -1851,13 +1897,12 @@
     disconnectLiveUpdates();
     openAuthModal("Signed out. Enter your household passphrase to sign back in.");
   }
-  function isConnectivityError(err) {
-    if (!err || typeof err !== "object") return false;
-    const e = err;
-    if (e.isNetworkError) return true;
-    const status = e.status;
-    return status === 502 || status === 503 || status === 504 || status === 0;
-  }
+  setUnauthorizedHandler(() => {
+    authEnabled = true;
+    authViaTailnet = false;
+    updateSignOutButton();
+    openAuthModal("Session expired \u2014 sign in to sync.");
+  });
   function shortAgentError(msg) {
     const s = String(msg || "Agent unavailable");
     if (/spending cap|spend cap|429|too_many_requests|rate_limit/i.test(s)) {
@@ -1961,42 +2006,6 @@
     } catch {
     }
     window.location.reload();
-  }
-  async function api(path, opts = {}, timeoutMs) {
-    const method = String(opts.method || "GET").toUpperCase();
-    const effectiveTimeout = timeoutMs ?? (method === "GET" ? 2500 : 1e4);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), effectiveTimeout);
-    try {
-      const res = await fetch(path, {
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        ...opts
-      });
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => ({ detail: res.statusText }));
-        const err = new Error(errBody.detail || `HTTP ${res.status}`);
-        err.status = res.status;
-        if (res.status === 401 && !path.startsWith("/api/auth/")) {
-          authEnabled = true;
-          authViaTailnet = false;
-          updateSignOutButton();
-          openAuthModal("Session expired \u2014 sign in to sync.");
-        }
-        throw err;
-      }
-      return await res.json();
-    } catch (rawErr) {
-      const err = rawErr;
-      if (err.name === "AbortError" || err instanceof TypeError) {
-        const netErr = new Error("Backend unreachable");
-        netErr.isNetworkError = true;
-        throw netErr;
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
-    }
   }
   function outboxDedupeKey(item) {
     const k = item.kind;

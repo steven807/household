@@ -1609,9 +1609,9 @@ def test_create_task_and_graph_idempotent_on_retry(tmp_path: Path) -> None:
     assert sum(1 for t in client.get("/api/tasks").json() if t["title"] == "single") == 1
 
     # 3. Verify client api() gives mutating calls a 10s timeout (not 2.5s) and attaches client_request_id.
-    sync_ts = Path("src/household/static/ui/ts/sync.ts").read_text(encoding="utf-8")
+    api_ts = Path("src/household/static/ui/ts/api.ts").read_text(encoding="utf-8")
     detail_ts = Path("src/household/static/ui/ts/detail-modal.ts").read_text(encoding="utf-8")
-    assert 'method === "GET" ? 2500 : 10000' in sync_ts
+    assert 'method === "GET" ? 2500 : 10000' in api_ts
     assert "client_request_id: clientRequestId" in detail_ts
 
 

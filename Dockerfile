@@ -2,7 +2,7 @@
 #   - target `core` (default): Lightweight Python-only image (hh-web + PWA + SQLite + CLI + scheduler)
 #   - target `full`: Adds Node.js 24 + OpenClaw CLI with minimal cloud-Gemini config
 
-FROM python:3.13-slim AS core-base
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS core-base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

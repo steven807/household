@@ -712,6 +712,55 @@ def _handle_web_command(args: argparse.Namespace) -> int:
     return 1
 
 
+def _handle_backup(args: argparse.Namespace) -> int:
+    try:
+        backup_res: Any = None
+        if args.subcommand == "run":
+            backup_res = run_backup(
+                db_path=args.db,
+                backup_dir=args.backup_dir,
+                keep=args.keep,
+            )
+            if not args.json:
+                removed_note = (
+                    f" (rotated {len(backup_res['removed'])} old)"
+                    if backup_res["removed"]
+                    else ""
+                )
+                print(
+                    f"Backup created: {backup_res['backup_path']} ({backup_res['size_bytes']} bytes, "
+                    f"integrity: {backup_res['integrity']}, total: {backup_res['total_backups']}){removed_note}"
+                )
+                return 0
+            _print_output(backup_res, as_json=True)
+        elif args.subcommand == "list":
+            backup_res = list_backups(db_path=args.db, backup_dir=args.backup_dir)
+            if not args.json:
+                if not backup_res:
+                    print("(no backups found)")
+                    return 0
+                for b in backup_res:
+                    print(f"{b['name']} | {b['size_bytes']:>8} bytes | {b['modified_at']}")
+                return 0
+            _print_output(backup_res, as_json=True)
+        elif args.subcommand == "restore":
+            backup_res = restore_backup(
+                args.backup_file,
+                db_path=args.db,
+                safety_backup=not args.no_safety_backup,
+            )
+            if not args.json:
+                print(f"Restored {backup_res['db_path']} from {backup_res['restored_from']}")
+                if backup_res.get("safety_backup"):
+                    print(f"Pre-restore safety backup saved to {backup_res['safety_backup']}")
+                return 0
+            _print_output(backup_res, as_json=True)
+        return 0
+    except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -765,52 +814,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     if args.command == "backup":
-        try:
-            backup_res: Any = None
-            if args.subcommand == "run":
-                backup_res = run_backup(
-                    db_path=args.db,
-                    backup_dir=args.backup_dir,
-                    keep=args.keep,
-                )
-                if not args.json:
-                    removed_note = (
-                        f" (rotated {len(backup_res['removed'])} old)"
-                        if backup_res["removed"]
-                        else ""
-                    )
-                    print(
-                        f"Backup created: {backup_res['backup_path']} ({backup_res['size_bytes']} bytes, "
-                        f"integrity: {backup_res['integrity']}, total: {backup_res['total_backups']}){removed_note}"
-                    )
-                    return 0
-                _print_output(backup_res, as_json=True)
-            elif args.subcommand == "list":
-                backup_res = list_backups(db_path=args.db, backup_dir=args.backup_dir)
-                if not args.json:
-                    if not backup_res:
-                        print("(no backups found)")
-                        return 0
-                    for b in backup_res:
-                        print(f"{b['name']} | {b['size_bytes']:>8} bytes | {b['modified_at']}")
-                    return 0
-                _print_output(backup_res, as_json=True)
-            elif args.subcommand == "restore":
-                backup_res = restore_backup(
-                    args.backup_file,
-                    db_path=args.db,
-                    safety_backup=not args.no_safety_backup,
-                )
-                if not args.json:
-                    print(f"Restored {backup_res['db_path']} from {backup_res['restored_from']}")
-                    if backup_res.get("safety_backup"):
-                        print(f"Pre-restore safety backup saved to {backup_res['safety_backup']}")
-                    return 0
-                _print_output(backup_res, as_json=True)
-            return 0
-        except (ValueError, RuntimeError, FileNotFoundError, OSError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 1
+        return _handle_backup(args)
 
     engine = HouseholdEngine(db_path=args.db)
     res: Any = None
