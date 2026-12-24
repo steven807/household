@@ -5577,7 +5577,7 @@
       return;
     }
     closeDetailModal(true);
-    openProjectTasks(pid);
+    openDetailModal("project", pid);
   }
   function closeDetailModal(force = false) {
     if (!force && isDetailDirty()) {
@@ -5866,7 +5866,7 @@
     if (!action) return;
     if (action.type === "discard_detail") {
       closeDetailModal(true);
-      if (action.projectId) openProjectTasks(action.projectId);
+      if (action.projectId) openDetailModal("project", action.projectId);
       return;
     }
     if (action.type === "dirty_external_action") {

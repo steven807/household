@@ -771,7 +771,7 @@ export function openProjectFromTaskDetail(): void {
     return;
   }
   closeDetailModal(true);
-  openProjectTasks(pid);
+  openDetailModal("project", pid);
 }
 
 export function closeDetailModal(force = false): void {
@@ -1096,7 +1096,7 @@ export async function confirmDelete(): Promise<void> {
   if (!action) return;
   if (action.type === "discard_detail") {
     closeDetailModal(true);
-    if (action.projectId) openProjectTasks(action.projectId);
+    if (action.projectId) openDetailModal("project", action.projectId);
     return;
   }
   if (action.type === "dirty_external_action") {
