@@ -383,14 +383,19 @@ def run_init_wizard(
                     {"label": cmd["label"], "ok": False, "error": f"Command not found: {exe}"}
                 )
                 continue
-            proc = subprocess.run(cmd["argv"], capture_output=True, text=True)
-            installed_services.append(
-                {
-                    "label": cmd["label"],
-                    "ok": proc.returncode == 0,
-                    "output": (proc.stdout or proc.stderr).strip(),
-                }
-            )
+            try:
+                proc = subprocess.run(cmd["argv"], capture_output=True, text=True, timeout=30)
+                installed_services.append(
+                    {
+                        "label": cmd["label"],
+                        "ok": proc.returncode == 0,
+                        "output": (proc.stdout or proc.stderr).strip(),
+                    }
+                )
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                installed_services.append(
+                    {"label": cmd["label"], "ok": False, "error": str(exc)}
+                )
 
     return {
         "home_dir": str(repo_dir),

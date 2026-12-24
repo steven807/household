@@ -481,7 +481,10 @@ def send_notification(
     url: str = "/",
 ) -> dict[str, Any]:
     """Send a native Web Push notification to a member's or 'Shared' (all members) subscribed PWA devices."""
-    return NotificationService().send_push(title, body, scope=scope, url=url)
+    safe_url = url.strip() if isinstance(url, str) else "/"
+    if not safe_url or not safe_url.startswith("/") or safe_url.startswith("//"):
+        raise ValueError("Notification url must be a relative path starting with '/'")
+    return NotificationService().send_push(title, body, scope=scope, url=safe_url)
 
 
 @mcp.tool()

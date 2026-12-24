@@ -830,11 +830,18 @@ export function toggleFilterBar(): void {
     }, 30);
 }
 
+let filterRenderRaf: number | null = null;
+
 export function onFilterInput(val: string): void {
   app.filterState.query = val;
   app.filterState.open = true;
   syncTabHighlights();
-  render();
+  if (filterRenderRaf === null) {
+    filterRenderRaf = requestAnimationFrame(() => {
+      filterRenderRaf = null;
+      render();
+    });
+  }
 }
 
 export function handleFilterInputKeydown(e: KeyboardEvent): void {

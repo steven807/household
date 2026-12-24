@@ -25,7 +25,13 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-from household.config import get_admin, get_members, get_project_root, resolve_member
+from household.config import (
+    get_admin,
+    get_members,
+    get_project_root,
+    resolve_member,
+    write_private_file,
+)
 
 READONLY_SCOPES: list[str] = ["https://www.googleapis.com/auth/gmail.readonly"]
 
@@ -41,7 +47,7 @@ UNTRUSTED_EMAIL_SECURITY_NOTICE: str = (
 _INVISIBLE_OR_CTRL_RE = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]"
 )
-_BOUNDARY_TAG_RE = re.compile(r"</?untrusted_email_content>", re.IGNORECASE)
+_BOUNDARY_TAG_RE = re.compile(r"</?\s*untrusted_email_content\b[^>]*>", re.IGNORECASE)
 
 
 def sanitize_untrusted_text(text: str) -> str:
@@ -205,11 +211,21 @@ def should_ignore_email(
         DEFAULT_IGNORE_SUBJECTS if ignore_subjects is None else tuple(ignore_subjects)
     )
     for pat in sender_patterns:
-        if pat and re.search(pat, sender, re.IGNORECASE):
-            return f"sender:{pat}"
+        if not pat:
+            continue
+        try:
+            if re.search(pat, sender, re.IGNORECASE):
+                return f"sender:{pat}"
+        except re.error:
+            continue
     for pat in subject_patterns:
-        if pat and re.search(pat, subject, re.IGNORECASE):
-            return f"subject:{pat}"
+        if not pat:
+            continue
+        try:
+            if re.search(pat, subject, re.IGNORECASE):
+                return f"subject:{pat}"
+        except re.error:
+            continue
     return None
 
 
@@ -262,7 +278,7 @@ def strip_html_boilerplate(raw_html: str) -> str:
     parser = _HTMLTextExtractor()
     parser.feed(raw_html)
     parser.close()
-    return html.unescape(parser.get_text())
+    return parser.get_text()
 
 
 def clean_email_body(text: str, *, max_chars: int = 2000) -> str:
@@ -380,14 +396,7 @@ class ReadOnlyGmailClient:
         return self.token_path
 
     def _save_token(self, creds: Credentials) -> None:
-        self.token_path.parent.mkdir(parents=True, exist_ok=True)
-        self.token_path.write_text(creds.to_json(), encoding="utf-8")
-        try:
-            os.chmod(self.token_path, 0o600)
-        except OSError:
-            # On Docker bind mounts where the host user owns the token file,
-            # chmod can raise EPERM even when the container UID has write access.
-            pass
+        write_private_file(self.token_path, creds.to_json())
 
     def _auth_hint(self) -> str:
         return f"hh gmail auth --member {self.member}" if self.member else "hh gmail auth"

@@ -108,6 +108,8 @@ def run_backup(
         counter += 1
 
     tmp_path = dest_path.with_suffix(".db.tmp")
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.close(fd)
     src_conn = connect(src_path)
     dst_conn = sqlite3.connect(str(tmp_path), timeout=10.0)
     try:
@@ -121,12 +123,16 @@ def run_backup(
         dst_conn.close()
         src_conn.close()
 
-    integrity = _verify_sqlite_integrity(tmp_path) if verify else "skipped"
-    os.replace(tmp_path, dest_path)
     try:
-        os.chmod(dest_path, 0o600)
-    except OSError:
-        pass
+        integrity = _verify_sqlite_integrity(tmp_path) if verify else "skipped"
+        os.replace(tmp_path, dest_path)
+        try:
+            os.chmod(dest_path, 0o600)
+        except OSError:
+            pass
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     # Rotate older backups beyond `keep`
     existing = list_backups(db_path=src_path, backup_dir=bdir)

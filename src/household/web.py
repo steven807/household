@@ -28,6 +28,7 @@ from household.auth import (
     create_session_token,
     extract_client_ip,
     is_auth_enabled,
+    is_trusted_proxy_ip,
     is_trusted_tailnet_request,
     load_auth_config,
     verify_passphrase,
@@ -417,8 +418,11 @@ def create_app(
     def _is_secure_request(request: Request) -> bool:
         if request.url.scheme == "https":
             return True
-        xfp = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
-        return xfp == "https"
+        client_host = request.client.host if request.client else None
+        if is_trusted_proxy_ip(client_host):
+            xfp = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+            return xfp == "https"
+        return False
 
     def _set_session_cookie(response: Response, token: str, request: Request) -> None:
         response.set_cookie(
@@ -1293,7 +1297,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise HTTPException(status_code=502, detail="Gmail query failed") from exc
 
     # --- OpenClaw Natural Language Endpoint ---
 
@@ -1304,15 +1308,20 @@ def create_app(
             return {"sender": body.sender, "reply": reply}
         except asyncio.TimeoutError as exc:
             raise HTTPException(status_code=504, detail="OpenClaw timed out") from exc
+        except RuntimeError as exc:
+            msg = str(exc)
+            if "not enabled" in msg.lower():
+                raise HTTPException(status_code=502, detail=msg) from exc
+            raise HTTPException(status_code=502, detail="Agent request failed") from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise HTTPException(status_code=502, detail="Agent request failed") from exc
 
     @app.post("/api/agent/reset")
     async def api_agent_reset(body: AgentResetRequest) -> dict[str, Any]:
         try:
             return await resetter(body.sender)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            raise HTTPException(status_code=502, detail="Agent reset failed") from exc
 
     # --- Native Web Push (PWA) ---
 

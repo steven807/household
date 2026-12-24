@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import ipaddress
 import json
+import logging
 import os
 import socket
 from pathlib import Path
@@ -16,7 +17,15 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 
-from household.config import get_members, get_project_root, get_shared_scope, resolve_member
+from household.config import (
+    get_members,
+    get_project_root,
+    get_shared_scope,
+    resolve_member,
+    write_private_file,
+)
+
+logger = logging.getLogger(__name__)
 from household.db import connect, init_db
 from household.types import TaskDict
 from household.engine import utc_now_iso
@@ -92,8 +101,7 @@ def ensure_vapid_keys(keys_path: Path | None = None) -> dict[str, str]:
         "public_key": _b64url(public_raw),
         "subject": os.environ.get("HOUSEHOLD_VAPID_SUBJECT", ""),
     }
-    path.write_text(json.dumps(keys, indent=2), encoding="utf-8")
-    os.chmod(path, 0o600)
+    write_private_file(path, json.dumps(keys, indent=2) + "\n")
     return keys
 
 
@@ -123,8 +131,7 @@ def update_vapid_subject(subject: str, keys_path: Path | None = None) -> None:
     keys = ensure_vapid_keys(path)
     if keys.get("subject") != subject:
         keys["subject"] = subject
-        path.write_text(json.dumps(keys, indent=2), encoding="utf-8")
-        os.chmod(path, 0o600)
+        write_private_file(path, json.dumps(keys, indent=2) + "\n")
 
 
 class NotificationService:

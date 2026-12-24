@@ -2001,7 +2001,9 @@
   function outboxDedupeKey(item) {
     const k = item.kind;
     if (k === "create_task" || k === "create_project") {
-      return `${k}:${JSON.stringify(item.payload || {})}`;
+      const rawPayload = item.payload || {};
+      const { client_request_id: _ignoredReqId, ...stablePayload } = rawPayload;
+      return `${k}:${JSON.stringify(stablePayload)}`;
     }
     if (k === "complete_task" || k === "reopen_task" || k === "delete_task") {
       return `${k}:${item.taskId || ""}`;
@@ -3253,11 +3255,17 @@
         inp.select();
       }, 30);
   }
+  var filterRenderRaf = null;
   function onFilterInput(val) {
     app.filterState.query = val;
     app.filterState.open = true;
     syncTabHighlights();
-    render();
+    if (filterRenderRaf === null) {
+      filterRenderRaf = requestAnimationFrame(() => {
+        filterRenderRaf = null;
+        render();
+      });
+    }
   }
   function handleFilterInputKeydown(e) {
     const target = e.target;
@@ -6618,11 +6626,18 @@
       isProbing = false;
     }
   }
+  var sseReconnectTimer = null;
+  var sseReconnectDelayMs = 2e3;
   function connectLiveUpdates() {
     if (eventSource || !("EventSource" in window)) return;
     if (document.visibilityState === "hidden") return;
+    if (sseReconnectTimer !== null) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
+    }
     eventSource = new EventSource("/api/events");
     eventSource.addEventListener("connected", () => {
+      sseReconnectDelayMs = 2e3;
       if (app.isOffline) {
         setOffline(false);
         syncAndRefresh(false);
@@ -6634,6 +6649,14 @@
     eventSource.onerror = () => {
       if (eventSource && eventSource.readyState === EventSource.CLOSED) {
         eventSource = null;
+        if (document.visibilityState === "visible" && sseReconnectTimer === null) {
+          const delay = sseReconnectDelayMs;
+          sseReconnectDelayMs = Math.min(sseReconnectDelayMs * 2, 3e4);
+          sseReconnectTimer = window.setTimeout(() => {
+            sseReconnectTimer = null;
+            connectLiveUpdates();
+          }, delay);
+        }
       }
       if (document.visibilityState === "visible") {
         probeConnection();
@@ -6641,6 +6664,10 @@
     };
   }
   function disconnectLiveUpdates() {
+    if (sseReconnectTimer !== null) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
+    }
     if (eventSource) {
       eventSource.close();
       eventSource = null;
@@ -7981,6 +8008,7 @@
       tags: tags.length ? tags : void 0,
       actor: app.activeUser
     };
+    const savedInputText = inp.value;
     inp.value = "";
     hideQuickAddTagPicker();
     inp.focus();
@@ -8003,6 +8031,7 @@
         toast("Queued offline \u2014 will sync when reconnected");
         render();
       } else {
+        if (!inp.value) inp.value = savedInputText;
         toast(`Error: ${err.message}`);
       }
     }

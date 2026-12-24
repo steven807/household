@@ -194,7 +194,7 @@ def render_project_md(
 
 
 def _project_export_filenames(projects: list[ProjectDict]) -> dict[str, str]:
-    """Map each project's ID to a readable filename stem derived from its current title."""
+    """Map each project's ID to a collision-free readable filename stem."""
     base_counts: dict[str, int] = {}
     bases: dict[str, str] = {}
     for p in projects:
@@ -202,11 +202,25 @@ def _project_export_filenames(projects: list[ProjectDict]) -> dict[str, str]:
         bases[p["id"]] = base
         base_counts[base] = base_counts.get(base, 0) + 1
     out: dict[str, str] = {}
+    used: set[str] = set()
     for p in projects:
         pid = p["id"]
         base = bases[pid]
-        out[pid] = f"{base}-{pid}" if base_counts[base] > 1 else base
+        stem = f"{base}-{pid}" if base_counts[base] > 1 else base
+        if stem in used:
+            stem = f"{base}-{pid}"
+        idx = 2
+        candidate = stem
+        while candidate in used:
+            candidate = f"{stem}-{idx}"
+            idx += 1
+        used.add(candidate)
+        out[pid] = candidate
     return out
+
+
+def _escape_md_cell(value: str) -> str:
+    return value.replace("\n", " ").replace("\r", " ").replace("|", "\\|").replace("[", "\\[").replace("]", "\\]")
 
 
 def render_index_md(
@@ -214,6 +228,7 @@ def render_index_md(
     *,
     as_of: datetime | None = None,
     filenames: dict[str, str] | None = None,
+    tasks_by_project: dict[str, list[TaskDict]] | None = None,
 ) -> str:
     now = as_of or utc_now()
     projects = engine.list_projects()
@@ -229,13 +244,17 @@ def render_index_md(
         "| :--- | :--- | :--- | ---: | ---: | ---: |",
     ]
     for p in projects:
-        tasks = engine.list_tasks(project_id=p["id"], as_of=now)
+        tasks = (
+            tasks_by_project.get(p["id"], [])
+            if tasks_by_project is not None
+            else engine.list_tasks(project_id=p["id"], as_of=now)
+        )
         n_next = sum(1 for t in tasks if t["is_actionable"])
         n_blocked = sum(1 for t in tasks if t["status"] in ("todo", "in_progress") and not t["is_actionable"])
         n_done = sum(1 for t in tasks if t["status"] == "done")
         stem = file_map[p["id"]]
         lines.append(
-            f"| [{p['title']}](./projects/{stem}.md) | {p['scope']} | {p['status']} | {n_next} | {n_blocked} | {n_done} |"
+            f"| [{_escape_md_cell(p['title'])}](./projects/{stem}.md) | {_escape_md_cell(p['scope'])} | {p['status']} | {n_next} | {n_blocked} | {n_done} |"
         )
     lines.append("")
     return "\n".join(lines)
@@ -258,13 +277,22 @@ def export_all_markdown(
 
     projects = engine.list_projects()
     file_map = _project_export_filenames(projects)
+    all_tasks = engine.list_tasks(as_of=now)
+    tasks_by_project: dict[str, list[TaskDict]] = {}
+    for t in all_tasks:
+        pid = t.get("project_id")
+        if pid is not None:
+            tasks_by_project.setdefault(pid, []).append(t)
 
     next_path = out / "next-actions.md"
     next_path.write_text(render_next_actions_md(engine, options=options, as_of=now), encoding="utf-8")
     written.append(str(next_path))
 
     index_path = out / "index.md"
-    index_path.write_text(render_index_md(engine, as_of=now, filenames=file_map), encoding="utf-8")
+    index_path.write_text(
+        render_index_md(engine, as_of=now, filenames=file_map, tasks_by_project=tasks_by_project),
+        encoding="utf-8",
+    )
     written.append(str(index_path))
 
     expected_names: set[str] = set()

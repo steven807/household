@@ -434,6 +434,21 @@ def test_backup_restore_works_when_live_db_is_corrupt(tmp_path: Path) -> None:
     assert main(["--db", str(db_file), "--json", "project", "list"]) == 0
 
 
+def test_skill_manifest_covers_all_cli_commands() -> None:
+    import argparse
+
+    from household.cli import build_parser
+    from household.skill import build_skill_data
+
+    parser = build_parser()
+    sub_action = next(
+        a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
+    )
+    cli_commands = set(sub_action.choices.keys())
+    skill_commands = set(build_skill_data()["commands"].keys())
+    assert cli_commands <= skill_commands, f"Missing from hh skill: {sorted(cli_commands - skill_commands)}"
+
+
 
 
 

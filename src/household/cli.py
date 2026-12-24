@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 import json
 import os
 import shutil
@@ -477,8 +478,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _check_web_health() -> bool:
+    host = os.environ.get("HOUSEHOLD_WEB_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    if host == "0.0.0.0":
+        host = "127.0.0.1"
+    port = os.environ.get("HOUSEHOLD_WEB_PORT", "8787").strip() or "8787"
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8787/api/health", timeout=2) as r:
+        with urllib.request.urlopen(f"http://{host}:{port}/api/health", timeout=2) as r:
             return bool(r.status == 200)
     except Exception:
         return False
@@ -495,7 +500,7 @@ def _handle_web_systemd(args: argparse.Namespace) -> int:
         return 1
 
     def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(cmd, capture_output=True, text=True)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=15)
 
     if args.subcommand == "start":
         if not unit_dst.exists():
@@ -639,7 +644,7 @@ def _handle_web_command(args: argparse.Namespace) -> int:
     log_path = Path.home() / "Library" / "Logs" / "household-web.log"
 
     def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(cmd, capture_output=True, text=True)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=15)
 
     if args.subcommand == "start":
         if not plist_dst.exists():
@@ -697,8 +702,11 @@ def _handle_web_command(args: argparse.Namespace) -> int:
         if not log_path.exists():
             print(f"No log file yet at {log_path}")
             return 0
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        print("\n".join(lines[-args.lines :]))
+        if args.lines <= 0:
+            return 0
+        with log_path.open("r", encoding="utf-8", errors="replace") as fh:
+            tail = deque(fh, maxlen=args.lines)
+        print("".join(tail), end="" if (not tail or tail[-1].endswith("\n")) else "\n")
         return 0
 
     return 1

@@ -21,10 +21,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from household.config import get_members, get_webhooks_path, resolve_member
+from household.config import get_members, get_webhooks_path, resolve_member, write_private_file
 from household.db import connect, init_db
 
-_WEBHOOKS_CACHE: dict[Path, tuple[int, dict[str, Any]]] = {}
+_WEBHOOKS_CACHE: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}
 
 _NON_SLUG_RE = re.compile(r"[^a-z0-9]+")
 _TRUTHY_TEST_VALUES = {"1", "true", "yes", "test"}
@@ -101,36 +101,32 @@ def resolve_effective_place(
 
 
 def _write_webhooks_file(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_private_file(path, json.dumps(data, indent=2) + "\n")
     _WEBHOOKS_CACHE.pop(path.resolve(), None)
 
 
 def load_webhooks_config(path: Path | None = None) -> dict[str, Any]:
-    """Load data/webhooks.json if present (cached by mtime). Returns {} if missing."""
+    """Load data/webhooks.json if present (cached by file signature). Returns {} if missing."""
     resolved = (path or get_webhooks_path()).resolve()
-    if not resolved.exists():
+    try:
+        st = resolved.stat()
+    except FileNotFoundError:
         _WEBHOOKS_CACHE.pop(resolved, None)
         return {}
-    try:
-        mtime_ns = resolved.stat().st_mtime_ns
     except OSError:
         return {}
+    sig = (st.st_mtime_ns, st.st_size, st.st_ino)
     cached = _WEBHOOKS_CACHE.get(resolved)
-    if cached is not None and cached[0] == mtime_ns:
-        return cached[1]
+    if cached is not None and cached[0] == sig:
+        return dict(cached[1])
     try:
         raw = json.loads(resolved.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError, TypeError):
         return {}
     if not isinstance(raw, dict):
         return {}
-    _WEBHOOKS_CACHE[resolved] = (mtime_ns, raw)
-    return raw
+    _WEBHOOKS_CACHE[resolved] = (sig, raw)
+    return dict(raw)
 
 
 def set_geofency_token(
@@ -714,7 +710,21 @@ def forward_geofency_webhook(
                 if content_type:
                     headers["Content-Type"] = content_type
             req = urllib.request.Request(url, data=req_data, headers=headers, method=method)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+
+            class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+                def redirect_request(
+                    self,
+                    req: Any,
+                    fp: Any,
+                    code: int,
+                    msg: str,
+                    headers: Any,
+                    newurl: str,
+                ) -> None:
+                    return None
+
+            opener = urllib.request.build_opener(_NoRedirectHandler())
+            with opener.open(req, timeout=timeout) as resp:
                 status_code = int(getattr(resp, "status", 200))
                 ok = 200 <= status_code < 400
         except urllib.error.HTTPError as exc:

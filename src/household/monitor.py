@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -215,6 +216,11 @@ def check_email_blockers(
                 notifications_sent += sent_count
                 failed_members.add(member_key)
                 continue
+            except Exception as exc:
+                prefix = f"gmail-verify ({member_key})" if member_key else "gmail-verify"
+                errors.append(f"{prefix}: {exc}")
+                failed_members.add(member_key)
+                continue
         healthy_clients.append((member_key, target_scope, client))
 
     by_member_lower: dict[str, tuple[str | None, str, GmailSearcher]] = {
@@ -273,6 +279,11 @@ def check_email_blockers(
                 )
                 auth_alert_sent = auth_alert_sent or sent_flag
                 notifications_sent += sent_count
+                failed_members.add(member_key)
+                continue
+            except Exception as exc:
+                prefix = f"gmail-verify ({member_key})" if member_key else "gmail-verify"
+                errors.append(f"{prefix}: {exc}")
                 failed_members.add(member_key)
                 continue
             except Exception as exc:
@@ -694,7 +705,14 @@ def check_morning_briefings(
             if cfg["last_sent_date"] == local_today_str:
                 results.append({"scope": scope, "sent": False, "reason": "already_sent_today"})
                 continue
-            hh, mm = (int(x) for x in cfg["time"].split(":"))
+            try:
+                hh, mm = (int(x) for x in cfg["time"].split(":"))
+                if not (0 <= hh <= 23 and 0 <= mm <= 59):
+                    raise ValueError(f"invalid digest time: {cfg['time']!r}")
+            except (ValueError, TypeError) as exc:
+                errors.append(f"digest {scope}: invalid time {cfg.get('time')!r} ({exc})")
+                results.append({"scope": scope, "sent": False, "reason": "invalid_time", "error": str(exc)})
+                continue
             target_dt = local_now.replace(hour=hh, minute=mm, second=0, microsecond=0)
             delta_min = (local_now - target_dt).total_seconds() / 60.0
             if delta_min < 0 or delta_min > window_minutes:
@@ -785,7 +803,8 @@ def record_processed_emails(
     """Persist processed (message_id, subject, created_task_ids) rows and prune old history."""
     if not entries:
         return
-    cutoff = (utc_now() - timedelta(days=prune_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ref_dt = parse_iso(now_iso) or utc_now()
+    cutoff = (ref_dt - timedelta(days=prune_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with connect(engine.db_path) as conn:
         for msg_id, subject, task_ids in entries:
             conn.execute(
@@ -838,32 +857,37 @@ def _default_openclaw_extractor(prompt: str, *, member: str) -> str:
     """Invoke OpenClaw in a dedicated scan session and reset it afterward to avoid token bloat."""
     openclaw_bin = os.environ.get("OPENCLAW_BIN", "openclaw")
     session_key = f"agent:main:inbox-scan-{member.lower()}"
-    proc = subprocess.run(
-        [
-            openclaw_bin,
-            "agent",
-            "--agent",
-            "main",
-            "--session-key",
-            session_key,
-            "--json",
-            "--message",
-            prompt,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    # Clean up the ephemeral scan session so future daily scans start with 0 history tokens
     try:
-        subprocess.run(
-            [openclaw_bin, "sessions", "delete", session_key, "--yes"],
+        proc = subprocess.run(
+            [
+                openclaw_bin,
+                "agent",
+                "--agent",
+                "main",
+                "--session-key",
+                session_key,
+                "--json",
+                "--message",
+                prompt,
+            ],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=120,
         )
-    except Exception:
-        pass
+    finally:
+        # Always clean up the ephemeral scan session (even on TimeoutExpired) so future scans start fresh
+        try:
+            subprocess.run(
+                [openclaw_bin, "sessions", "delete", session_key, "--yes"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except Exception as cleanup_exc:
+            print(
+                f"Warning: failed to clean up OpenClaw session {session_key}: {cleanup_exc}",
+                file=sys.stderr,
+            )
     if proc.returncode != 0:
         err = proc.stderr.strip() or proc.stdout.strip()
         raise RuntimeError(f"OpenClaw inbox scan failed ({proc.returncode}): {err}")

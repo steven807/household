@@ -1,6 +1,6 @@
 /* Service worker for Household PWA: offline app-shell cache + native iOS Web Push */
 
-const SHELL_CACHE = "household-shell-v9";
+const SHELL_CACHE = "household-shell-v10";
 const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/apple-touch-icon.png", "/icon-192.png", "/badge-96.png", "/favicon-32.png"];
 
 self.addEventListener("install", (event) => {
@@ -38,16 +38,22 @@ self.addEventListener("fetch", (event) => {
       try {
         const res = await fetch(req, { cache: "no-cache", signal: controller.signal });
         clearTimeout(timer);
-        if (res && res.ok) {
+        if (res && res.ok && res.type === "basic" && (req.mode === "navigate" || SHELL_ASSETS.includes(url.pathname))) {
           const copy = res.clone();
           caches.open(SHELL_CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        if (res && res.ok) {
           return res;
         }
       } catch (_) {
         clearTimeout(timer);
       }
       const cached = await caches.match(req);
-      return cached || caches.match("/");
+      if (cached) return cached;
+      if (req.mode === "navigate") {
+        return (await caches.match("/")) || new Response("Offline", { status: 503 });
+      }
+      return Response.error();
     })()
   );
 });
@@ -73,7 +79,16 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  const rawUrl = (event.notification.data && event.notification.data.url) || "/";
+  let targetUrl = "/";
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      targetUrl = parsed.href;
+    }
+  } catch (_) {
+    targetUrl = "/";
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

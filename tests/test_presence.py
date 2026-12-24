@@ -500,7 +500,11 @@ def test_geofency_webhook_tee_forwarding_and_redaction(
         )
         return _FakeResp()
 
-    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+    class _FakeOpener:
+        def open(self, req: urllib.request.Request, timeout: float = 5.0) -> _FakeResp:
+            return _fake_urlopen(req, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: _FakeOpener())
 
     app = create_app(db_path=db_path, webhooks_path=hooks_path)
     client = TestClient(app)
@@ -542,7 +546,11 @@ def test_geofency_webhook_tee_forwarding_and_redaction(
     def _failing_urlopen(req: urllib.request.Request, timeout: float = 5.0) -> _FakeResp:
         raise OSError(f"boom {fwd_url}")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _failing_urlopen)
+    class _FailingOpener:
+        def open(self, req: urllib.request.Request, timeout: float = 5.0) -> _FakeResp:
+            return _failing_urlopen(req, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: _FailingOpener())
     r_fail = client.post(
         "/api/webhooks/geofency",
         headers={"Authorization": f"Bearer {alice_tok}"},

@@ -383,7 +383,9 @@ export async function api<T = Record<string, unknown>>(
 export function outboxDedupeKey(item: Partial<OutboxItem>): string | null {
   const k = item.kind;
   if (k === "create_task" || k === "create_project") {
-    return `${k}:${JSON.stringify(item.payload || {})}`;
+    const rawPayload = item.payload || {};
+    const { client_request_id: _ignoredReqId, ...stablePayload } = rawPayload;
+    return `${k}:${JSON.stringify(stablePayload)}`;
   }
   if (k === "complete_task" || k === "reopen_task" || k === "delete_task") {
     return `${k}:${item.taskId || ""}`;

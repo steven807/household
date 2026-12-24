@@ -106,3 +106,9 @@ def test_gmail_mcp_requires_non_empty_member() -> None:
         mcp_server.gmail_search_readonly("in:inbox", member="  ")
     with pytest.raises(ValueError, match="member is required"):
         mcp_server.gmail_get_message_readonly("m-1", member="")
+
+
+def test_send_notification_rejects_external_or_protocol_relative_urls() -> None:
+    for bad in ("https://evil.example/phish", "javascript:alert(1)", "//evil.example/x", ""):
+        with pytest.raises(ValueError, match="relative path"):
+            mcp_server.send_notification("Hi", "Body", url=bad)

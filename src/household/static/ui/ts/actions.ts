@@ -1233,6 +1233,7 @@ export async function submitInlineQuickAdd(): Promise<void> {
     tags: tags.length ? tags : undefined,
     actor: app.activeUser,
   };
+  const savedInputText = inp.value;
   inp.value = "";
   hideQuickAddTagPicker();
   inp.focus();
@@ -1255,6 +1256,7 @@ export async function submitInlineQuickAdd(): Promise<void> {
       toast("Queued offline — will sync when reconnected");
       render();
     } else {
+      if (!inp.value) inp.value = savedInputText;
       toast(`Error: ${err.message}`);
     }
   }

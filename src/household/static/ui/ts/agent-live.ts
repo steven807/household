@@ -197,11 +197,19 @@ export async function probeConnection(): Promise<void> {
   }
 }
 
+let sseReconnectTimer: number | null = null;
+let sseReconnectDelayMs = 2000;
+
 export function connectLiveUpdates(): void {
   if (eventSource || !("EventSource" in window)) return;
   if (document.visibilityState === "hidden") return;
+  if (sseReconnectTimer !== null) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
   eventSource = new EventSource("/api/events");
   eventSource.addEventListener("connected", () => {
+    sseReconnectDelayMs = 2000;
     if (app.isOffline) {
       setOffline(false);
       syncAndRefresh(false);
@@ -213,6 +221,14 @@ export function connectLiveUpdates(): void {
   eventSource.onerror = () => {
     if (eventSource && eventSource.readyState === EventSource.CLOSED) {
       eventSource = null;
+      if (document.visibilityState === "visible" && sseReconnectTimer === null) {
+        const delay = sseReconnectDelayMs;
+        sseReconnectDelayMs = Math.min(sseReconnectDelayMs * 2, 30000);
+        sseReconnectTimer = window.setTimeout(() => {
+          sseReconnectTimer = null;
+          connectLiveUpdates();
+        }, delay);
+      }
     }
     if (document.visibilityState === "visible") {
       probeConnection();
@@ -221,6 +237,10 @@ export function connectLiveUpdates(): void {
 }
 
 export function disconnectLiveUpdates(): void {
+  if (sseReconnectTimer !== null) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
   if (eventSource) {
     eventSource.close();
     eventSource = null;

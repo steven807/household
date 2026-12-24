@@ -2094,7 +2094,7 @@ class HouseholdEngine:
                 did: self._is_task_actionable_by_id(conn, did, now) for did in downstream_ids
             }
 
-            now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            now_iso = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             rolled_in_place = False
 
             if rec is not None and existing["status"] != "done":
@@ -2604,7 +2604,7 @@ class HouseholdEngine:
     ) -> dict[str, Any]:
         """Clear or waive a dependency and return the updated dependency + task actionability."""
         now = as_of or utc_now()
-        now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        now_iso = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT * FROM dependencies WHERE id = ?", (dependency_id,)

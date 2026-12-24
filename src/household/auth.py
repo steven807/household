@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from household.config import get_auth_path
+from household.config import get_auth_path, write_private_file
 
 SESSION_COOKIE_NAME = "hh_session"
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60  # 30 days
@@ -54,22 +54,7 @@ def _hash_passphrase(passphrase: str, salt: bytes) -> bytes:
 
 
 def _write_auth_file(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(data, indent=2) + "\n"
-    tmp_path = path.parent / f".{path.name}.{secrets.token_hex(6)}.tmp"
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+    write_private_file(path, json.dumps(data, indent=2) + "\n")
     _AUTH_CACHE.pop(path.resolve(), None)
 
 
@@ -303,12 +288,25 @@ def extract_client_ip(headers: Mapping[str, str], fallback_host: str | None) -> 
 
 
 class LoginRateLimiter:
-    """Simple in-memory sliding-window rate limiter for POST /api/auth/login."""
+    """Simple in-memory bounded sliding-window rate limiter for POST /api/auth/login."""
 
-    def __init__(self, *, max_attempts: int = 5, window_seconds: int = 300) -> None:
+    def __init__(
+        self,
+        *,
+        max_attempts: int = 5,
+        window_seconds: int = 300,
+        max_entries: int = 4096,
+    ) -> None:
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
+        self.max_entries = max_entries
         self._attempts: dict[str, deque[float]] = {}
+
+    def _sweep_expired(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        expired = [k for k, q in self._attempts.items() if not q or q[-1] <= cutoff]
+        for k in expired:
+            self._attempts.pop(k, None)
 
     def _prune(self, key: str, now: float) -> deque[float]:
         q = self._attempts.get(key)
@@ -331,6 +329,10 @@ class LoginRateLimiter:
 
     def record_failure(self, key: str, *, now: float | None = None) -> None:
         ts = time.monotonic() if now is None else now
+        if key not in self._attempts and len(self._attempts) >= self.max_entries:
+            self._sweep_expired(ts)
+            while len(self._attempts) >= self.max_entries:
+                self._attempts.pop(next(iter(self._attempts)))
         q = self._prune(key, ts)
         q.append(ts)
         self._attempts[key] = q
