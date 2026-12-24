@@ -345,6 +345,10 @@ export function setPrefsTab(tab: PrefsTab): void {
 }
 
 export function openPrefsModal(): void {
+  if (reopenHelpOnPrefs) {
+    openHelpSheet(activeHelpTab);
+    return;
+  }
   setPrefsTab(activePrefsTab);
   updateAlertButtonState();
   loadDigestPrefs(app.activeUser);
@@ -406,6 +410,7 @@ const helpDocCache: Partial<Record<HelpDocSlug, string>> = {};
 const helpGuideState: Partial<Record<HelpDocSlug, { scrollTop: number; openIndices: number[] }>> = {};
 let activeHelpTab: HelpDocSlug = "walkthroughs";
 let renderedHelpTab: HelpDocSlug | null = null;
+let reopenHelpOnPrefs = false;
 
 function saveHelpGuideState(): void {
   if (!renderedHelpTab) return;
@@ -439,6 +444,7 @@ function restoreHelpGuideState(tab: HelpDocSlug): void {
 }
 
 export function openHelpSheet(tab: HelpDocSlug = "walkthroughs"): void {
+  reopenHelpOnPrefs = false;
   closePrefsModal();
   byId("help-sheet").classList.add("open");
   setHelpTab(tab);
@@ -446,11 +452,14 @@ export function openHelpSheet(tab: HelpDocSlug = "walkthroughs"): void {
 
 export function closeHelpSheet(): void {
   saveHelpGuideState();
+  reopenHelpOnPrefs = true;
   maybeById("help-sheet")?.classList.remove("open");
 }
 
 export function backToPrefsFromHelp(): void {
-  closeHelpSheet();
+  saveHelpGuideState();
+  reopenHelpOnPrefs = false;
+  maybeById("help-sheet")?.classList.remove("open");
   openPrefsModal();
 }
 

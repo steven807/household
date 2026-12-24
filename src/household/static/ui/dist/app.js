@@ -7137,6 +7137,10 @@
     if (body) body.scrollTop = 0;
   }
   function openPrefsModal() {
+    if (reopenHelpOnPrefs) {
+      openHelpSheet(activeHelpTab);
+      return;
+    }
     setPrefsTab(activePrefsTab);
     updateAlertButtonState();
     loadDigestPrefs(app.activeUser);
@@ -7191,6 +7195,7 @@
   var helpGuideState = {};
   var activeHelpTab = "walkthroughs";
   var renderedHelpTab = null;
+  var reopenHelpOnPrefs = false;
   function saveHelpGuideState() {
     if (!renderedHelpTab) return;
     const container = maybeById("help-content");
@@ -7221,16 +7226,20 @@
     }
   }
   function openHelpSheet(tab = "walkthroughs") {
+    reopenHelpOnPrefs = false;
     closePrefsModal();
     byId("help-sheet").classList.add("open");
     setHelpTab(tab);
   }
   function closeHelpSheet() {
     saveHelpGuideState();
+    reopenHelpOnPrefs = true;
     maybeById("help-sheet")?.classList.remove("open");
   }
   function backToPrefsFromHelp() {
-    closeHelpSheet();
+    saveHelpGuideState();
+    reopenHelpOnPrefs = false;
+    maybeById("help-sheet")?.classList.remove("open");
     openPrefsModal();
   }
   async function setHelpTab(tab) {
