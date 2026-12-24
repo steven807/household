@@ -686,7 +686,7 @@ def test_ordered_checklist_ops_and_markdown_export(
     )
     assert unordered["metadata"]["checklist_ordered"] is False
     export_all_markdown(engine, output_dir=out_dir)
-    proj_md2 = (out_dir / "projects" / "Setup.md").read_text(encoding="utf-8")
+    proj_md2 = (out_dir / "projects" / "setup.md").read_text(encoding="utf-8")
     assert "- [x] Create app" in proj_md2
     assert "1. [x] Create app" not in proj_md2
 
