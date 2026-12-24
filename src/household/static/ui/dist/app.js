@@ -4988,10 +4988,10 @@
     }
   }
   function syncListItemChrome(isListItem) {
-    const prioWrap = maybeById("d-prio-wrap");
     const deferWrap = maybeById("d-defer-wrap");
-    if (prioWrap) prioWrap.style.display = isListItem ? "none" : "block";
+    const projWrap = maybeById("d-project-wrap");
     if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
+    if (projWrap) projWrap.style.gridColumn = isListItem ? "1 / -1" : "";
     const projLabel = document.querySelector('label[for="d-project"]');
     if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
     const tabsBar = maybeById("d-tabs");
@@ -5227,7 +5227,7 @@
     if (inheritOpt) {
       if (projId) {
         const shortLabel = projPrio === "high" ? "High" : projPrio === "low" ? "Low" : "Med";
-        inheritOpt.textContent = `Project (${shortLabel})`;
+        inheritOpt.textContent = `${isListProject(projId) ? "List" : "Project"} (${shortLabel})`;
         inheritOpt.hidden = false;
         inheritOpt.disabled = false;
       } else {
