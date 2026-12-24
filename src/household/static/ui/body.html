@@ -174,7 +174,7 @@
         </div>
 
         <div class="prefs-section">
-          <div class="prefs-section-title">Location / Places (beta)</div>
+          <div class="prefs-section-title">Location / Places</div>
           <label style="display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:500;color:var(--text);cursor:pointer;">
             <input id="prefs-places-enabled" type="checkbox" onchange="setPlacesEnabled(this.checked)" style="width:18px;height:18px;margin:0;" />
             Show place controls &amp; presence filtering
@@ -372,9 +372,9 @@
                   <option value="low">Low</option>
                 </select>
               </div>
-              <div id="d-project-wrap" class="qp-item">
-                <label for="d-project">Project / List</label>
-                <select id="d-project" onchange="onDetailProjectChange()"><option value="">None</option></select>
+              <div id="d-place-wrap" class="qp-item" style="display:none;">
+                <label for="d-place">Place</label>
+                <select id="d-place"></select>
               </div>
               <div id="d-defer-wrap" class="qp-item">
                 <div class="qp-label-row">
@@ -387,9 +387,17 @@
                   <span>Also due then</span>
                 </label>
               </div>
-              <div id="d-place-wrap" class="qp-item" style="display:none;grid-column:1 / -1;">
-                <label for="d-place">Place</label>
-                <select id="d-place"></select>
+              <div id="d-project-wrap" class="qp-item" style="grid-column:1 / -1;">
+                <label for="d-project">Project / List</label>
+                <div class="qp-select-row">
+                  <select id="d-project" onchange="onDetailProjectChange()"><option value="">None</option></select>
+                  <button id="d-project-open-btn" type="button" class="qp-icon-btn" onclick="openProjectFromTaskDetail()" title="Open project" aria-label="Open project" disabled>
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M5 12h14"></path>
+                      <path d="M13 5l7 7-7 7"></path>
+                    </svg>
+                  </button>
+                </div>
               </div>
               <div class="qp-item" style="grid-column:1 / -1;">
                 <label for="d-tag-input">Tags</label>

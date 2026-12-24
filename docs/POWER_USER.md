@@ -83,7 +83,7 @@ Read-only Gmail blockers automatically unblock tasks when a matching reply arriv
 
 ## 8. Places & Geofency Tips
 
-If you enable **Location / Places (beta)** under **⚙ Preferences**:
+If you enable **Location / Places** under **⚙ Preferences**:
 
 - **Server override vs. local view toggle:**
   - **At Home / Away** (inside **Preferences**) updates server presence immediately (online-only; never queued offline). The next Geofency webhook automatically takes over, and a stale-write check prevents an old tap from overwriting a newer webhook.

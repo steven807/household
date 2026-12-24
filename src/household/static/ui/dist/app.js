@@ -4966,7 +4966,16 @@
   function syncPlaceControls(taskPlaceVal = null, projectPlaceVal = null) {
     const dWrap = maybeById("d-place-wrap");
     const dpWrap = maybeById("dp-place-wrap");
-    if (dWrap) dWrap.style.display = app.placesEnabled ? "block" : "none";
+    const deferWrap = maybeById("d-defer-wrap");
+    const isListItem = Boolean(detailState.target && detailState.target.kind === "task") && isListProject(selectEl("d-project").value);
+    if (dWrap) {
+      dWrap.style.display = app.placesEnabled ? "block" : "none";
+      dWrap.style.gridColumn = isListItem ? "1 / -1" : "";
+    }
+    if (deferWrap) {
+      deferWrap.style.display = isListItem ? "none" : "block";
+      deferWrap.style.gridColumn = !isListItem && !app.placesEnabled ? "1 / -1" : "";
+    }
     if (dpWrap) dpWrap.style.display = app.placesEnabled ? "block" : "none";
     if (!app.placesEnabled) return;
     const places = getConfiguredPlaces();
@@ -4987,13 +4996,26 @@
       dSel.value = prev || "inherit";
     }
   }
+  function syncOpenProjectBtn() {
+    const btn = maybeButtonEl("d-project-open-btn");
+    if (!btn) return;
+    const projId = selectEl("d-project").value;
+    btn.disabled = !projId;
+    const label = isListProject(projId) ? "Open list" : "Open project";
+    btn.title = projId ? label : "No project selected";
+    btn.setAttribute("aria-label", projId ? label : "No project selected");
+  }
   function syncListItemChrome(isListItem) {
     const deferWrap = maybeById("d-defer-wrap");
-    const projWrap = maybeById("d-project-wrap");
-    if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
-    if (projWrap) projWrap.style.gridColumn = isListItem ? "1 / -1" : "";
+    const placeWrap = maybeById("d-place-wrap");
+    if (deferWrap) {
+      deferWrap.style.display = isListItem ? "none" : "block";
+      deferWrap.style.gridColumn = !isListItem && !app.placesEnabled ? "1 / -1" : "";
+    }
+    if (placeWrap) placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
     const projLabel = document.querySelector('label[for="d-project"]');
     if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
+    syncOpenProjectBtn();
     const tabsBar = maybeById("d-tabs");
     if (tabsBar) tabsBar.style.gridTemplateColumns = isListItem ? "repeat(2, 1fr)" : "repeat(4, 1fr)";
     const blockersTab = document.querySelector('#d-tabs .detail-tab[data-dtab="blockers"]');
@@ -5532,6 +5554,31 @@
     closeDetailModal(true);
     openProjectTasks(pid);
   }
+  function openProjectFromTaskDetail() {
+    const pid = selectEl("d-project").value;
+    if (!pid) return;
+    if (isDetailDirty()) {
+      detailState.pendingConfirmAction = { type: "discard_detail", projectId: pid };
+      const confirmTitle = byId("confirm-title");
+      confirmTitle.textContent = "Discard changes?";
+      confirmTitle.style.color = "var(--text)";
+      byId("confirm-message").textContent = "You have unsaved edits. Discard them and jump to the project?";
+      byId("confirm-cascade-wrap").style.display = "none";
+      const cancelBtn = maybeButtonEl("confirm-cancel-btn");
+      if (cancelBtn) cancelBtn.textContent = "Keep Editing";
+      const secBtn = maybeButtonEl("confirm-secondary-btn");
+      if (secBtn) secBtn.style.display = "none";
+      const btn = maybeButtonEl("confirm-primary-btn");
+      if (btn) {
+        btn.textContent = "Discard & Open";
+        btn.style.background = "var(--danger)";
+      }
+      byId("confirm-modal").classList.add("open");
+      return;
+    }
+    closeDetailModal(true);
+    openProjectTasks(pid);
+  }
   function closeDetailModal(force = false) {
     if (!force && isDetailDirty()) {
       detailState.pendingConfirmAction = { type: "discard_detail" };
@@ -5819,6 +5866,7 @@
     if (!action) return;
     if (action.type === "discard_detail") {
       closeDetailModal(true);
+      if (action.projectId) openProjectTasks(action.projectId);
       return;
     }
     if (action.type === "dirty_external_action") {
@@ -7971,6 +8019,7 @@
     // Detail modal & tabs
     openAddModal,
     openDetailModal,
+    openProjectFromTaskDetail,
     openTasksFromProjectModal,
     closeDetailModal,
     submitDetailForm,

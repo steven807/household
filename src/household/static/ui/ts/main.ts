@@ -61,6 +61,7 @@ import {
   openDeleteConfirm,
   openExplodeChecklistConfirm,
   openDetailModal,
+  openProjectFromTaskDetail,
   openTasksFromProjectModal,
   setBlockerDateQuick,
   setDetailDeferQuick,
@@ -164,6 +165,7 @@ const WINDOW_HANDLERS = {
   // Detail modal & tabs
   openAddModal,
   openDetailModal,
+  openProjectFromTaskDetail,
   openTasksFromProjectModal,
   closeDetailModal,
   submitDetailForm,

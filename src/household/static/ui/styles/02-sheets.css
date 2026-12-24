@@ -821,6 +821,43 @@
       appearance: none;
     }
 
+    .qp-select-row {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .qp-select-row select {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .qp-icon-btn {
+      flex: 0 0 36px;
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--bg);
+      color: var(--accent-text);
+      padding: 0;
+      cursor: pointer;
+    }
+
+    .qp-icon-btn:hover:not(:disabled) {
+      background: var(--surface);
+      border-color: var(--accent-border, var(--accent));
+    }
+
+    .qp-icon-btn:disabled {
+      color: var(--muted);
+      opacity: 0.45;
+      cursor: default;
+    }
+
     @media (pointer: coarse) {
       .qp-item input[type="date"] {
         padding-right: 32px;
