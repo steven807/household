@@ -36,8 +36,15 @@
           <button id="filter-upcoming-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterUpcoming()" title="Show tasks grouped by due date">Upcoming</button>
           <button id="filter-blocked-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterBlocked()" title="Show blocked tasks">Blocked</button>
           <button id="filter-done-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterDone()" title="Show or include completed tasks">Done</button>
+          <button id="filter-personal-btn" type="button" class="filter-toggle-btn" onclick="togglePersonalOnly()" title="Show only your personal tasks and projects (hide Shared)">Personal</button>
         </div>
         <div id="filter-tag-picker" class="filter-tag-picker"></div>
+      </div>
+      <div id="scope-filter-banner" style="display:none;background:var(--surface);color:var(--text);padding:4px 10px;margin:0 0 6px 0;border-radius:9px;border:1px solid var(--border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;line-height:1.2;">
+          <span id="scope-filter-text" style="color:var(--muted);"></span>
+          <button id="scope-filter-toggle-btn" type="button" class="mini-btn" onclick="setPersonalOnly(false)" style="padding:3px 8px;font-size:11px;white-space:nowrap;">Show shared</button>
+        </div>
       </div>
       <div id="place-filter-banner" style="display:none;background:var(--surface);color:var(--text);padding:4px 10px;margin:0 0 6px 0;border-radius:9px;border:1px solid var(--border);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;line-height:1.2;">
@@ -147,6 +154,13 @@
           <div class="prefs-group">
             <div class="prefs-group-label">Display</div>
             <div class="prefs-card">
+              <div class="prefs-row">
+                <span class="prefs-row-label">Scope</span>
+                <div class="user-toggle prefs-seg" role="group" aria-label="Item scope filter">
+                  <button id="scope-filter-all" type="button" onclick="setPersonalOnly(false)">All</button>
+                  <button id="scope-filter-personal" type="button" onclick="setPersonalOnly(true)">Personal</button>
+                </div>
+              </div>
               <div class="prefs-row">
                 <span class="prefs-row-label">Density</span>
                 <div class="user-toggle prefs-seg" role="group" aria-label="List density">

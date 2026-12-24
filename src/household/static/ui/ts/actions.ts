@@ -17,6 +17,7 @@ import {
 } from "./format";
 import { render, syncTabHighlights } from "./render";
 import {
+  PERSONAL_ONLY_KEY,
   PLACE_SHOW_ALL_KEY,
   app,
   defaultFilterState,
@@ -254,6 +255,30 @@ export function renderPrefsPresenceControls(): void {
       `;
     })
     .join("");
+}
+
+export function applyPersonalOnly(): void {
+  const allBtn = maybeById("scope-filter-all");
+  const personalBtn = maybeById("scope-filter-personal");
+  if (allBtn) allBtn.classList.toggle("active", !app.personalOnly);
+  if (personalBtn) personalBtn.classList.toggle("active", app.personalOnly);
+  const findBtn = maybeById("filter-personal-btn");
+  if (findBtn) findBtn.classList.toggle("active", app.personalOnly);
+}
+
+export function setPersonalOnly(flag: boolean): void {
+  app.personalOnly = !!flag;
+  try {
+    localStorage.setItem(PERSONAL_ONLY_KEY, app.personalOnly ? "true" : "false");
+  } catch {
+    // ignore storage quota errors
+  }
+  applyPersonalOnly();
+  render();
+}
+
+export function togglePersonalOnly(): void {
+  setPersonalOnly(!app.personalOnly);
 }
 
 export function togglePlaceShowAll(): void {

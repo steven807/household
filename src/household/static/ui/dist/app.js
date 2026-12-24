@@ -2362,6 +2362,7 @@
   var AGENT_OUTBOX_KEY = "hh_agent_outbox_v1";
   var CONFIG_KEY = "hh_config_v1";
   var PLACE_SHOW_ALL_KEY = "hh_place_show_all_v1";
+  var PERSONAL_ONLY_KEY = "hh_personal_only_v1";
   function loadJson(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -2409,6 +2410,7 @@
     compactMode: localStorage.getItem("hh_compact_mode") === "true",
     showIds: localStorage.getItem("hh_show_ids") === "true",
     placeShowAll: localStorage.getItem(PLACE_SHOW_ALL_KEY) === "true",
+    personalOnly: localStorage.getItem(PERSONAL_ONLY_KEY) === "true",
     theme: localStorage.getItem("hh_theme") || "linen",
     mode: localStorage.getItem("hh_mode") || "auto",
     filterState: defaultFilterState(),
@@ -2692,8 +2694,21 @@
     const matchScope = (item) => {
       const s = (item.scope || "").toLowerCase();
       const me = app.activeUser.toLowerCase();
+      if (app.personalOnly) return s === me;
       return s === me || s === "shared";
     };
+    const isSharedScope = (item) => (item.scope || "").toLowerCase() === "shared";
+    function syncScopeFilterBanner(hiddenCount, noun) {
+      const banner = maybeById("scope-filter-banner");
+      const textEl = maybeById("scope-filter-text");
+      if (!banner || !textEl) return;
+      if (!app.personalOnly || hiddenCount <= 0) {
+        banner.style.display = "none";
+        return;
+      }
+      banner.style.display = "block";
+      textEl.textContent = `${hiddenCount} shared ${noun}${hiddenCount === 1 ? "" : "s"} hidden`;
+    }
     function placeBadge(slug) {
       if (!slug) return "";
       return `<span class="badge badge-neutral" title="Place requirement">\u{1F4CD} ${escapeHtml(placeLabel(slug))}</span>`;
@@ -2928,7 +2943,7 @@
       app.filterState.projectId = null;
     }
     const taskMatches = (t) => {
-      if (!activeProj && !matchScope(t)) return false;
+      if ((app.personalOnly || !activeProj) && !matchScope(t)) return false;
       if (activeProj && t.project_id !== activeProj.id) return false;
       if (app.filterState.tags.length) {
         const tTags = getTaskTags(t);
@@ -2957,11 +2972,11 @@
     const baseDonePool = doneList.filter(taskMatches);
     const visibleBlockedCount = baseBlockedPool.length;
     const visibleDoneCount = baseDonePool.length;
-    const inViewScope = (t) => activeProj ? t.project_id === activeProj.id : matchScope(t);
+    const inViewScope = (t) => activeProj ? t.project_id === activeProj.id && (!app.personalOnly || matchScope(t)) : matchScope(t);
     const tagPool = app.filterState.includeDone ? doneList.filter(inViewScope) : app.filterState.blockedOnly ? activeProj ? (app.stateCache.allTasks || []).filter(
-      (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
+      (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0 && (!app.personalOnly || matchScope(t))
     ) : blockedList.filter(matchScope) : activeProj ? (app.stateCache.allTasks || []).filter(
-      (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress")
+      (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress") && (!app.personalOnly || matchScope(t))
     ) : app.filterState.upcoming ? [...nextList.filter(matchScope), ...blockedList.filter(matchScope)] : nextList.filter(matchScope);
     const viewTags = collectTagsFromTasks(tagPool);
     syncFilterBarUI(projList, visibleBlockedCount, visibleDoneCount, viewTags);
@@ -3023,6 +3038,14 @@
           hideProject: Boolean(proj),
           emptyText: matchingProjHtml ? "" : emptyMsg
         });
+        const hiddenSharedCount = !app.personalOnly ? 0 : proj ? allSource.filter((t) => {
+          if (t.project_id !== proj.id || !isSharedScope(t)) return false;
+          if (app.filterState.includeDone) return t.status === "done";
+          if (app.filterState.blockedOnly)
+            return (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0;
+          return t.status === "todo" || t.status === "in_progress";
+        }).length : app.filterState.includeDone ? doneList.filter(isSharedScope).length : app.filterState.blockedOnly ? blockedList.filter(isSharedScope).length : app.filterState.upcoming ? [...nextList, ...blockedList].filter(isSharedScope).length : nextList.filter(isSharedScope).length;
+        syncScopeFilterBanner(hiddenSharedCount, "task");
         syncPlaceFilterBanner(0);
         content.innerHTML = matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
         return;
@@ -3034,6 +3057,7 @@
       const awayCount = scopeMatched.filter(isTaskAway).length;
       const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
       const hiddenCount = scopeMatched.length - nextVisible.length;
+      syncScopeFilterBanner(app.personalOnly ? nextList.filter(isSharedScope).length : 0, "task");
       syncPlaceFilterBanner(awayCount);
       const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
       if (!nextVisible.length && isBrandNew) {
@@ -3045,6 +3069,9 @@
         });
       }
     } else {
+      const isListTab = app.activeTab === "lists";
+      const hiddenSharedCount = app.personalOnly ? projList.filter((p) => isSharedScope(p) && (isListTab ? p.status === "list" : p.status !== "list")).length : 0;
+      syncScopeFilterBanner(hiddenSharedCount, isListTab ? "list" : "project");
       syncPlaceFilterBanner(0);
       const items = projList.filter(matchScope);
       if (!items.length) {
@@ -3077,7 +3104,7 @@
       });
       const canFlagEmpty = Boolean(app.stateCache.lastSyncedAt);
       const getProjCounts = (p) => {
-        const allProjTasks = allTasks.filter((t) => t.project_id === p.id);
+        const allProjTasks = allTasks.filter((t) => t.project_id === p.id && (!app.personalOnly || matchScope(t)));
         const nNext = allProjTasks.filter(
           (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
         ).length;
@@ -3179,6 +3206,7 @@
     const upcomingBtn = maybeById("filter-upcoming-btn");
     const blockedBtn = maybeById("filter-blocked-btn");
     const doneBtn = maybeById("filter-done-btn");
+    const personalBtn = maybeById("filter-personal-btn");
     const picker = maybeById("filter-tag-picker");
     if (!bar) return;
     const visible = app.filterState.open || hasActiveFilter();
@@ -3216,6 +3244,10 @@
       doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
       doneBtn.style.display = "";
       doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
+    }
+    if (personalBtn) {
+      personalBtn.style.display = "";
+      personalBtn.classList.toggle("active", Boolean(app.personalOnly));
     }
     if (actionsRow) actionsRow.style.display = "";
     if (picker) {
@@ -6950,6 +6982,7 @@
     applyHouseholdConfig();
     setActiveUser(app.activeUser);
     applyCompactMode();
+    applyPersonalOnly();
     applyShowIds();
     applyMode();
     applyTheme();
@@ -7150,6 +7183,26 @@
         </div>
       `;
     }).join("");
+  }
+  function applyPersonalOnly() {
+    const allBtn = maybeById("scope-filter-all");
+    const personalBtn = maybeById("scope-filter-personal");
+    if (allBtn) allBtn.classList.toggle("active", !app.personalOnly);
+    if (personalBtn) personalBtn.classList.toggle("active", app.personalOnly);
+    const findBtn = maybeById("filter-personal-btn");
+    if (findBtn) findBtn.classList.toggle("active", app.personalOnly);
+  }
+  function setPersonalOnly(flag) {
+    app.personalOnly = !!flag;
+    try {
+      localStorage.setItem(PERSONAL_ONLY_KEY, app.personalOnly ? "true" : "false");
+    } catch {
+    }
+    applyPersonalOnly();
+    render();
+  }
+  function togglePersonalOnly() {
+    setPersonalOnly(!app.personalOnly);
   }
   function togglePlaceShowAll() {
     app.placeShowAll = !app.placeShowAll;
@@ -8486,7 +8539,9 @@
     setCompactMode,
     setTheme,
     setMode,
+    setPersonalOnly,
     setPrefsTab,
+    togglePersonalOnly,
     togglePlaceShowAll,
     setManualPresence,
     setShowIds,

@@ -103,8 +103,23 @@ export function render(): void {
   const matchScope = (item: { scope?: string }): boolean => {
     const s = (item.scope || "").toLowerCase();
     const me = app.activeUser.toLowerCase();
+    if (app.personalOnly) return s === me;
     return s === me || s === "shared";
   };
+  const isSharedScope = (item: { scope?: string }): boolean =>
+    (item.scope || "").toLowerCase() === "shared";
+
+  function syncScopeFilterBanner(hiddenCount: number, noun: string): void {
+    const banner = maybeById("scope-filter-banner");
+    const textEl = maybeById("scope-filter-text");
+    if (!banner || !textEl) return;
+    if (!app.personalOnly || hiddenCount <= 0) {
+      banner.style.display = "none";
+      return;
+    }
+    banner.style.display = "block";
+    textEl.textContent = `${hiddenCount} shared ${noun}${hiddenCount === 1 ? "" : "s"} hidden`;
+  }
 
   function placeBadge(slug: string | null | undefined): string {
     if (!slug) return "";
@@ -386,7 +401,7 @@ export function render(): void {
   }
 
   const taskMatches = (t: Task): boolean => {
-    if (!activeProj && !matchScope(t)) return false;
+    if ((app.personalOnly || !activeProj) && !matchScope(t)) return false;
     if (activeProj && t.project_id !== activeProj.id) return false;
     if (app.filterState.tags.length) {
       const tTags = getTaskTags(t);
@@ -421,7 +436,8 @@ export function render(): void {
   const visibleBlockedCount = baseBlockedPool.length;
   const visibleDoneCount = baseDonePool.length;
 
-  const inViewScope = (t: Task): boolean => (activeProj ? t.project_id === activeProj.id : matchScope(t));
+  const inViewScope = (t: Task): boolean =>
+    activeProj ? t.project_id === activeProj.id && (!app.personalOnly || matchScope(t)) : matchScope(t);
   const tagPool = app.filterState.includeDone
     ? doneList.filter(inViewScope)
     : app.filterState.blockedOnly
@@ -430,12 +446,16 @@ export function render(): void {
             (t) =>
               t.project_id === activeProj.id &&
               (t.status === "todo" || t.status === "in_progress") &&
-              (t.blockers || []).length > 0
+              (t.blockers || []).length > 0 &&
+              (!app.personalOnly || matchScope(t))
           )
         : blockedList.filter(matchScope)
       : activeProj
         ? (app.stateCache.allTasks || []).filter(
-            (t) => t.project_id === activeProj.id && (t.status === "todo" || t.status === "in_progress")
+            (t) =>
+              t.project_id === activeProj.id &&
+              (t.status === "todo" || t.status === "in_progress") &&
+              (!app.personalOnly || matchScope(t))
           )
         : app.filterState.upcoming
           ? [...nextList.filter(matchScope), ...blockedList.filter(matchScope)]
@@ -543,6 +563,24 @@ export function render(): void {
             hideProject: Boolean(proj),
             emptyText: matchingProjHtml ? "" : emptyMsg,
           });
+      const hiddenSharedCount = !app.personalOnly
+        ? 0
+        : proj
+          ? allSource.filter((t) => {
+              if (t.project_id !== proj.id || !isSharedScope(t)) return false;
+              if (app.filterState.includeDone) return t.status === "done";
+              if (app.filterState.blockedOnly)
+                return (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0;
+              return t.status === "todo" || t.status === "in_progress";
+            }).length
+          : app.filterState.includeDone
+            ? doneList.filter(isSharedScope).length
+            : app.filterState.blockedOnly
+              ? blockedList.filter(isSharedScope).length
+              : app.filterState.upcoming
+                ? [...nextList, ...blockedList].filter(isSharedScope).length
+                : nextList.filter(isSharedScope).length;
+      syncScopeFilterBanner(hiddenSharedCount, "task");
       syncPlaceFilterBanner(0);
       content.innerHTML =
         matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
@@ -557,6 +595,7 @@ export function render(): void {
     const awayCount = scopeMatched.filter(isTaskAway).length;
     const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
     const hiddenCount = scopeMatched.length - nextVisible.length;
+    syncScopeFilterBanner(app.personalOnly ? nextList.filter(isSharedScope).length : 0, "task");
     syncPlaceFilterBanner(awayCount);
     const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
     if (!nextVisible.length && isBrandNew) {
@@ -573,6 +612,11 @@ export function render(): void {
       });
     }
   } else {
+    const isListTab = app.activeTab === "lists";
+    const hiddenSharedCount = app.personalOnly
+      ? projList.filter((p) => isSharedScope(p) && (isListTab ? p.status === "list" : p.status !== "list")).length
+      : 0;
+    syncScopeFilterBanner(hiddenSharedCount, isListTab ? "list" : "project");
     syncPlaceFilterBanner(0);
     const items = projList.filter(matchScope);
     if (!items.length) {
@@ -608,7 +652,7 @@ export function render(): void {
     });
     const canFlagEmpty = Boolean(app.stateCache.lastSyncedAt);
     const getProjCounts = (p: Project) => {
-      const allProjTasks = allTasks.filter((t) => t.project_id === p.id);
+      const allProjTasks = allTasks.filter((t) => t.project_id === p.id && (!app.personalOnly || matchScope(t)));
       const nNext = allProjTasks.filter(
         (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
       ).length;
@@ -735,6 +779,7 @@ export function syncFilterBarUI(
   const upcomingBtn = maybeById("filter-upcoming-btn");
   const blockedBtn = maybeById("filter-blocked-btn");
   const doneBtn = maybeById("filter-done-btn");
+  const personalBtn = maybeById("filter-personal-btn");
   const picker = maybeById("filter-tag-picker");
   if (!bar) return;
 
@@ -774,6 +819,10 @@ export function syncFilterBarUI(
     doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
     doneBtn.style.display = "";
     doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
+  }
+  if (personalBtn) {
+    personalBtn.style.display = "";
+    personalBtn.classList.toggle("active", Boolean(app.personalOnly));
   }
   if (actionsRow) actionsRow.style.display = "";
 

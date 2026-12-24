@@ -2,6 +2,7 @@
 
 import {
   applyCompactMode,
+  applyPersonalOnly,
   applyShowIds,
   applyMode,
   applyTheme,
@@ -543,6 +544,7 @@ export function boot(): void {
   applyHouseholdConfig();
   setActiveUser(app.activeUser);
   applyCompactMode();
+  applyPersonalOnly();
   applyShowIds();
   applyMode();
   applyTheme();

@@ -70,6 +70,7 @@ Tap **Find** in the top bar to combine any of the following at once:
   - **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
   - **Blocked:** Shows tasks waiting on another task, an incoming email, or a future date/deferral — sorted by **task** blockers first, then **email/external**, then **date/defer** (earliest → latest by unlock date). Includes visual flags if a prerequisite task's project is on hold, cancelled, or deleted, and tapping a task blocker jumps straight to that prerequisite.
   - **Done:** Shows completed tasks (or includes completed tasks alongside your current filter) so you can review or reopen them.
+  - **Personal:** Hides `Shared` tasks, projects, and lists across **Next**, **Projects**, **Lists**, opened projects, and **Find** (also available under **Preferences → General → Display → Scope**). When at least one shared item is hidden, a compact banner at the top shows the count with a 1-tap **Show shared** button.
 
 ---
 
@@ -149,6 +150,7 @@ Preferences is organized into **4 tabs** (**General**, **Alerts**, **Tools**, **
     - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a compact banner at the top shows the count with a 1-tap **Show all** / **Hide** toggle.
     - **Manual override:** Tap **At \<Place\>** (e.g., **At Home**) / **Away** when online (never queued offline, and skipped if a newer Geofency webhook arrived).
 - **Display:**
+  - **Scope (`All` / `Personal`):** Choose **All** *(default)* to see your personal items and `Shared` items together, or **Personal** to hide `Shared` tasks, projects, and lists everywhere (including inside opened projects). Saved per device and mirrored by the **Personal** toggle in **Find**. When shared items are hidden, a banner shows the count with a 1-tap **Show shared** button.
   - **Density (`Detailed` / `Compact`):**
     - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker details, and full-size cards.
     - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
