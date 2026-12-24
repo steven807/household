@@ -326,7 +326,11 @@ function renderPrefsSyncInfo(): void {
     .join("");
 }
 
-export function setPrefsTab(tab: "general" | "alerts" | "tools" | "help"): void {
+type PrefsTab = "general" | "alerts" | "tools" | "help";
+let activePrefsTab: PrefsTab = "general";
+
+export function setPrefsTab(tab: PrefsTab): void {
+  activePrefsTab = tab;
   document.querySelectorAll<HTMLButtonElement>(".prefs-tabs .detail-tab").forEach((btn) => {
     const active = btn.dataset.ptab === tab;
     btn.classList.toggle("active", active);
@@ -341,7 +345,7 @@ export function setPrefsTab(tab: "general" | "alerts" | "tools" | "help"): void 
 }
 
 export function openPrefsModal(): void {
-  setPrefsTab("general");
+  setPrefsTab(activePrefsTab);
   updateAlertButtonState();
   loadDigestPrefs(app.activeUser);
   renderPrefsPresenceControls();
@@ -399,7 +403,40 @@ export async function copyQrUrl(): Promise<void> {
 
 type HelpDocSlug = "walkthroughs" | "user-guide" | "power-user" | "agent";
 const helpDocCache: Partial<Record<HelpDocSlug, string>> = {};
+const helpGuideState: Partial<Record<HelpDocSlug, { scrollTop: number; openIndices: number[] }>> = {};
 let activeHelpTab: HelpDocSlug = "walkthroughs";
+let renderedHelpTab: HelpDocSlug | null = null;
+
+function saveHelpGuideState(): void {
+  if (!renderedHelpTab) return;
+  const container = maybeById("help-content");
+  if (!container) return;
+  const scrollArea = container.parentElement;
+  const openIndices: number[] = [];
+  container.querySelectorAll<HTMLDetailsElement>("details.guide-section").forEach((el, idx) => {
+    if (el.open) openIndices.push(idx);
+  });
+  helpGuideState[renderedHelpTab] = {
+    scrollTop: scrollArea ? scrollArea.scrollTop : 0,
+    openIndices,
+  };
+}
+
+function restoreHelpGuideState(tab: HelpDocSlug): void {
+  const container = maybeById("help-content");
+  if (!container) return;
+  const saved = helpGuideState[tab];
+  const scrollArea = container.parentElement;
+  if (saved) {
+    const openSet = new Set(saved.openIndices);
+    container.querySelectorAll<HTMLDetailsElement>("details.guide-section").forEach((el, idx) => {
+      el.open = openSet.has(idx);
+    });
+    if (scrollArea) scrollArea.scrollTop = saved.scrollTop;
+  } else if (scrollArea) {
+    scrollArea.scrollTop = 0;
+  }
+}
 
 export function openHelpSheet(tab: HelpDocSlug = "walkthroughs"): void {
   closePrefsModal();
@@ -408,10 +445,20 @@ export function openHelpSheet(tab: HelpDocSlug = "walkthroughs"): void {
 }
 
 export function closeHelpSheet(): void {
+  saveHelpGuideState();
   maybeById("help-sheet")?.classList.remove("open");
 }
 
+export function backToPrefsFromHelp(): void {
+  closeHelpSheet();
+  openPrefsModal();
+}
+
 export async function setHelpTab(tab: HelpDocSlug): Promise<void> {
+  const helpSheet = maybeById("help-sheet");
+  if (renderedHelpTab && helpSheet?.classList.contains("open")) {
+    saveHelpGuideState();
+  }
   activeHelpTab = tab;
   maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
   maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
@@ -419,19 +466,22 @@ export async function setHelpTab(tab: HelpDocSlug): Promise<void> {
   maybeById("help-tab-agent")?.classList.toggle("active", tab === "agent");
   const container = maybeById("help-content");
   if (!container) return;
-  const scrollArea = container.parentElement;
-  if (scrollArea) scrollArea.scrollTop = 0;
   const cached = helpDocCache[tab];
   if (cached) {
     container.innerHTML = renderGuideDocument(cached, false);
+    renderedHelpTab = tab;
+    restoreHelpGuideState(tab);
     return;
   }
+  renderedHelpTab = null;
   container.innerHTML = `<div class="empty">Loading guide…</div>`;
   try {
     const res = await api<{ markdown: string }>(`/api/docs/${tab}`, {}, 5000);
     helpDocCache[tab] = res.markdown || "";
     if (activeHelpTab === tab) {
       container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", false);
+      renderedHelpTab = tab;
+      restoreHelpGuideState(tab);
     }
   } catch {
     if (activeHelpTab === tab) {

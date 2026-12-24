@@ -7121,7 +7121,9 @@
       `
     ).join("");
   }
+  var activePrefsTab = "general";
   function setPrefsTab(tab) {
+    activePrefsTab = tab;
     document.querySelectorAll(".prefs-tabs .detail-tab").forEach((btn) => {
       const active = btn.dataset.ptab === tab;
       btn.classList.toggle("active", active);
@@ -7135,7 +7137,7 @@
     if (body) body.scrollTop = 0;
   }
   function openPrefsModal() {
-    setPrefsTab("general");
+    setPrefsTab(activePrefsTab);
     updateAlertButtonState();
     loadDigestPrefs(app.activeUser);
     renderPrefsPresenceControls();
@@ -7186,16 +7188,56 @@
     toast(url);
   }
   var helpDocCache = {};
+  var helpGuideState = {};
   var activeHelpTab = "walkthroughs";
+  var renderedHelpTab = null;
+  function saveHelpGuideState() {
+    if (!renderedHelpTab) return;
+    const container = maybeById("help-content");
+    if (!container) return;
+    const scrollArea = container.parentElement;
+    const openIndices = [];
+    container.querySelectorAll("details.guide-section").forEach((el, idx) => {
+      if (el.open) openIndices.push(idx);
+    });
+    helpGuideState[renderedHelpTab] = {
+      scrollTop: scrollArea ? scrollArea.scrollTop : 0,
+      openIndices
+    };
+  }
+  function restoreHelpGuideState(tab) {
+    const container = maybeById("help-content");
+    if (!container) return;
+    const saved = helpGuideState[tab];
+    const scrollArea = container.parentElement;
+    if (saved) {
+      const openSet = new Set(saved.openIndices);
+      container.querySelectorAll("details.guide-section").forEach((el, idx) => {
+        el.open = openSet.has(idx);
+      });
+      if (scrollArea) scrollArea.scrollTop = saved.scrollTop;
+    } else if (scrollArea) {
+      scrollArea.scrollTop = 0;
+    }
+  }
   function openHelpSheet(tab = "walkthroughs") {
     closePrefsModal();
     byId("help-sheet").classList.add("open");
     setHelpTab(tab);
   }
   function closeHelpSheet() {
+    saveHelpGuideState();
     maybeById("help-sheet")?.classList.remove("open");
   }
+  function backToPrefsFromHelp() {
+    closeHelpSheet();
+    openPrefsModal();
+  }
   async function setHelpTab(tab) {
+    const helpSheet = maybeById("help-sheet");
+    if (renderedHelpTab && helpSheet?.classList.contains("open")) {
+      saveHelpGuideState();
+    }
     activeHelpTab = tab;
     maybeById("help-tab-walkthroughs")?.classList.toggle("active", tab === "walkthroughs");
     maybeById("help-tab-user-guide")?.classList.toggle("active", tab === "user-guide");
@@ -7203,19 +7245,22 @@
     maybeById("help-tab-agent")?.classList.toggle("active", tab === "agent");
     const container = maybeById("help-content");
     if (!container) return;
-    const scrollArea = container.parentElement;
-    if (scrollArea) scrollArea.scrollTop = 0;
     const cached = helpDocCache[tab];
     if (cached) {
       container.innerHTML = renderGuideDocument(cached, false);
+      renderedHelpTab = tab;
+      restoreHelpGuideState(tab);
       return;
     }
+    renderedHelpTab = null;
     container.innerHTML = `<div class="empty">Loading guide\u2026</div>`;
     try {
       const res = await api(`/api/docs/${tab}`, {}, 5e3);
       helpDocCache[tab] = res.markdown || "";
       if (activeHelpTab === tab) {
         container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", false);
+        renderedHelpTab = tab;
+        restoreHelpGuideState(tab);
       }
     } catch {
       if (activeHelpTab === tab) {
@@ -8136,6 +8181,7 @@
     closeQrModal,
     copyQrUrl,
     openHelpSheet,
+    backToPrefsFromHelp,
     closeHelpSheet,
     setHelpTab,
     setActiveUser,

@@ -2,6 +2,7 @@
 
 import {
   applyQuickAddTagSuggestion,
+  backToPrefsFromHelp,
   closeActivitySheet,
   closeHelpSheet,
   closeNotificationsSheet,
@@ -245,6 +246,7 @@ const WINDOW_HANDLERS = {
   closeQrModal,
   copyQrUrl,
   openHelpSheet,
+  backToPrefsFromHelp,
   closeHelpSheet,
   setHelpTab,
   setActiveUser,

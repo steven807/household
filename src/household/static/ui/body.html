@@ -329,7 +329,10 @@
   <!-- Full-Screen Closeable Help & Guides Sheet -->
   <div id="help-sheet" class="chat-sheet" role="dialog" aria-label="Help and Guides">
     <div class="chat-header">
-      <h2 style="margin:0;font-size:17px;">Help &amp; Guides</h2>
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <button class="mini-btn" type="button" onclick="backToPrefsFromHelp()" aria-label="Back to Preferences">‹ Prefs</button>
+        <h2 style="margin:0;font-size:17px;">Help &amp; Guides</h2>
+      </div>
       <div style="display:flex;gap:8px;">
         <button class="primary-btn" type="button" onclick="closeHelpSheet()">Close</button>
       </div>
