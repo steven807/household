@@ -1371,6 +1371,10 @@ def main() -> None:
         host=host,
         port=port,
         reload=False,
+        # Keep request.client.host as the real TCP peer IP so household.auth's
+        # trusted-proxy checks (is_trusted_proxy_ip / is_trusted_tailnet_request)
+        # see 127.0.0.1 for local Tailscale Serve instead of the rewritten XFF IP.
+        proxy_headers=False,
     )
 
 
