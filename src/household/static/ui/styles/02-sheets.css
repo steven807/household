@@ -508,8 +508,8 @@
       flex-direction: column;
       overflow: hidden;
       background: var(--bg);
-      height: min(560px, 86dvh);
-      max-height: 86dvh;
+      height: min(700px, calc(var(--vvh, 100dvh) - 32px - env(safe-area-inset-top)));
+      max-height: calc(var(--vvh, 100dvh) - 32px - env(safe-area-inset-top));
     }
 
     .prefs-header {
