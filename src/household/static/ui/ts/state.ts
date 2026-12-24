@@ -2,7 +2,7 @@
 
 import { api } from "./api";
 import { maybeById, maybeSelectEl } from "./dom";
-import { escapeHtml, escapeJsAttr, renderMarkdown } from "./format";
+import { escapeHtml, renderMarkdown } from "./format";
 import { render } from "./render";
 import { updateConnectionUI } from "./sync";
 import type {
@@ -166,7 +166,7 @@ export function applyHouseholdConfig(): void {
     userToggle.innerHTML = members
       .map(
         (m) =>
-          `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeJsAttr(m)}')">${escapeHtml(m)}</button>`
+          `<button type="button" data-action="set-active-user" data-member="${escapeHtml(m)}">${escapeHtml(m)}</button>`
       )
       .join("");
   }
@@ -357,7 +357,7 @@ export function toast(msg: string, opts: ToastOptions | null = null): void {
   }
   toastActionHandler = opts && typeof opts.onAction === "function" ? opts.onAction : null;
   if (opts && opts.actionLabel && toastActionHandler) {
-    el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" onclick="runToastAction()">${escapeHtml(opts.actionLabel)}</button>`;
+    el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" data-action="run-toast-action">${escapeHtml(opts.actionLabel)}</button>`;
     el.classList.add("has-action");
   } else {
     el.textContent = msg;

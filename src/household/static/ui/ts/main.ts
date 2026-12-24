@@ -44,6 +44,7 @@ import {
   togglePlaceShowAll,
 } from "./actions";
 import { boot, disableAlerts, handleAlertsClick, sendAgentMessage } from "./agent-live";
+import { initDelegatedActions } from "./delegated-actions";
 import {
   closeDeleteConfirm,
   closeDetailModal,
@@ -276,4 +277,5 @@ const WINDOW_HANDLERS = {
 
 Object.assign(window, WINDOW_HANDLERS);
 
+initDelegatedActions();
 boot();

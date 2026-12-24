@@ -113,7 +113,7 @@ export function renderInlineMarkdown(escapedLine: string): string {
       const slug = docSlugMap[base];
       if (slug) {
         return stash(
-          `<a href="#guide-${slug}" onclick="event.preventDefault(); setHelpTab('${slug}')">${label}</a>`
+          `<a href="#guide-${escapeHtml(slug)}" data-action="set-help-tab" data-prevent data-slug="${escapeHtml(slug)}">${label}</a>`
         );
       }
       const cleanPath = file.replace(/^\.\//, "").replace(/^\.\.\//, "");
@@ -424,8 +424,8 @@ export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
 export function blockerLabelHtml(b: Dependency, stopPropagation = false): string {
   const descHtml = escapeHtml(b.description);
   if (b.dep_type === "task" && b.target_task_id && b.target_status !== "missing") {
-    const stop = stopPropagation ? "event.stopPropagation(); " : "";
-    return `<span class="blocker-link" role="button" tabindex="0" onclick="${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); ${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}'); }">${descHtml}</span>`;
+    const stopAttr = stopPropagation ? " data-stop" : "";
+    return `<span class="blocker-link" role="button" tabindex="0" data-action="open-detail" data-keydown-action="open-detail"${stopAttr} data-kind="task" data-id="${escapeHtml(b.target_task_id)}">${descHtml}</span>`;
   }
   return descHtml;
 }
@@ -433,7 +433,7 @@ export function blockerLabelHtml(b: Dependency, stopPropagation = false): string
 export function blockerDeadEndWaiveBtn(b: Dependency | null | undefined): string {
   if (!b || !b.id || b.dep_type !== "task") return "";
   if (b.target_status !== "cancelled" && b.target_status !== "missing") return "";
-  return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" onclick="event.stopPropagation(); quickWaiveBlocker('${escapeHtml(b.id)}')">Waive</button>`;
+  return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" data-action="quick-waive-blocker" data-stop data-id="${escapeHtml(b.id)}">Waive</button>`;
 }
 
 export async function quickWaiveBlocker(depId: string): Promise<void> {
@@ -464,7 +464,7 @@ export function tagBadgesHtml(t: Task): string {
   return tags
     .map(
       (slug) =>
-        `<button type="button" class="badge badge-tag" onclick="event.stopPropagation(); openTagView('${escapeHtml(slug)}')">#${escapeHtml(slug)}</button>`
+        `<button type="button" class="badge badge-tag" data-action="open-tag-view" data-stop data-tag="${escapeHtml(slug)}">#${escapeHtml(slug)}</button>`
     )
     .join("");
 }
@@ -545,7 +545,7 @@ export function checklistBadge(meta: TaskMetadata | null | undefined, extraClass
 export function unblocksBadge(count: number | null | undefined, taskId = ""): string {
   if (!count) return "";
   if (taskId) {
-    return `<button type="button" class="badge badge-neutral title-badge unblocks-btn" title="Needed by ${count} task(s) — tap to view" onclick="event.stopPropagation(); openDownstreamFromCard('${escapeHtml(taskId)}')">🔓 ${count}</button>`;
+    return `<button type="button" class="badge badge-neutral title-badge unblocks-btn" title="Needed by ${count} task(s) — tap to view" data-action="open-downstream" data-stop data-id="${escapeHtml(taskId)}">🔓 ${count}</button>`;
   }
   return `<span class="badge badge-neutral title-badge" title="Needed by ${count} task(s)">🔓 ${count}</span>`;
 }

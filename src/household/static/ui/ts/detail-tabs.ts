@@ -10,7 +10,6 @@ import {
   blockerTypeIcon,
   collectKnownTags,
   escapeHtml,
-  escapeJsAttr,
   idTag,
   normalizeTagSlug,
   scopeBadge,
@@ -52,7 +51,7 @@ export function renderDetailTags(): void {
   box.innerHTML = detailState.tags
     .map(
       (slug) => `
-    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" onclick="event.stopPropagation(); removeDetailTag('${escapeHtml(slug)}')" aria-label="Remove tag ${escapeHtml(slug)}">×</button></span>
+    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" data-action="remove-detail-tag" data-stop data-tag="${escapeHtml(slug)}" aria-label="Remove tag ${escapeHtml(slug)}">×</button></span>
   `
     )
     .join("");
@@ -123,7 +122,7 @@ export function renderTagSuggestions(show = false): void {
   box.innerHTML = candidates
     .map(
       (x) => `
-    <button type="button" class="tag-sug-btn" onmousedown="event.preventDefault(); addDetailTag('${escapeHtml(x.tag)}'); document.getElementById('d-tag-input').value = ''; document.getElementById('d-tag-input').focus();">#${escapeHtml(x.tag)}</button>
+    <button type="button" class="tag-sug-btn" data-mousedown-action="add-detail-tag" data-tag="${escapeHtml(x.tag)}">#${escapeHtml(x.tag)}</button>
   `
     )
     .join("");
@@ -411,14 +410,14 @@ export function renderDetailChecklist(): void {
   const indexed = detailState.checklist.map((item, idx) => ({ item, idx }));
   const renderRowText = (item: ChecklistItem, idx: number): string => {
     if (detailState.editingChecklistIdx === idx) {
-      return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" onkeydown="handleChecklistEditKey(event, ${idx})" onblur="commitChecklistEdit(${idx})" />`;
+      return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" data-keydown-action="checklist-edit-key" data-blur-action="commit-checklist-edit" data-idx="${idx}" />`;
     }
-    return `<span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
+    return `<span data-action="toggle-checklist-item" data-idx="${idx}" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
   };
   const renderEditBtn = (idx: number): string =>
     detailState.editingChecklistIdx === idx
       ? ""
-      : `<button type="button" class="mini-btn" style="padding:2px 6px;" onclick="startEditChecklistItem(${idx})" aria-label="Edit item" title="Edit">✎</button>`;
+      : `<button type="button" class="mini-btn" style="padding:2px 6px;" data-action="start-edit-checklist-item" data-idx="${idx}" aria-label="Edit item" title="Edit">✎</button>`;
   if (detailState.checklistOrdered) {
     // Ordered steps: preserve exact 1, 2, 3 order even when checked, with compact reorder controls
     const lastIdx = detailState.checklist.length - 1;
@@ -427,12 +426,12 @@ export function renderDetailChecklist(): void {
         ({ item, idx }) => `
       <div class="checklist-row ${item.done ? "done" : ""}">
         <div class="checklist-step-num">${idx + 1}.</div>
-        <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+        <input type="checkbox" ${item.done ? "checked" : ""} data-change-action="toggle-checklist-item" data-idx="${idx}" />
         ${renderRowText(item, idx)}
         ${renderEditBtn(idx)}
-        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} onclick="moveChecklistItem(${idx}, -1)" aria-label="Move up" title="Move up">↑</button>
-        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} onclick="moveChecklistItem(${idx}, 1)" aria-label="Move down" title="Move down">↓</button>
-        <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">×</button>
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} data-action="move-checklist-item" data-idx="${idx}" data-delta="-1" aria-label="Move up" title="Move up">↑</button>
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} data-action="move-checklist-item" data-idx="${idx}" data-delta="1" aria-label="Move down" title="Move down">↓</button>
+        <button type="button" class="mini-btn" style="padding:2px 7px;" data-action="remove-checklist-item" data-idx="${idx}" aria-label="Remove">×</button>
       </div>
     `
       )
@@ -445,10 +444,10 @@ export function renderDetailChecklist(): void {
     .map(
       ({ item, idx }) => `
     <div class="checklist-row ${item.done ? "done" : ""}">
-      <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+      <input type="checkbox" ${item.done ? "checked" : ""} data-change-action="toggle-checklist-item" data-idx="${idx}" />
       ${renderRowText(item, idx)}
       ${renderEditBtn(idx)}
-      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">×</button>
+      <button type="button" class="mini-btn" style="padding:2px 7px;" data-action="remove-checklist-item" data-idx="${idx}" aria-label="Remove">×</button>
     </div>
   `
     )
@@ -721,9 +720,9 @@ export function renderDetailBlockersRows(): void {
         : "";
       const emailBtns =
         isEmail && b.id
-          ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` +
+          ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="edit-email-blocker-query" data-id="${escapeHtml(b.id)}">Edit</button>` +
             (b.source_query
-              ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeJsAttr(b.source_query)}')">Test</button>`
+              ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="test-email-blocker-query" data-query="${escapeHtml(b.source_query)}">Test</button>`
               : "")
           : "";
       return `
@@ -731,7 +730,7 @@ export function renderDetailBlockersRows(): void {
         <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, false)}${blockerStateNoteHtml(b)}${queryLine}</span>
         <div style="display:flex;gap:4px;flex-shrink:0;">
           ${emailBtns}
-          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeJsAttr(b.id)}', '${escapeJsAttr(b.dep_type)}', '${escapeJsAttr(b.description)}')" aria-label="Clear blocker">×</button>` : ""}
+          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" data-action="open-clear-blocker-confirm" data-id="${escapeHtml(b.id)}" data-dep-type="${escapeHtml(b.dep_type)}" data-desc="${escapeHtml(b.description)}" aria-label="Clear blocker">×</button>` : ""}
         </div>
       </div>`;
     })
@@ -742,7 +741,7 @@ export function renderDetailBlockersRows(): void {
       return `
     <div class="checklist-row">
       <span>${icon} ${escapeHtml(p.label)}</span>
-      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">×</button>
+      <button type="button" class="mini-btn" style="padding:2px 7px;" data-action="remove-pending-blocker" data-idx="${idx}" aria-label="Remove blocker">×</button>
     </div>
   `;
     })
@@ -790,7 +789,7 @@ export function renderDetailBlockersList(item: Task | null): void {
       .map(
         (t) => `
       <div class="blocker-item" style="margin-bottom:6px;">
-        <span onclick="openDetailModal('task', '${escapeHtml(t.id)}')" style="cursor:pointer;color:var(--accent-text);font-weight:600;">→ ${escapeHtml(t.title)}${idTag(t.id)}</span>
+        <span data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}" style="cursor:pointer;color:var(--accent-text);font-weight:600;">→ ${escapeHtml(t.title)}${idTag(t.id)}</span>
         ${scopeBadge(t.scope)}
       </div>
     `
@@ -863,7 +862,7 @@ export function renderBlockerTaskPicker(): void {
   const hint = quickBlockerContextHint();
   const createRowHtml =
     raw && !hasExactMatch
-      ? `<div class="picker-item" style="font-weight:600;color:var(--accent-text);border-bottom:${candidates.length ? "1px solid var(--border)" : "none"};" onclick="quickCreateBlockerTask()">+ Create "${escapeHtml(raw)}" as blocker${hint ? ` <span style="font-weight:400;color:var(--muted);">(${escapeHtml(hint)})</span>` : ""}</div>`
+      ? `<div class="picker-item" style="font-weight:600;color:var(--accent-text);border-bottom:${candidates.length ? "1px solid var(--border)" : "none"};" data-action="quick-create-blocker-task">+ Create "${escapeHtml(raw)}" as blocker${hint ? ` <span style="font-weight:400;color:var(--muted);">(${escapeHtml(hint)})</span>` : ""}</div>`
       : "";
   if (!raw && !candidates.length) {
     picker.style.display = "none";
@@ -881,7 +880,7 @@ export function renderBlockerTaskPicker(): void {
       .slice(0, 12)
       .map(
         ({ t }) => `
-    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeJsAttr(t.id)}', '${escapeJsAttr(t.title)}')">
+    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" data-action="select-blocker-task" data-id="${escapeHtml(t.id)}" data-title="${escapeHtml(t.title)}">
       ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
     </div>
   `

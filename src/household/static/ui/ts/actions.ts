@@ -247,8 +247,8 @@ export function renderPrefsPresenceControls(): void {
             <div class="prefs-place-meta">${escapeHtml(stateText)}</div>
           </div>
           <div class="user-toggle prefs-seg" role="group" aria-label="${escapeHtml(pl.label)} presence">
-            <button type="button" class="${atCls}" ${disabledAttr} onclick="setManualPresence('${escapeHtml(pl.slug)}', true)">At ${escapeHtml(pl.label)}</button>
-            <button type="button" class="${awayCls}" ${disabledAttr} onclick="setManualPresence('${escapeHtml(pl.slug)}', false)">Away</button>
+            <button type="button" class="${atCls}" ${disabledAttr} data-action="set-manual-presence" data-slug="${escapeHtml(pl.slug)}" data-present="true">At ${escapeHtml(pl.label)}</button>
+            <button type="button" class="${awayCls}" ${disabledAttr} data-action="set-manual-presence" data-slug="${escapeHtml(pl.slug)}" data-present="false">Away</button>
           </div>
         </div>
       `;
@@ -556,7 +556,7 @@ function renderNotificationRows(): void {
     })
     .join("");
   const moreBtn = notificationsHasMore
-    ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" onclick="loadNotificationsSheet(true)">Load older notifications…</button>`
+    ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" data-action="load-notifications" data-more="true">Load older notifications…</button>`
     : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${notificationRows.length} notification${notificationRows.length === 1 ? "" : "s"}</div>`;
   box.innerHTML = cards + moreBtn;
 }
@@ -677,7 +677,7 @@ function renderActivityRows(): void {
     })
     .join("");
   const moreBtn = activityHasMore
-    ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" onclick="loadActivitySheet(true)">Load older events…</button>`
+    ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" data-action="load-activity" data-more="true">Load older events…</button>`
     : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${activityRows.length} event${activityRows.length === 1 ? "" : "s"} (end of log)</div>`;
   box.innerHTML = cards + moreBtn;
 }
@@ -760,8 +760,8 @@ export async function loadTrashSheet(): Promise<void> {
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="mini-btn" onclick="restoreFromTrash('project','${escapeHtml(p.id)}')">Restore</button>
-              <button type="button" class="mini-btn" style="color:var(--danger);" onclick="purgeFromTrash('project','${escapeHtml(p.id)}')" aria-label="Delete forever">×</button>
+              <button type="button" class="mini-btn" data-action="restore-from-trash" data-kind="project" data-id="${escapeHtml(p.id)}">Restore</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" data-action="purge-from-trash" data-kind="project" data-id="${escapeHtml(p.id)}" aria-label="Delete forever">×</button>
             </div>
           </div>
         `);
@@ -782,8 +782,8 @@ export async function loadTrashSheet(): Promise<void> {
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="mini-btn" onclick="restoreFromTrash('task','${escapeHtml(t.id)}')">Restore</button>
-              <button type="button" class="mini-btn" style="color:var(--danger);" onclick="purgeFromTrash('task','${escapeHtml(t.id)}')" aria-label="Delete forever">×</button>
+              <button type="button" class="mini-btn" data-action="restore-from-trash" data-kind="task" data-id="${escapeHtml(t.id)}">Restore</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" data-action="purge-from-trash" data-kind="task" data-id="${escapeHtml(t.id)}" aria-label="Delete forever">×</button>
             </div>
           </div>
         `);
@@ -1135,7 +1135,7 @@ export function renderQuickAddTagPicker(): void {
     candidates
       .map(
         (tag, idx) =>
-          `<button type="button" class="tag-sug-btn${idx === quickAddTagActiveIdx ? " active" : ""}" role="option" onmousedown="event.preventDefault()" onclick="applyQuickAddTagSuggestion('${escapeHtml(tag)}')">#${escapeHtml(tag)}</button>`
+          `<button type="button" class="tag-sug-btn${idx === quickAddTagActiveIdx ? " active" : ""}" role="option" data-mousedown-action="prevent" data-action="apply-quick-add-tag" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`
       )
       .join("");
   picker.classList.add("open");

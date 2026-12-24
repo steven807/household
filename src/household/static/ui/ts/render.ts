@@ -148,7 +148,7 @@ export function render(): void {
     if (state === "done") {
       return `
         <div class="card">
-          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+          <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
             <div class="card-title" style="text-decoration:line-through;color:var(--muted);">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}</div>
             ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
@@ -160,14 +160,14 @@ export function render(): void {
               ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
             </div>
           </div>
-          ${t._queued ? "" : `<button type="button" class="check-btn is-done" onclick="reopenTask('${escapeHtml(t.id)}', this)" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+          ${t._queued ? "" : `<button type="button" class="check-btn is-done" data-action="reopen-task" data-id="${escapeHtml(t.id)}" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
         </div>
       `;
     }
     if (state === "blocked") {
       return `
         <div class="card ${cardPriorityClass(t.effective_priority)}">
-          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+          <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
             <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
@@ -203,7 +203,7 @@ export function render(): void {
     const descText = matchSnippet || previewText;
     return `
       <div class="card ${cardPriorityClass(t.effective_priority)}">
-        <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+        <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
           <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
           ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
           <div class="meta-row">
@@ -221,7 +221,7 @@ export function render(): void {
             ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
           </div>
         </div>
-        ${t._queued ? "" : `<button type="button" class="check-btn" onclick="completeTask('${escapeHtml(t.id)}', this)" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+        ${t._queued ? "" : `<button type="button" class="check-btn" data-action="complete-task" data-id="${escapeHtml(t.id)}" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
       </div>
     `;
   }
@@ -359,7 +359,7 @@ export function render(): void {
 
     if (later.length) {
       const caret = app.filterState.showLater ? "▾" : "▸";
-      html += `<button type="button" class="later-toggle-btn" onclick="toggleFilterShowLater()">${caret} Later (${later.length})</button>`;
+      html += `<button type="button" class="later-toggle-btn" data-action="toggle-filter-show-later">${caret} Later (${later.length})</button>`;
       if (app.filterState.showLater) {
         html += groupByDay(later)
           .map(
@@ -502,7 +502,7 @@ export function render(): void {
               .map((p) => {
                 const pDesc = projSnippets.get(p.id) || notesPreviewLine(p.metadata?.notes, p.description);
                 return `
-              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
+              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" data-action="open-project-tasks" data-id="${escapeHtml(p.id)}">
                 <div class="card-body">
                   <div class="card-title">${highlightSearchText(p.title, activeSearchTerms)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
                   ${pDesc ? `<div class="card-desc">${highlightSearchText(pDesc, activeSearchTerms)}</div>` : ""}
@@ -560,7 +560,7 @@ export function render(): void {
     syncPlaceFilterBanner(awayCount);
     const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
     if (!nextVisible.length && isBrandNew) {
-      content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough →</button></div></div>`;
+      content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" data-action="open-help-sheet" data-slug="walkthroughs">New here? Open the 5-minute walkthrough →</button></div></div>`;
     } else {
       content.innerHTML = renderGroupedTaskList({
         next: nextVisible,
@@ -635,13 +635,13 @@ export function render(): void {
         countParts.push(isEmptyActive ? "Empty" : isList ? "0 items" : "0 tasks");
       }
       const countBadgeClass = isEmptyActive ? "badge-warn" : "badge-neutral";
-      const cardClick = p._queued
-        ? `openDetailModal('project', '${escapeHtml(p.id)}')`
-        : `openProjectTasks('${escapeHtml(p.id)}')`;
+      const cardAttrs = p._queued
+        ? `data-action="open-detail" data-kind="project" data-id="${escapeHtml(p.id)}"`
+        : `data-action="open-project-tasks" data-id="${escapeHtml(p.id)}"`;
       return `
       <div class="card card-project ${cardPriorityClass(p.priority)}">
         <div class="proj-header-row">
-          <div class="card-body" onclick="${cardClick}">
+          <div class="card-body" ${cardAttrs}>
             <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge ${countBadgeClass} compact-only">${escapeHtml(countParts.join(" · "))}</span></div>
             ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
@@ -655,7 +655,7 @@ export function render(): void {
               ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
             </div>
           </div>
-          <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+          <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" data-action="open-detail" data-stop data-kind="project" data-id="${escapeHtml(p.id)}" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
         </div>
       </div>
     `;
@@ -688,7 +688,7 @@ export function render(): void {
           ? `1 active project has no open tasks.`
           : `${emptyActiveProjs.length} active projects have no open tasks.`;
       sections.push(
-        `<div class="empty-proj-banner"><span>${bannerText}</span><button type="button" class="mini-btn" onclick="openCleanupEmptyProjectsConfirm('${idsAttr}')">Clean up</button></div>`
+        `<div class="empty-proj-banner"><span>${bannerText}</span><button type="button" class="mini-btn" data-action="open-cleanup-empty-projects" data-ids="${idsAttr}">Clean up</button></div>`
       );
     }
     if (activeProjs.length) {
@@ -711,7 +711,7 @@ export function render(): void {
       sections.push(
         `<div class="proj-section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">` +
           `<span>Completed (${completedProjs.length})</span>` +
-          `<button type="button" class="mini-btn" onclick="toggleShowCompletedProjects()">${toggleLabel}</button>` +
+          `<button type="button" class="mini-btn" data-action="toggle-show-completed-projects">${toggleLabel}</button>` +
           `</div>` +
           (showCompletedProjects ? completedProjs.map(renderProjectCard).join("") : "")
       );
@@ -749,12 +749,12 @@ export function syncFilterBarUI(
     const proj = projList.find((p) => p.id === app.filterState.projectId);
     const label = proj ? proj.title : app.filterState.projectId;
     chipHtml.push(
-      `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeProjectFilter()" aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
+      `<button type="button" class="filter-chip" data-action="remove-project-filter" data-stop aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
     );
   }
   for (const slug of app.filterState.tags) {
     chipHtml.push(
-      `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeTagFilter('${escapeHtml(slug)}')" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
+      `<button type="button" class="filter-chip" data-action="remove-tag-filter" data-stop data-tag="${escapeHtml(slug)}" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
     );
   }
   if (chips) chips.innerHTML = chipHtml.join("");
@@ -801,7 +801,7 @@ export function syncFilterBarUI(
         showTags
           .map((x) => {
             const active = app.filterState.tags.includes(x.tag);
-            return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" onclick="toggleTagFilter('${escapeHtml(x.tag)}')">#${escapeHtml(x.tag)} (${x.count})</button>`;
+            return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" data-action="toggle-tag-filter" data-tag="${escapeHtml(x.tag)}">#${escapeHtml(x.tag)} (${x.count})</button>`;
           })
           .join("");
       picker.classList.add("open");

@@ -4,6 +4,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/household/static/ui/ts/main.ts --bundle --format=iife --target=es2020 --outfile=src/household/static/ui/dist/app.js",
+    "test": "node --test tests/ts/*.test.ts",
     "check": "npm run typecheck && npm run build"
   },
   "devDependencies": {

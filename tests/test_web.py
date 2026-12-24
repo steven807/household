@@ -719,6 +719,12 @@ def test_ui_inline_handlers_exposed_on_window() -> None:
     missing = sorted(referenced - exposed)
     assert not missing, f"Inline HTML handlers missing from WINDOW_HANDLERS in main.ts: {missing}"
 
+    # All dynamically rendered TS templates must use data-action delegation (no inline on* attrs)
+    for ts_path in sorted((UI_DIR / "ts").glob("*.ts")):
+        ts_text = ts_path.read_text(encoding="utf-8")
+        found = handler_attr_re.findall(ts_text)
+        assert not found, f"Found inline event handler(s) in {ts_path.name}; use data-action delegation"
+
 
 def test_notifications_history_endpoint_scoping_and_pagination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

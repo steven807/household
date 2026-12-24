@@ -2473,7 +2473,7 @@
     if (userField) userField.style.display = members.length > 1 ? "" : "none";
     if (userToggle) {
       userToggle.innerHTML = members.map(
-        (m) => `<button type="button" data-member="${escapeHtml(m)}" onclick="setActiveUser('${escapeJsAttr(m)}')">${escapeHtml(m)}</button>`
+        (m) => `<button type="button" data-action="set-active-user" data-member="${escapeHtml(m)}">${escapeHtml(m)}</button>`
       ).join("");
     }
     const dScope = maybeSelectEl("d-scope");
@@ -2632,7 +2632,7 @@
     }
     toastActionHandler = opts && typeof opts.onAction === "function" ? opts.onAction : null;
     if (opts && opts.actionLabel && toastActionHandler) {
-      el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" onclick="runToastAction()">${escapeHtml(opts.actionLabel)}</button>`;
+      el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" class="toast-action-btn" data-action="run-toast-action">${escapeHtml(opts.actionLabel)}</button>`;
       el.classList.add("has-action");
     } else {
       el.textContent = msg;
@@ -2732,7 +2732,7 @@
       if (state === "done") {
         return `
         <div class="card">
-          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+          <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
             <div class="card-title" style="text-decoration:line-through;color:var(--muted);">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}</div>
             ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
@@ -2744,14 +2744,14 @@
               ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
             </div>
           </div>
-          ${t._queued ? "" : `<button type="button" class="check-btn is-done" onclick="reopenTask('${escapeHtml(t.id)}', this)" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+          ${t._queued ? "" : `<button type="button" class="check-btn is-done" data-action="reopen-task" data-id="${escapeHtml(t.id)}" aria-label="Reopen task" title="Reopen task" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
         </div>
       `;
       }
       if (state === "blocked") {
         return `
         <div class="card ${cardPriorityClass(t.effective_priority)}">
-          <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+          <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
             <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
@@ -2785,7 +2785,7 @@
       const descText = matchSnippet || previewText;
       return `
       <div class="card ${cardPriorityClass(t.effective_priority)}">
-        <div class="card-body" onclick="openDetailModal('task', '${escapeHtml(t.id)}')">
+        <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
           <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
           ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
           <div class="meta-row">
@@ -2803,7 +2803,7 @@
             ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
           </div>
         </div>
-        ${t._queued ? "" : `<button type="button" class="check-btn" onclick="completeTask('${escapeHtml(t.id)}', this)" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
+        ${t._queued ? "" : `<button type="button" class="check-btn" data-action="complete-task" data-id="${escapeHtml(t.id)}" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>`}
       </div>
     `;
     }
@@ -2909,7 +2909,7 @@
       let html = sections.length ? sections.join("") : `<div class="empty">Nothing due in the next 7 days.</div>`;
       if (later.length) {
         const caret = app.filterState.showLater ? "\u25BE" : "\u25B8";
-        html += `<button type="button" class="later-toggle-btn" onclick="toggleFilterShowLater()">${caret} Later (${later.length})</button>`;
+        html += `<button type="button" class="later-toggle-btn" data-action="toggle-filter-show-later">${caret} Later (${later.length})</button>`;
         if (app.filterState.showLater) {
           html += groupByDay(later).map(
             (g) => `<div class="proj-section-title">${escapeHtml(g.label)} (${g.items.length})</div>` + g.items.map((e) => renderTaskCard(e.task, e.state, { hideProject })).join("")
@@ -2994,7 +2994,7 @@
             matchingProjHtml = `<div class="proj-section-title">Projects (${matchedProjs.length})</div>` + matchedProjs.map((p) => {
               const pDesc = projSnippets.get(p.id) || notesPreviewLine(p.metadata?.notes, p.description);
               return `
-              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" onclick="openProjectTasks('${escapeHtml(p.id)}')">
+              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" data-action="open-project-tasks" data-id="${escapeHtml(p.id)}">
                 <div class="card-body">
                   <div class="card-title">${highlightSearchText(p.title, activeSearchTerms)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
                   ${pDesc ? `<div class="card-desc">${highlightSearchText(pDesc, activeSearchTerms)}</div>` : ""}
@@ -3037,7 +3037,7 @@
       syncPlaceFilterBanner(awayCount);
       const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
       if (!nextVisible.length && isBrandNew) {
-        content.innerHTML = `<div class="empty">No tasks yet \u2014 tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" onclick="openHelpSheet('walkthroughs')">New here? Open the 5-minute walkthrough \u2192</button></div></div>`;
+        content.innerHTML = `<div class="empty">No tasks yet \u2014 tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" data-action="open-help-sheet" data-slug="walkthroughs">New here? Open the 5-minute walkthrough \u2192</button></div></div>`;
       } else {
         content.innerHTML = renderGroupedTaskList({
           next: nextVisible,
@@ -3104,11 +3104,11 @@
           countParts.push(isEmptyActive ? "Empty" : isList ? "0 items" : "0 tasks");
         }
         const countBadgeClass = isEmptyActive ? "badge-warn" : "badge-neutral";
-        const cardClick = p._queued ? `openDetailModal('project', '${escapeHtml(p.id)}')` : `openProjectTasks('${escapeHtml(p.id)}')`;
+        const cardAttrs = p._queued ? `data-action="open-detail" data-kind="project" data-id="${escapeHtml(p.id)}"` : `data-action="open-project-tasks" data-id="${escapeHtml(p.id)}"`;
         return `
       <div class="card card-project ${cardPriorityClass(p.priority)}">
         <div class="proj-header-row">
-          <div class="card-body" onclick="${cardClick}">
+          <div class="card-body" ${cardAttrs}>
             <div class="card-title">${escapeHtml(p.title)}${idTag(p.id)}${sharedTitleIcon(p.scope)}<span class="badge ${countBadgeClass} compact-only">${escapeHtml(countParts.join(" \xB7 "))}</span></div>
             ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
@@ -3122,7 +3122,7 @@
               ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
             </div>
           </div>
-          <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" onclick="event.stopPropagation(); openDetailModal('project', '${escapeHtml(p.id)}')" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+          <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" data-action="open-detail" data-stop data-kind="project" data-id="${escapeHtml(p.id)}" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
         </div>
       </div>
     `;
@@ -3149,7 +3149,7 @@
         const idsAttr = escapeHtml(emptyActiveProjs.map((p) => p.id).join(","));
         const bannerText = emptyActiveProjs.length === 1 ? `1 active project has no open tasks.` : `${emptyActiveProjs.length} active projects have no open tasks.`;
         sections.push(
-          `<div class="empty-proj-banner"><span>${bannerText}</span><button type="button" class="mini-btn" onclick="openCleanupEmptyProjectsConfirm('${idsAttr}')">Clean up</button></div>`
+          `<div class="empty-proj-banner"><span>${bannerText}</span><button type="button" class="mini-btn" data-action="open-cleanup-empty-projects" data-ids="${idsAttr}">Clean up</button></div>`
         );
       }
       if (activeProjs.length) {
@@ -3165,7 +3165,7 @@
       if (completedProjs.length) {
         const toggleLabel = showCompletedProjects ? `Hide completed (${completedProjs.length})` : `Show completed (${completedProjs.length})`;
         sections.push(
-          `<div class="proj-section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>Completed (${completedProjs.length})</span><button type="button" class="mini-btn" onclick="toggleShowCompletedProjects()">${toggleLabel}</button></div>` + (showCompletedProjects ? completedProjs.map(renderProjectCard).join("") : "")
+          `<div class="proj-section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>Completed (${completedProjs.length})</span><button type="button" class="mini-btn" data-action="toggle-show-completed-projects">${toggleLabel}</button></div>` + (showCompletedProjects ? completedProjs.map(renderProjectCard).join("") : "")
         );
       }
       content.innerHTML = sections.length ? sections.join("") : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
@@ -3191,12 +3191,12 @@
       const proj = projList.find((p) => p.id === app.filterState.projectId);
       const label = proj ? proj.title : app.filterState.projectId;
       chipHtml.push(
-        `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeProjectFilter()" aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
+        `<button type="button" class="filter-chip" data-action="remove-project-filter" data-stop aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
       );
     }
     for (const slug of app.filterState.tags) {
       chipHtml.push(
-        `<button type="button" class="filter-chip" onclick="event.stopPropagation(); removeTagFilter('${escapeHtml(slug)}')" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
+        `<button type="button" class="filter-chip" data-action="remove-tag-filter" data-stop data-tag="${escapeHtml(slug)}" aria-label="Remove #${escapeHtml(slug)}" title="Tap to remove"><span>#${escapeHtml(slug)}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
       );
     }
     if (chips) chips.innerHTML = chipHtml.join("");
@@ -3238,7 +3238,7 @@
       if (showTags.length) {
         picker.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` + showTags.map((x) => {
           const active = app.filterState.tags.includes(x.tag);
-          return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" onclick="toggleTagFilter('${escapeHtml(x.tag)}')">#${escapeHtml(x.tag)} (${x.count})</button>`;
+          return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" data-action="toggle-tag-filter" data-tag="${escapeHtml(x.tag)}">#${escapeHtml(x.tag)} (${x.count})</button>`;
         }).join("");
         picker.classList.add("open");
       } else {
@@ -3526,9 +3526,6 @@
   function escapeHtml(str) {
     return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-  function escapeJsAttr(str) {
-    return String(str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "\\x3c").replace(/>/g, "\\x3e");
-  }
   var MONTH_MAP = {
     jan: 1,
     january: 1,
@@ -3601,7 +3598,7 @@
         const slug = docSlugMap[base];
         if (slug) {
           return stash(
-            `<a href="#guide-${slug}" onclick="event.preventDefault(); setHelpTab('${slug}')">${label}</a>`
+            `<a href="#guide-${escapeHtml(slug)}" data-action="set-help-tab" data-prevent data-slug="${escapeHtml(slug)}">${label}</a>`
           );
         }
         const cleanPath = file.replace(/^\.\//, "").replace(/^\.\.\//, "");
@@ -3864,15 +3861,15 @@
   function blockerLabelHtml(b, stopPropagation = false) {
     const descHtml = escapeHtml(b.description);
     if (b.dep_type === "task" && b.target_task_id && b.target_status !== "missing") {
-      const stop = stopPropagation ? "event.stopPropagation(); " : "";
-      return `<span class="blocker-link" role="button" tabindex="0" onclick="${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); ${stop}openDetailModal('task', '${escapeHtml(b.target_task_id)}'); }">${descHtml}</span>`;
+      const stopAttr = stopPropagation ? " data-stop" : "";
+      return `<span class="blocker-link" role="button" tabindex="0" data-action="open-detail" data-keydown-action="open-detail"${stopAttr} data-kind="task" data-id="${escapeHtml(b.target_task_id)}">${descHtml}</span>`;
     }
     return descHtml;
   }
   function blockerDeadEndWaiveBtn(b) {
     if (!b || !b.id || b.dep_type !== "task") return "";
     if (b.target_status !== "cancelled" && b.target_status !== "missing") return "";
-    return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" onclick="event.stopPropagation(); quickWaiveBlocker('${escapeHtml(b.id)}')">Waive</button>`;
+    return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" data-action="quick-waive-blocker" data-stop data-id="${escapeHtml(b.id)}">Waive</button>`;
   }
   async function quickWaiveBlocker(depId) {
     await clearBlocker(depId);
@@ -3891,7 +3888,7 @@
     const tags = getTaskTags(t);
     if (!tags.length) return "";
     return tags.map(
-      (slug) => `<button type="button" class="badge badge-tag" onclick="event.stopPropagation(); openTagView('${escapeHtml(slug)}')">#${escapeHtml(slug)}</button>`
+      (slug) => `<button type="button" class="badge badge-tag" data-action="open-tag-view" data-stop data-tag="${escapeHtml(slug)}">#${escapeHtml(slug)}</button>`
     ).join("");
   }
   function collectTagsFromTasks(tasks) {
@@ -3952,7 +3949,7 @@
   function unblocksBadge(count, taskId = "") {
     if (!count) return "";
     if (taskId) {
-      return `<button type="button" class="badge badge-neutral title-badge unblocks-btn" title="Needed by ${count} task(s) \u2014 tap to view" onclick="event.stopPropagation(); openDownstreamFromCard('${escapeHtml(taskId)}')">\u{1F513} ${count}</button>`;
+      return `<button type="button" class="badge badge-neutral title-badge unblocks-btn" title="Needed by ${count} task(s) \u2014 tap to view" data-action="open-downstream" data-stop data-id="${escapeHtml(taskId)}">\u{1F513} ${count}</button>`;
     }
     return `<span class="badge badge-neutral title-badge" title="Needed by ${count} task(s)">\u{1F513} ${count}</span>`;
   }
@@ -4029,7 +4026,7 @@
     if (!box) return;
     box.innerHTML = detailState.tags.map(
       (slug) => `
-    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" onclick="event.stopPropagation(); removeDetailTag('${escapeHtml(slug)}')" aria-label="Remove tag ${escapeHtml(slug)}">\xD7</button></span>
+    <span class="tag-chip">#${escapeHtml(slug)}<button type="button" data-action="remove-detail-tag" data-stop data-tag="${escapeHtml(slug)}" aria-label="Remove tag ${escapeHtml(slug)}">\xD7</button></span>
   `
     ).join("");
   }
@@ -4088,7 +4085,7 @@
     }
     box.innerHTML = candidates.map(
       (x) => `
-    <button type="button" class="tag-sug-btn" onmousedown="event.preventDefault(); addDetailTag('${escapeHtml(x.tag)}'); document.getElementById('d-tag-input').value = ''; document.getElementById('d-tag-input').focus();">#${escapeHtml(x.tag)}</button>
+    <button type="button" class="tag-sug-btn" data-mousedown-action="add-detail-tag" data-tag="${escapeHtml(x.tag)}">#${escapeHtml(x.tag)}</button>
   `
     ).join("");
     box.classList.add("open");
@@ -4337,23 +4334,23 @@
     const indexed = detailState.checklist.map((item, idx) => ({ item, idx }));
     const renderRowText = (item, idx) => {
       if (detailState.editingChecklistIdx === idx) {
-        return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" onkeydown="handleChecklistEditKey(event, ${idx})" onblur="commitChecklistEdit(${idx})" />`;
+        return `<input id="checklist-edit-input" class="checklist-edit-input" type="text" value="${escapeHtml(item.text)}" data-keydown-action="checklist-edit-key" data-blur-action="commit-checklist-edit" data-idx="${idx}" />`;
       }
-      return `<span onclick="toggleChecklistItem(${idx})" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
+      return `<span data-action="toggle-checklist-item" data-idx="${idx}" style="cursor:pointer;">${escapeHtml(item.text)}</span>`;
     };
-    const renderEditBtn = (idx) => detailState.editingChecklistIdx === idx ? "" : `<button type="button" class="mini-btn" style="padding:2px 6px;" onclick="startEditChecklistItem(${idx})" aria-label="Edit item" title="Edit">\u270E</button>`;
+    const renderEditBtn = (idx) => detailState.editingChecklistIdx === idx ? "" : `<button type="button" class="mini-btn" style="padding:2px 6px;" data-action="start-edit-checklist-item" data-idx="${idx}" aria-label="Edit item" title="Edit">\u270E</button>`;
     if (detailState.checklistOrdered) {
       const lastIdx = detailState.checklist.length - 1;
       box.innerHTML = indexed.map(
         ({ item, idx }) => `
       <div class="checklist-row ${item.done ? "done" : ""}">
         <div class="checklist-step-num">${idx + 1}.</div>
-        <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+        <input type="checkbox" ${item.done ? "checked" : ""} data-change-action="toggle-checklist-item" data-idx="${idx}" />
         ${renderRowText(item, idx)}
         ${renderEditBtn(idx)}
-        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} onclick="moveChecklistItem(${idx}, -1)" aria-label="Move up" title="Move up">\u2191</button>
-        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} onclick="moveChecklistItem(${idx}, 1)" aria-label="Move down" title="Move down">\u2193</button>
-        <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === 0 ? "disabled" : ""} data-action="move-checklist-item" data-idx="${idx}" data-delta="-1" aria-label="Move up" title="Move up">\u2191</button>
+        <button type="button" class="mini-btn checklist-move-btn" ${idx === lastIdx ? "disabled" : ""} data-action="move-checklist-item" data-idx="${idx}" data-delta="1" aria-label="Move down" title="Move down">\u2193</button>
+        <button type="button" class="mini-btn" style="padding:2px 7px;" data-action="remove-checklist-item" data-idx="${idx}" aria-label="Remove">\xD7</button>
       </div>
     `
       ).join("");
@@ -4363,10 +4360,10 @@
     box.innerHTML = ordered.map(
       ({ item, idx }) => `
     <div class="checklist-row ${item.done ? "done" : ""}">
-      <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleChecklistItem(${idx})" />
+      <input type="checkbox" ${item.done ? "checked" : ""} data-change-action="toggle-checklist-item" data-idx="${idx}" />
       ${renderRowText(item, idx)}
       ${renderEditBtn(idx)}
-      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removeChecklistItem(${idx})" aria-label="Remove">\xD7</button>
+      <button type="button" class="mini-btn" style="padding:2px 7px;" data-action="remove-checklist-item" data-idx="${idx}" aria-label="Remove">\xD7</button>
     </div>
   `
     ).join("");
@@ -4605,13 +4602,13 @@
     const savedHtml = detailState.blockers.map((b) => {
       const isEmail = b.dep_type === "email";
       const queryLine = isEmail ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">Query: ${b.source_query ? escapeHtml(b.source_query) : "(none)"}</div>` : "";
-      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="editEmailBlockerQuery('${escapeHtml(b.id)}')">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" onclick="testEmailBlockerQuery('${escapeJsAttr(b.source_query)}')">Test</button>` : "") : "";
+      const emailBtns = isEmail && b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="edit-email-blocker-query" data-id="${escapeHtml(b.id)}">Edit</button>` + (b.source_query ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="test-email-blocker-query" data-query="${escapeHtml(b.source_query)}">Test</button>` : "") : "";
       return `
       <div class="checklist-row" style="align-items:flex-start;">
         <span style="flex:1;min-width:0;">${blockerTypeIcon(b.dep_type)}${idTag(b.id)} ${blockerLabelHtml(b, false)}${blockerStateNoteHtml(b)}${queryLine}</span>
         <div style="display:flex;gap:4px;flex-shrink:0;">
           ${emailBtns}
-          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" onclick="openClearBlockerConfirm('${escapeJsAttr(b.id)}', '${escapeJsAttr(b.dep_type)}', '${escapeJsAttr(b.description)}')" aria-label="Clear blocker">\xD7</button>` : ""}
+          ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;" data-action="open-clear-blocker-confirm" data-id="${escapeHtml(b.id)}" data-dep-type="${escapeHtml(b.dep_type)}" data-desc="${escapeHtml(b.description)}" aria-label="Clear blocker">\xD7</button>` : ""}
         </div>
       </div>`;
     }).join("");
@@ -4620,7 +4617,7 @@
       return `
     <div class="checklist-row">
       <span>${icon} ${escapeHtml(p.label)}</span>
-      <button type="button" class="mini-btn" style="padding:2px 7px;" onclick="removePendingBlocker(${idx})" aria-label="Remove blocker">\xD7</button>
+      <button type="button" class="mini-btn" style="padding:2px 7px;" data-action="remove-pending-blocker" data-idx="${idx}" aria-label="Remove blocker">\xD7</button>
     </div>
   `;
     }).join("");
@@ -4657,7 +4654,7 @@
       unblocksListEl.innerHTML = downstream.map(
         (t) => `
       <div class="blocker-item" style="margin-bottom:6px;">
-        <span onclick="openDetailModal('task', '${escapeHtml(t.id)}')" style="cursor:pointer;color:var(--accent-text);font-weight:600;">\u2192 ${escapeHtml(t.title)}${idTag(t.id)}</span>
+        <span data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}" style="cursor:pointer;color:var(--accent-text);font-weight:600;">\u2192 ${escapeHtml(t.title)}${idTag(t.id)}</span>
         ${scopeBadge(t.scope)}
       </div>
     `
@@ -4723,7 +4720,7 @@
     candidates.sort((a, b) => b.score - a.score);
     const hasExactMatch = Boolean(raw) && candidates.some(({ t }) => t.title.trim().toLowerCase() === raw.toLowerCase());
     const hint = quickBlockerContextHint();
-    const createRowHtml = raw && !hasExactMatch ? `<div class="picker-item" style="font-weight:600;color:var(--accent-text);border-bottom:${candidates.length ? "1px solid var(--border)" : "none"};" onclick="quickCreateBlockerTask()">+ Create "${escapeHtml(raw)}" as blocker${hint ? ` <span style="font-weight:400;color:var(--muted);">(${escapeHtml(hint)})</span>` : ""}</div>` : "";
+    const createRowHtml = raw && !hasExactMatch ? `<div class="picker-item" style="font-weight:600;color:var(--accent-text);border-bottom:${candidates.length ? "1px solid var(--border)" : "none"};" data-action="quick-create-blocker-task">+ Create "${escapeHtml(raw)}" as blocker${hint ? ` <span style="font-weight:400;color:var(--muted);">(${escapeHtml(hint)})</span>` : ""}</div>` : "";
     if (!raw && !candidates.length) {
       picker.style.display = "none";
       return;
@@ -4736,7 +4733,7 @@
     picker.style.display = "block";
     picker.innerHTML = createRowHtml + candidates.slice(0, 12).map(
       ({ t }) => `
-    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" onclick="selectBlockerTask('${escapeJsAttr(t.id)}', '${escapeJsAttr(t.title)}')">
+    <div class="picker-item ${detailState.selectedBlockerTaskId === t.id ? "selected" : ""}" data-action="select-blocker-task" data-id="${escapeHtml(t.id)}" data-title="${escapeHtml(t.title)}">
       ${escapeHtml(t.title)}${idTag(t.id)}${t.project_title ? ` <span style="color:var(--muted);">(${escapeHtml(t.project_title)})</span>` : ""}
     </div>
   `
@@ -7147,8 +7144,8 @@
             <div class="prefs-place-meta">${escapeHtml(stateText)}</div>
           </div>
           <div class="user-toggle prefs-seg" role="group" aria-label="${escapeHtml(pl.label)} presence">
-            <button type="button" class="${atCls}" ${disabledAttr} onclick="setManualPresence('${escapeHtml(pl.slug)}', true)">At ${escapeHtml(pl.label)}</button>
-            <button type="button" class="${awayCls}" ${disabledAttr} onclick="setManualPresence('${escapeHtml(pl.slug)}', false)">Away</button>
+            <button type="button" class="${atCls}" ${disabledAttr} data-action="set-manual-presence" data-slug="${escapeHtml(pl.slug)}" data-present="true">At ${escapeHtml(pl.label)}</button>
+            <button type="button" class="${awayCls}" ${disabledAttr} data-action="set-manual-presence" data-slug="${escapeHtml(pl.slug)}" data-present="false">Away</button>
           </div>
         </div>
       `;
@@ -7415,7 +7412,7 @@
         </div>
       `;
     }).join("");
-    const moreBtn = notificationsHasMore ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" onclick="loadNotificationsSheet(true)">Load older notifications\u2026</button>` : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${notificationRows.length} notification${notificationRows.length === 1 ? "" : "s"}</div>`;
+    const moreBtn = notificationsHasMore ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" data-action="load-notifications" data-more="true">Load older notifications\u2026</button>` : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${notificationRows.length} notification${notificationRows.length === 1 ? "" : "s"}</div>`;
     box.innerHTML = cards + moreBtn;
   }
   async function loadNotificationsSheet(append = false) {
@@ -7522,7 +7519,7 @@
         </div>
       `;
     }).join("");
-    const moreBtn = activityHasMore ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" onclick="loadActivitySheet(true)">Load older events\u2026</button>` : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${activityRows.length} event${activityRows.length === 1 ? "" : "s"} (end of log)</div>`;
+    const moreBtn = activityHasMore ? `<button type="button" class="mini-btn" style="width:100%;padding:10px;margin-top:4px;" data-action="load-activity" data-more="true">Load older events\u2026</button>` : `<div style="text-align:center;font-size:12px;color:var(--muted);padding:8px 0;">Showing ${activityRows.length} event${activityRows.length === 1 ? "" : "s"} (end of log)</div>`;
     box.innerHTML = cards + moreBtn;
   }
   async function loadActivitySheet(append = false) {
@@ -7597,8 +7594,8 @@
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="mini-btn" onclick="restoreFromTrash('project','${escapeHtml(p.id)}')">Restore</button>
-              <button type="button" class="mini-btn" style="color:var(--danger);" onclick="purgeFromTrash('project','${escapeHtml(p.id)}')" aria-label="Delete forever">\xD7</button>
+              <button type="button" class="mini-btn" data-action="restore-from-trash" data-kind="project" data-id="${escapeHtml(p.id)}">Restore</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" data-action="purge-from-trash" data-kind="project" data-id="${escapeHtml(p.id)}" aria-label="Delete forever">\xD7</button>
             </div>
           </div>
         `);
@@ -7619,8 +7616,8 @@
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button type="button" class="mini-btn" onclick="restoreFromTrash('task','${escapeHtml(t.id)}')">Restore</button>
-              <button type="button" class="mini-btn" style="color:var(--danger);" onclick="purgeFromTrash('task','${escapeHtml(t.id)}')" aria-label="Delete forever">\xD7</button>
+              <button type="button" class="mini-btn" data-action="restore-from-trash" data-kind="task" data-id="${escapeHtml(t.id)}">Restore</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" data-action="purge-from-trash" data-kind="task" data-id="${escapeHtml(t.id)}" aria-label="Delete forever">\xD7</button>
             </div>
           </div>
         `);
@@ -7925,7 +7922,7 @@
     quickAddTagCandidates = candidates;
     if (quickAddTagActiveIdx >= candidates.length) quickAddTagActiveIdx = -1;
     picker.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` + candidates.map(
-      (tag, idx) => `<button type="button" class="tag-sug-btn${idx === quickAddTagActiveIdx ? " active" : ""}" role="option" onmousedown="event.preventDefault()" onclick="applyQuickAddTagSuggestion('${escapeHtml(tag)}')">#${escapeHtml(tag)}</button>`
+      (tag, idx) => `<button type="button" class="tag-sug-btn${idx === quickAddTagActiveIdx ? " active" : ""}" role="option" data-mousedown-action="prevent" data-action="apply-quick-add-tag" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`
     ).join("");
     picker.classList.add("open");
   }
@@ -8181,6 +8178,196 @@
     }
   }
 
+  // src/household/static/ui/ts/delegated-actions.ts
+  var installed = false;
+  function numAttr(el, key) {
+    return Number.parseInt(el.dataset[key] || "", 10);
+  }
+  function handleActionClick(el, e) {
+    const action = el.dataset.action;
+    if (!action) return;
+    if (el.hasAttribute("data-prevent")) e.preventDefault();
+    if (el.hasAttribute("data-stop")) e.stopPropagation();
+    switch (action) {
+      case "set-active-user":
+        setActiveUser(el.dataset.member || "");
+        return;
+      case "run-toast-action":
+        runToastAction();
+        return;
+      case "set-help-tab":
+        setHelpTab(el.dataset.slug || "walkthroughs");
+        return;
+      case "open-help-sheet":
+        openHelpSheet(el.dataset.slug || "walkthroughs");
+        return;
+      case "open-detail":
+        openDetailModal(
+          el.dataset.kind || "task",
+          el.dataset.id || ""
+        );
+        return;
+      case "open-project-tasks":
+        openProjectTasks(el.dataset.id || "");
+        return;
+      case "open-downstream":
+        openDownstreamFromCard(el.dataset.id || "");
+        return;
+      case "quick-waive-blocker":
+        quickWaiveBlocker(el.dataset.id || "");
+        return;
+      case "open-tag-view":
+        openTagView(el.dataset.tag || "");
+        return;
+      case "toggle-tag-filter":
+        toggleTagFilter(el.dataset.tag || "");
+        return;
+      case "remove-tag-filter":
+        removeTagFilter(el.dataset.tag || "");
+        return;
+      case "remove-project-filter":
+        removeProjectFilter();
+        return;
+      case "toggle-filter-show-later":
+        toggleFilterShowLater();
+        return;
+      case "toggle-show-completed-projects":
+        toggleShowCompletedProjects();
+        return;
+      case "open-cleanup-empty-projects":
+        openCleanupEmptyProjectsConfirm(el.dataset.ids || "");
+        return;
+      case "complete-task":
+        completeTask(el.dataset.id || "", el);
+        return;
+      case "reopen-task":
+        reopenTask(el.dataset.id || "", el);
+        return;
+      case "set-manual-presence":
+        setManualPresence(el.dataset.slug || "", el.dataset.present === "true");
+        return;
+      case "load-notifications":
+        loadNotificationsSheet(el.dataset.more === "true");
+        return;
+      case "load-activity":
+        loadActivitySheet(el.dataset.more === "true");
+        return;
+      case "restore-from-trash":
+        restoreFromTrash(
+          el.dataset.kind || "task",
+          el.dataset.id || ""
+        );
+        return;
+      case "purge-from-trash":
+        purgeFromTrash(
+          el.dataset.kind || "task",
+          el.dataset.id || ""
+        );
+        return;
+      case "apply-quick-add-tag":
+        applyQuickAddTagSuggestion(el.dataset.tag || "");
+        return;
+      case "remove-detail-tag":
+        removeDetailTag(el.dataset.tag || "");
+        return;
+      case "toggle-checklist-item":
+        toggleChecklistItem(numAttr(el, "idx"));
+        return;
+      case "start-edit-checklist-item":
+        startEditChecklistItem(numAttr(el, "idx"));
+        return;
+      case "move-checklist-item":
+        moveChecklistItem(numAttr(el, "idx"), numAttr(el, "delta"));
+        return;
+      case "remove-checklist-item":
+        removeChecklistItem(numAttr(el, "idx"));
+        return;
+      case "edit-email-blocker-query":
+        editEmailBlockerQuery(el.dataset.id || "");
+        return;
+      case "test-email-blocker-query":
+        testEmailBlockerQuery(el.dataset.query || "");
+        return;
+      case "open-clear-blocker-confirm":
+        openClearBlockerConfirm(
+          el.dataset.id || "",
+          el.dataset.depType || "",
+          el.dataset.desc || ""
+        );
+        return;
+      case "remove-pending-blocker":
+        removePendingBlocker(numAttr(el, "idx"));
+        return;
+      case "quick-create-blocker-task":
+        quickCreateBlockerTask();
+        return;
+      case "select-blocker-task":
+        selectBlockerTask(el.dataset.id || "", el.dataset.title || "");
+        return;
+      default:
+        return;
+    }
+  }
+  function initDelegatedActions() {
+    if (installed) return;
+    installed = true;
+    document.addEventListener("click", (e) => {
+      const target = e.target;
+      const el = target?.closest("[data-action]");
+      if (!el) return;
+      handleActionClick(el, e);
+    });
+    document.addEventListener("change", (e) => {
+      const target = e.target;
+      const el = target?.closest("[data-change-action]");
+      if (!el) return;
+      if (el.dataset.changeAction === "toggle-checklist-item") {
+        toggleChecklistItem(numAttr(el, "idx"));
+      }
+    });
+    document.addEventListener("mousedown", (e) => {
+      const target = e.target;
+      const el = target?.closest("[data-mousedown-action]");
+      if (!el) return;
+      const act = el.dataset.mousedownAction;
+      if (act === "prevent") {
+        e.preventDefault();
+      } else if (act === "add-detail-tag") {
+        e.preventDefault();
+        addDetailTag(el.dataset.tag || "");
+        const inp = maybeInputEl("d-tag-input");
+        if (inp) {
+          inp.value = "";
+          inp.focus();
+        }
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      const target = e.target;
+      const el = target?.closest("[data-keydown-action]");
+      if (!el) return;
+      const act = el.dataset.keydownAction;
+      if (act === "open-detail" && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        if (el.hasAttribute("data-stop")) e.stopPropagation();
+        openDetailModal(
+          el.dataset.kind || "task",
+          el.dataset.id || ""
+        );
+      } else if (act === "checklist-edit-key") {
+        handleChecklistEditKey(e, numAttr(el, "idx"));
+      }
+    });
+    document.addEventListener("focusout", (e) => {
+      const target = e.target;
+      const el = target?.closest("[data-blur-action]");
+      if (!el) return;
+      if (el.dataset.blurAction === "commit-checklist-edit") {
+        commitChecklistEdit(numAttr(el, "idx"));
+      }
+    });
+  }
+
   // src/household/static/ui/ts/main.ts
   var WINDOW_HANDLERS = {
     // Navigation, tabs & filters
@@ -8320,5 +8507,6 @@
     emptyTrashFromUI
   };
   Object.assign(window, WINDOW_HANDLERS);
+  initDelegatedActions();
   boot();
 })();
