@@ -23,7 +23,7 @@ Fastest way to spin up a multi-task or multi-step project:
 
 ---
 
-## 2. Create Prerequisite Blockers Inline
+## 2. Build & Walk Blocker Chains
 
 When you realize a task is waiting on something that doesn't exist yet, you don't need to leave the task:
 
@@ -32,6 +32,8 @@ When you realize a task is waiting on something that doesn't exist yet, you don'
 3. Tap **`+ Create "<name>" as blocker`** (or just press **Enter** / **+ Add** when there's no exact match).
 
 The prerequisite task inherits the open task's **project**, **Who/scope**, **priority** (including `inherit`), and **place** override, and is linked immediately.
+
+- **Walk the block chain (phone or desktop):** Tap any `task` blocker (on a blocked card or inside **Blockers**) to jump *up* to its prerequisite; tap the **🔓 N** badge to jump *down* to tasks waiting on it.
 
 ---
 
@@ -69,7 +71,6 @@ Read-only Gmail blockers automatically unblock tasks when a matching reply arriv
 
 - **`Esc`** closes the topmost open dialog or sheet — peeling off nested layers cleanly (tag suggestion dropdown → confirm dialog → detail sheet → Preferences/Help/etc.). Inline handlers (canceling a checklist edit, clearing the filter box) still take precedence on the first `Esc`.
 - **`Enter`** submits inline quick-add items, checklist entries, and blocker forms.
-- **Walk the block chain:** Tap any `task` blocker (on a blocked card or inside **Blockers**) to jump *up* to its prerequisite; tap the **🔓 N** badge to jump *down* to tasks waiting on it.
 
 ---
 

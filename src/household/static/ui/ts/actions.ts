@@ -423,7 +423,7 @@ export async function setHelpTab(tab: HelpDocSlug): Promise<void> {
   if (scrollArea) scrollArea.scrollTop = 0;
   const cached = helpDocCache[tab];
   if (cached) {
-    container.innerHTML = renderGuideDocument(cached, tab === "walkthroughs");
+    container.innerHTML = renderGuideDocument(cached, false);
     return;
   }
   container.innerHTML = `<div class="empty">Loading guide…</div>`;
@@ -431,7 +431,7 @@ export async function setHelpTab(tab: HelpDocSlug): Promise<void> {
     const res = await api<{ markdown: string }>(`/api/docs/${tab}`, {}, 5000);
     helpDocCache[tab] = res.markdown || "";
     if (activeHelpTab === tab) {
-      container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", tab === "walkthroughs");
+      container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", false);
     }
   } catch {
     if (activeHelpTab === tab) {

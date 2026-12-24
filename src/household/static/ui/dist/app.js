@@ -7183,7 +7183,7 @@
     if (scrollArea) scrollArea.scrollTop = 0;
     const cached = helpDocCache[tab];
     if (cached) {
-      container.innerHTML = renderGuideDocument(cached, tab === "walkthroughs");
+      container.innerHTML = renderGuideDocument(cached, false);
       return;
     }
     container.innerHTML = `<div class="empty">Loading guide\u2026</div>`;
@@ -7191,7 +7191,7 @@
       const res = await api(`/api/docs/${tab}`, {}, 5e3);
       helpDocCache[tab] = res.markdown || "";
       if (activeHelpTab === tab) {
-        container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", tab === "walkthroughs");
+        container.innerHTML = renderGuideDocument(helpDocCache[tab] || "", false);
       }
     } catch {
       if (activeHelpTab === tab) {
