@@ -57,8 +57,9 @@ flowchart TB
 
 ## 2. Core Components
 
-### Local State & Dependency Engine (`db.py`, `engine.py`)
-- **Storage:** SQLite in WAL mode (`data/household.db`) with foreign keys and a 5s busy timeout so `hh-web`, `hh-mcp`, `hh` CLI, and the 15-minute cron monitor can safely read and write concurrently.
+### Local State & Dependency Engine (`db.py`, `engine.py`, `engine_helpers.py`, `presence.py`, `auth.py`)
+- **Storage:** SQLite in WAL mode (`data/household.db`) with foreign keys and a 5s busy timeout so `hh-web`, `hh-mcp`, `hh` CLI, and the 15-minute cron monitor can safely read and write concurrently. Write paths that enforce optimistic concurrency or idempotency use `BEGIN IMMEDIATE` transactions, and a partial unique index (`idx_tasks_client_request_id` on `json_extract(metadata, '$.client_request_id')`) enforces idempotent offline task creation at the database layer.
+- **Modular Helpers:** Pure stateless helpers (timezones, date/recurrence math, tag/checklist normalization, priority rules) live in `engine_helpers.py`; place-based presence and Geofency webhook logic live in `presence.py`; optional web authentication lives in `auth.py`.
 - **Anti-Lock-In Schema:**
   - `projects`: `id` (sequential `p-1`, `p-2`, ... with ID-or-title lookup), `title`, `description`, `scope`, `status` (`active`, `list`, `on_hold`, `completed`, `archived`), `priority`, `metadata` (JSON), timestamps, `deleted_at` (soft-delete Trash).
   - `tasks`: `id` (sequential `t-1`, `t-2`, ...), optional `project_id`, `title`, `description`, `scope`, `status`, `priority`, `due_at`, `defer_until`, `metadata` (JSON: notes, ordered/unordered checklists, `#tags`, recurrence, reminders, optional `place` override), timestamps, `deleted_at`.
@@ -86,7 +87,8 @@ flowchart TB
   - Web UI `/api/agent` isolates conversations into separate OpenClaw session keys (`agent:main:web-<member>`) and prefixes `[Sender: <name>]`.
 
 ### "Next Actions" Web Dashboard & Mobile PWA (`web.py`, `static/`)
-- **Minimal Stack:** FastAPI + modular TypeScript/CSS/HTML (`src/household/static/ui/`, compiled via `esbuild` and assembled in memory with `ETag` caching by `ui.py`) with zero external CDN requests (**Next / Projects / Lists** tabs, unified **Filter** bar with Project, `#tag`, text search, and **Upcoming / Blocked / Done** views, Detailed/Compact list density, ordered/unordered checklists, Past Alerts, Trash, and Developer/Event Log sheet).
+- **Minimal Stack:** FastAPI + modular TypeScript/CSS/HTML (`src/household/static/ui/`, compiled via `esbuild` and assembled in memory with `ETag` caching by `ui.py`) with zero external CDN requests (**Next / Projects / Lists** tabs, unified **Find** bar with Project, `#tag`, text search, and **Upcoming / Blocked / Done** views, Detailed/Compact list density, ordered/unordered checklists, Past Alerts, Trash, and Developer/Event Log sheet). Dynamic TS templates use a leaf `api.ts` client and delegated `data-action` listeners (`delegated-actions.ts`) with no inline JS-in-HTML event strings.
+- **Tests & CI:** Python tests (`pytest`) + `mypy`, native Node TypeScript tests (`npm test` via `node --test tests/ts/*.test.ts`), `npm run check`, UI assembly checks, and a Docker `core` smoke test all run automatically in `.github/workflows/ci.yml`.
 - **PWA + Native Web Push (`notifications.py`, `sw.js`, `manifest.webmanifest`):**
   - Served over Tailscale Serve HTTPS (`https://<host>.<tailnet>.ts.net`), enabling iOS Home Screen installation and native lock-screen Web Push alerts (plus desktop browser push).
   - Tapping a push notification opens directly into the Household PWA (one-app experience for alerts + replies).
@@ -111,9 +113,9 @@ flowchart TB
 | Surface | Protection |
 | :--- | :--- |
 | **Network** | `hh-web` binds `127.0.0.1:8787` only; exposed privately to your Tailscale tailnet via `tailscale serve` (or optionally over `tailscale funnel` when lightweight web auth is enabled). |
-| **Web Auth (Optional)** | Disabled by default. When enabled (`hh web auth enable`), stores only a salted `scrypt` hash + HMAC signing secret in `data/web_auth.json` (`0600`), issues `HttpOnly; SameSite=Lax; Secure` sliding session cookies, rate-limits `/api/auth/login` per `X-Forwarded-For` IP, and optionally trusts verified non-Funnel Tailscale peers (`--trust-tailnet`). |
-| **Gmail** | `gmail.readonly` OAuth scope only; credentials and tokens stored locally with `0600` permissions and excluded by `.gitignore`. |
-| **Push Alerts** | End-to-end encrypted (RFC 8291 ECDH + VAPID) between your host and Apple APNs / Android FCM; VAPID private key stored in `data/vapid_keys.json` (`0600`). |
+| **Web Auth (Optional)** | Disabled by default. When enabled (`hh web auth enable`), stores only a salted `scrypt` hash + HMAC signing secret in `data/web_auth.json` (written atomically at mode `0600` via `write_private_file()`), fails closed with HTTP `503` if unreadable/corrupt, issues `HttpOnly; SameSite=Lax; Secure` sliding session cookies, runs uvicorn with `proxy_headers=False` so trusted-proxy checks (`127.0.0.1`/`::1` or `HOUSEHOLD_TRUSTED_PROXIES`) see the real TCP peer IP, rate-limits `/api/auth/login` using the rightmost untrusted `X-Forwarded-For` hop, and optionally trusts verified non-Funnel Tailscale peers (`--trust-tailnet`). |
+| **Gmail** | `gmail.readonly` OAuth scope only; credentials and tokens written atomically with `0600` permissions via `write_private_file()` and excluded by `.gitignore`. |
+| **Push Alerts** | End-to-end encrypted (RFC 8291 ECDH + VAPID) between your host and Apple APNs / Android FCM; VAPID private key stored in `data/vapid_keys.json` (`0600`, written atomically). Subscription endpoints are validated on both subscribe and send (`https://`, port `443`, resolving only to public/global IPs) to prevent SSRF. |
 | **Version Control** | `.gitignore` excludes `data/*.db*`, `data/backups/`, `data/household_config.json`, `data/vapid_keys.json`, `data/web_auth.json`, `data/gmail_*.json`, `ops/`, `.venv/`, and `exports/`. |
 
 ---

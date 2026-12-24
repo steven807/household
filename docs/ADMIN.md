@@ -80,8 +80,8 @@ openclaw gateway restart
 ### Per-Member Timezones
 Each member has their own timezone (standard IANA name, used for `defer_until` dates, reminders, and Morning Briefings):
 ```sh
-hh tz --member Alice America/New_York
-hh tz --member Bob America/Los_Angeles
+hh tz set America/New_York --scope Alice
+hh tz set America/Los_Angeles --scope Bob
 ```
 
 ---
@@ -132,7 +132,7 @@ If you enabled [lightweight web auth](INSTALL.md#optional-reaching-household-wit
 hh web auth rotate --passphrase "new-memorable-passphrase" --trust-tailnet
 hh web auth status                              # Inspect enabled / trust_tailnet state
 ```
-This stores a new salted `scrypt` hash and signing secret in `data/web_auth.json` (`0600`) and immediately invalidates all existing session cookies. *(Omit `--passphrase` to auto-generate a random high-entropy token instead.)*
+This stores a new salted `scrypt` hash and signing secret in `data/web_auth.json` (`0600`, written atomically) and immediately invalidates all existing session cookies. *(Omit `--passphrase` to auto-generate a random high-entropy token instead.)* If an existing `data/web_auth.json` is unreadable or corrupted, `hh-web` fails closed with HTTP `503` instead of silently disabling auth.
 
 To check or turn off Funnel:
 - **Check status:** `tailscale funnel status` (on Docker/NAS: `docker exec deploy-tailscale-1 tailscale funnel status`).

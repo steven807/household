@@ -16,7 +16,7 @@ If you already run OpenClaw on your host, you don't need to overwrite your exist
    openclaw mcp set household "{\"command\":\"$REPO_DIR/.venv/bin/hh-mcp\",\"cwd\":\"$REPO_DIR\",\"env\":{\"HOUSEHOLD_HOME\":\"$REPO_DIR\"}}"
    ```
 2. **Allow Household's MCP tools:**
-   - If your OpenClaw setup uses a restricted `tools.profile` (such as `"minimal"`), add `"household__*"` to `tools.alsoAllow` so OpenClaw exposes Household's ~22 MCP tools.
+   - If your OpenClaw setup uses a restricted `tools.profile` (such as `"minimal"`), add `"household__*"` to `tools.alsoAllow` so OpenClaw exposes Household's 28 MCP tools.
    - If you already run a broader profile (e.g., `"coding"` or custom tools/skills), `"household__*"` is available automatically — see [Tool Profile & Safety Trade-Offs](#tool-profile--safety-trade-offs) below.
 3. **Restart the gateway:**
    ```sh
@@ -53,10 +53,7 @@ Household itself is **completely model-agnostic** — it only speaks standard MC
 
 ### Option B: Switch models in Docker (`deploy/docker-compose.nas.yml`)
 1. After first boot creates `openclaw-state/openclaw.json`, edit `openclaw-state/openclaw.json` to change `agents.defaults.model.primary`, `agents.defaults.models`, and `agents.defaults.modelPolicy.allow` to your preferred provider (e.g. `anthropic/*` or `openai/*`).
-2. Add your provider API key to `openclaw-state/.env` (`chmod 600`) and restart `household`:
-   ```sh
-   docker compose --env-file .env -f deploy/docker-compose.nas.yml restart household
-   ```
+2. **Important Docker limitation:** `deploy/docker-entrypoint-full.sh` only starts the OpenClaw gateway when `GEMINI_API_KEY` is non-empty, and overwrites `openclaw-state/.env` with `GEMINI_API_KEY=...` on every container start. For non-Gemini providers in Docker, either use Option C (direct MCP / external OpenClaw gateway) or customize `deploy/docker-entrypoint-full.sh` to load your provider key instead of overwriting `.env`.
 
 ### Option C: Skip OpenClaw and connect an MCP client directly
 Point any stdio MCP client (such as Claude Desktop or Cursor) directly at `hh-mcp`:

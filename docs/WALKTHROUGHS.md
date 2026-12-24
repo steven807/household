@@ -8,7 +8,7 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
 
 1. **Tell the app who you are**
    - Tap **⚙** in the top-right corner to open **Preferences** and select your name. Household remembers you on this device so new items default to you under **Who**, and push alerts know who to notify.
-   - *(Optional)* While you're there, tap **Enable Alerts** to turn on push notifications on this device.
+   - *(Optional)* While you're there, switch to the **Alerts** tab and tap **Enable Alerts** to turn on push notifications on this device.
 
 2. **Create your first project**
    - Tap **+ Add** in the top bar.
@@ -39,12 +39,12 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
 Household is built for everyone sharing a home: your personal to-dos stay out of your partner's way, while shared work stays visible to everyone and updates live across devices.
 
 1. **Create a `Shared` project**
-   - Tap **+ Add**, switch the dropdown to **Project**, name it *Home Maintenance* (or *Upcoming Trip*), set **Who** to `Shared`, and tap **Save**.
+   - Tap **+ Add**, switch the dropdown to **Project**, name it *Home Maintenance* (or *Upcoming Trip*), set **Who** to `Shared`, and tap **Create Project**.
    - Notice the people icon next to its title — every household member now sees this project on their **Projects** tab.
 
 2. **Mix `Shared` tasks and individual ownership inside it**
    - Open *Home Maintenance* and add a task via quick-add (e.g., `Replace furnace filter`). Because it's inside a `Shared` project, it automatically defaults to **Who: `Shared`** — anyone in the household sees it in **Next** and can grab it.
-   - Now tap **+ Add**, add a task like *Call plumber about kitchen faucet*, pick *Home Maintenance* under **Project / List**, and set **Who** to another household member's name. Tap **Save**.
+   - Now tap **+ Add**, add a task like *Call plumber about kitchen faucet*, pick *Home Maintenance* under **Project / List**, and set **Who** to another household member's name. Tap **Create Task**.
    - That task stays grouped under the shared *Home Maintenance* project so both of you can see the whole picture, while only appearing in that person's **Next** view — and if they have Push Alerts enabled, they get a notification that a task was assigned to them.
 
 3. **See live sync & handoffs in action**
@@ -63,7 +63,7 @@ One of Household's most useful habits is hiding tasks you *can't* do yet so **Ne
 2. **See the effect in `Next` and `Blocked`**
    - Open **Next**: *Buy mulch* is visible and ready; *Spread mulch* is hidden.
    - Tap **Find → Blocked**: *Spread mulch* appears there with a badge showing it's waiting on *Buy mulch*.
-   - Tap *Buy mulch* — notice the **Needed by** badge next to its title showing that *Spread mulch* is waiting on it.
+   - Tap *Buy mulch* — notice the **🔓 1** badge next to its title (tap it to open **Needed by** and see that *Spread mulch* is waiting on it).
 3. **Complete the prerequisite**
    - Tap the checkmark on *Buy mulch*. *Spread mulch* automatically unblocks and appears in **Next** (and if it's assigned to another household member, they receive a push notification that it's ready!).
 4. **Waiting on a date or an email?**
@@ -79,7 +79,7 @@ Checklists live *inside* a task and come in two modes: **• Items** when items 
 1. Tap **+ Add**, title the task *Costco Run*, and set **Who** to `Shared`.
 2. Switch to the **Checklist** tab (leave it on **• Items**).
 3. Type several items separated by commas — for example, `paper towels, olive oil, coffee beans, eggs` — and tap **+ Add**. Household splits them into individual checkable items.
-4. Tap **Save**.
+4. Tap **Create Task**.
 5. When you open *Costco Run* again, it opens straight to the **Checklist** tab automatically. Check off items in whatever order you get to them — checked items sink to the bottom out of your way, and if two household members are checking things off at the same time, their updates sync live without overwriting each other.
 6. When you're done, tap **Clear checked** to wipe finished items while keeping anything left over for next time.
 
@@ -97,8 +97,8 @@ Household separates **Projects** (work you want to finish) from **Lists** (ongoi
 
 ### Try a Shared List
 1. Tap **Lists** in the bottom bar.
-2. Tap **+ Add** in the top bar — because you're on the **Lists** tab, it defaults straight to **Add List**.
-3. Name it *Movies to Watch* (or *Restaurants to Try*), set **Who** to `Shared`, and tap **Save**.
+2. Tap **+ Add** in the top bar — because you're on the **Lists** tab, its type dropdown defaults straight to **List**.
+3. Name it *Movies to Watch* (or *Restaurants to Try*), set **Who** to `Shared`, and tap **Create List**.
 4. Tap the new *Movies to Watch* card to open it, then use the inline quick-add bar at the top to add a few ideas with `#tags` — for example:
    - `Past Lives #drama`
    - `The Holdovers #comedy`

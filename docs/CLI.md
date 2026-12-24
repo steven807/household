@@ -124,12 +124,20 @@ hh monitor reminders [--dry-run]                          # Check due reminders 
 hh monitor digest [--dry-run] [--force]                   # Check Morning Briefings
 hh monitor digest-config --scope Alice --enable --time 08:00
 hh monitor inbox --member Alice --dry-run                 # Preview daily inbox scan
-hh monitor loop [--once]                                  # Continuous background scheduler
+hh monitor loop [--once] [--dry-run] [--no-notify]       # Continuous background scheduler
 
 # Hot SQLite backups (with PRAGMA integrity_check & rotation)
-hh backup run --keep 14
-hh backup list
-hh backup restore data/backups/household-2026-12-16T000000Z.db
+hh backup run --keep 14 [--dir <path>]
+hh backup list [--dir <path>]
+hh backup restore data/backups/household-2026-12-16-000000.db [--no-safety-backup]
+
+# Place-based presence & Geofency webhooks
+hh presence status [--member <name>] [--place <slug>]
+hh presence log [-n <N>]
+hh presence token set <member> [--token <tok>]
+hh presence token revoke <member> | status
+hh presence forward add <member> <url> [--name <label>] [--method POST|GET]
+hh presence forward remove <member> [--name <label>] | list [--member <name>]
 
 # Native background web server (Linux systemd / macOS launchd)
 hh web status | start | stop | restart | logs

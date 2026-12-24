@@ -84,10 +84,10 @@ Read-only Gmail blockers automatically unblock tasks when a matching reply arriv
 
 ## 8. Places & Geofency Tips
 
-Household supports place-based filtering under **⚙ Preferences → Location / Places**:
+Household supports place-based filtering under **⚙ Preferences → General → Location / Places**:
 
 - **Server override vs. local view toggle:**
-  - **At Home / Away** (inside **Preferences**) updates server presence immediately (online-only; never queued offline). The next Geofency webhook automatically takes over, and a stale-write check prevents an old tap from overwriting a newer webhook.
+  - **At Home / Away** (inside **Preferences → General → Location / Places**) updates server presence immediately (online-only; never queued offline). The next Geofency webhook automatically takes over, and a stale-write check prevents an old tap from overwriting a newer webhook.
   - **Show all / Hide** (in the compact chip on **Next**) is strictly a local toggle on this device (`localStorage`) that works even offline. The chip takes **0px** whenever no away tasks exist.
 - **Adding more places:** Add a `"places"` array to `data/household_config.json` (e.g., `[{"slug": "home", "label": "Home"}, {"slug": "work", "label": "Work"}]`) and add the matching zone name in Geofency.
 - **Checking reliability:** Use `hh presence status` and `hh presence log -n 30` to inspect delivery latency and spot any duplicate or missed transitions. See [INSTALL.md](INSTALL.md#location--places--geofency-webhook-optional) for setup and HTTP Basic Auth details.
@@ -96,10 +96,11 @@ Household supports place-based filtering under **⚙ Preferences → Location / 
 
 ## 9. Developer & Terminal Power Tools
 
-- **In Preferences → Developer:**
+- **In Preferences → Tools → Developer:**
   - **Show IDs** displays compact `t-N`, `p-N`, `d-N` identifiers on cards — handy when referencing exact items in CLI commands or Agent chats.
   - **Events** opens the filterable audit log (**All**, **Automations**, **Blockers**, **Tasks**).
-  - **Past Alerts** shows full, untruncated push notification and Morning Briefing history.
+- **In Preferences → Alerts → Past Alerts:**
+  - Shows full, untruncated push notification and Morning Briefing history.
 - **Bulk scripting & ops:**
   - Run `hh skill` for the full CLI reference, or `hh skill --api` for live `HouseholdEngine` Python method signatures (recommended for bulk imports/migrations with full validation and `activity_log` auditing).
   - Run `hh backup run` / `hh backup list` / `hh backup restore` for verified online SQLite hot backups (see [ADMIN.md](ADMIN.md)).

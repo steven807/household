@@ -23,7 +23,7 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 
 ## Step 2: Add Household to Your Home Screen
 
-> **Quick tip:** Already have Household open on a computer or another phone? Tap **⚙ Preferences → Show QR Code & App Link** and scan the QR code with this phone's camera instead of typing the URL.
+> **Quick tip:** Already have Household open on a computer or another phone? Tap **⚙ Preferences → Tools → QR Code & Link** and scan the QR code with this phone's camera instead of typing the URL.
 
 ### iPhone / iPad (Safari)
 1. Open **Safari** *(must be Safari, not Chrome, so iPhone lets you install Household to your Home Screen)*.
@@ -42,8 +42,8 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 1. Close the browser and open the new **Household** icon from your Home Screen.
 2. Tap **⚙ Preferences** in the top-right corner.
 3. Select your name (remembered automatically on this device).
-4. Tap **Enable Alerts**, then tap **Allow** when prompted for notification permission.
-5. *(Optional)* Tap **Alerts On — Tap to Send Test** to verify delivery, and toggle **Morning Briefing** on at your preferred local time.
+4. Switch to the **Alerts** tab, tap **Enable Alerts**, then tap **Allow** when prompted for notification permission.
+5. *(Optional)* Tap **Alerts On · Test** to verify delivery, and toggle **Morning Briefing** on at your preferred local time.
 6. *(Recommended on iOS)* Open **Settings → Notifications → Household**, enable **Lock Screen**, **Notification Center**, and **Sounds**, and set **Banner Style** to **Persistent** so alerts don't vanish before you read them.
 
 ---
@@ -54,11 +54,11 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 - **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done — an **Undo** banner appears briefly if you tapped by mistake, or you can view and tap a green checkmark under **Find → Done** to reopen it anytime.
 - **+ Add & Quick-Add:** Tap **+ Add** in the top bar to add a task, project, or list (or use the quick-add row at the top of any open project or list). New items default to you under **Who**, or `Shared` when added inside a `Shared` project.
 - **Find:** Tap **Find** in the top bar to search, narrow by project or `#tag`, or switch to **Upcoming**, **Blocked**, or **Done** views.
-- **Past Alerts:** Open **⚙ Preferences → Past Alerts** anytime to read full, untruncated past notifications and Morning Briefings.
+- **Past Alerts:** Open **⚙ Preferences → Alerts → Past Alerts** anytime to read full, untruncated past notifications and Morning Briefings.
 - **Agent:** Tap **Agent** in the top bar to ask or instruct the AI assistant in plain English. Examples:
   - *"Add a shared task to schedule the roof inspection"*
   - *"What are we still waiting on for the insurance claim?"*
   - *"Remind me to call the dentist next Monday"*
 - **If you see an orange "Offline" banner:** Your household server is temporarily unreachable. You can still check things off, add tasks, or queue questions — they'll sync automatically once reconnected.
 
-> Ready for hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Dates, Schedules & Repeating Tasks*)? See **[Walkthroughs](WALKTHROUGHS.md)**. For a complete feature reference (Compact list density, clickable notes, recurring schedules, Trash, and Developer tools), see the **[User Guide](USER_GUIDE.md)**, and for optional AI Agent examples see the **[Agent Guide](AGENT.md)** — all built right into the app under **⚙ Preferences → Help**.
+> Ready for hands-on guides (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Dates, Schedules & Repeating Tasks*)? See **[Walkthroughs](WALKTHROUGHS.md)**. For a complete feature reference (Compact list density, clickable notes, recurring schedules, Trash, and Developer tools), see the **[User Guide](USER_GUIDE.md)**, for shortcuts and automation tips see **[Power User](POWER_USER.md)**, and for optional AI Agent examples see the **[Agent Guide](AGENT.md)** — all built right into the app under **⚙ Preferences → Help**.

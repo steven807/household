@@ -38,7 +38,7 @@ Household works completely on its own with **zero AI required**. When your serve
 ## Privacy, Safety & Tips
 
 - **Strictly read-only Gmail:** When Gmail is connected, access is strictly read-only — the Agent can search and read messages to help with blockers or tasks, and can never send, delete, trash, or relabel email. Personal mailboxes stay separate for each member.
-- **Safe undo via Trash:** Deleting a task or project moves it to **⚙ Preferences → Trash** rather than permanently erasing it.
+- **Safe undo via Trash:** Deleting a task or project moves it to **⚙ Preferences → Tools → Trash** rather than permanently erasing it.
 - **Start fresh with `Clear`:** Tap **Clear** in the top-right corner of the **Agent** sheet whenever you move on to a new topic. It clears the chat history without touching your tasks, keeping replies fast and focused.
 - **Built-in guardrails:** By default, the Agent is limited to Household's task and read-only email tools (with no access to files or other programs on your computer), though your household admin can customize the setup if desired.
 

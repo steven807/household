@@ -138,40 +138,41 @@ Repeating tasks roll forward **in place** — when you check one off, Household 
 
 ## Preferences (`⚙`)
 
-Preferences is organized into clean sections with a sticky **Done** button in the header:
+Preferences is organized into **4 tabs** (**General**, **Alerts**, **Tools**, **Help**) with a sticky **Done** button in the header:
 
-### Device & Appearance
-- **Who is using this device?** Sets your active member identity (remembered on this device) for default **Who** assignment, push alerts, Morning Briefing, and Agent sessions.
-- **List density (`Detailed` / `Compact`):**
-  - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker details, and full-size cards.
-  - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
-- **Appearance (`Auto` / `Light` / `Dark`):** Choose Light or Dark mode for this device, or leave it on **Auto** to follow your phone or computer's day/night setting.
-- **Theme (`Linen` / `Sage` / `Plum` / `Classic`):** Pick your preferred color palette on this device (every theme has both a Light and a Dark version).
+### General
+- **Using This Device:** Sets your active member identity (remembered on this device) for default **Who** assignment, push alerts, Morning Briefing, and Agent sessions.
+- **Location / Places:**
+  - Projects and tasks can be marked as only actionable at specific places (e.g., `Home`):
+    - **Projects:** Set a **Default Place** (e.g., `Home only` or `Anywhere`).
+    - **Tasks:** Inherit the parent project's place automatically (`Project (Home)`), or override to **Anywhere (override)** or a specific place.
+    - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a compact banner at the top shows the count with a 1-tap **Show all** / **Hide** toggle.
+    - **Manual override:** Tap **At \<Place\>** (e.g., **At Home**) / **Away** when online (never queued offline, and skipped if a newer Geofency webhook arrived).
+- **Display:**
+  - **Density (`Detailed` / `Compact`):**
+    - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker details, and full-size cards.
+    - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
+  - **Appearance (`Auto` / `Light` / `Dark`):** Choose Light or Dark mode for this device, or leave it on **Auto** to follow your phone or computer's day/night setting.
+  - **Theme (`Linen` / `Sage` / `Plum` / `Classic`):** Pick your preferred color palette on this device (every theme has both a Light and a Dark version).
 
-### Notifications
-- **Push Alerts (this device):** Tap **Enable Alerts** to turn on push notifications for this phone or browser. Once enabled, tap **Alerts On · Test** anytime to send a test alert, or tap **Disable** to turn alerts off on this device.
+### Alerts
+- **Push Alerts (This Device):** Tap **Enable Alerts** to turn on push notifications for this phone or browser. Once enabled, tap **Alerts On · Test** anytime to send a test alert, or tap **Disable** to turn alerts off on this device.
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
-- **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
+- **Morning Briefing:** Toggle **Daily summary push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
 
-### Location / Places
-- Projects and tasks can be marked as only actionable at specific places (e.g., `Home`):
-  - **Projects:** Set a **Default Place** (e.g., `Home only` or `Anywhere`).
-  - **Tasks:** Inherit the parent project's place automatically (`Project (Home)`), or override to **Anywhere (override)** or a specific place.
-  - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a compact banner at the top shows the count with a 1-tap **Show all** / **Hide** toggle.
-  - **Manual override:** Inside **Preferences**, you can tap **At Home** / **Away** when online (never queued offline, and skipped if a newer Geofency webhook arrived).
+### Tools
+- **App & Utilities:**
+  - **Trash:** Deleting a task, project, or list moves it to **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
+  - **QR Code & Link:** Displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
+  - **Developer:**
+    - **Show IDs:** Displays subtle item numbers (like `t-12` or `p-3`) on cards — mainly useful if you also manage tasks from a computer terminal.
+    - **Events:** Filterable history (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which automatic check — changed it.
+  - **Reload App:** Forces the app to reload fresh from your Household server.
+- **System Status:** Displays connection state, queued offline changes, Agent status, **Auth mode** (`Tailscale VPN`, `Session cookie`, or `Off`), local timezone, and last sync time.
+- **Sign Out:** Appears cleanly below the status line (with a confirmation prompt) only when web auth is enabled and the device is not connected over a trusted Tailscale VPN peer.
 
-### Tools & App
-- **Trash:** Deleting a task, project, or list moves it to **Trash** rather than erasing it immediately. From here you can **Restore** individual items, delete them permanently, or **Empty Trash**.
-- **Help & Guides:** Opens the built-in **Walkthroughs**, **User Guide**, **Power User**, and **Agent Guide** right inside the app.
-- **QR Code & Link:** Displays a scannable QR code (and 1-tap **Copy Link**) for your Household server URL so another household member can point their phone camera at your screen instead of typing the address.
-- **Developer:**
-  - **Show IDs:** Displays subtle item numbers (like `t-12` or `p-3`) on cards — mainly useful if you also manage tasks from a computer terminal.
-  - **Events:** Filterable history (**All**, **Automations**, **Blockers**, **Tasks**) showing what changed and who — or which automatic check — changed it.
-- **Reload App:** Forces the app to reload fresh from your Household server.
-
-### Status & Session
-- Displays connection state, queued offline changes, Agent status, **Auth mode** (`Tailscale VPN`, `Session cookie`, or `Off`), local timezone, and last sync time.
-- **Sign Out** appears cleanly below the status line (with a confirmation prompt) only when web auth is enabled and the device is not connected over a trusted Tailscale VPN peer.
+### Help
+- **Guides & Documentation:** Opens the built-in **Walkthroughs**, **User Guide**, **Power User**, and **Agent Guide** right inside the app.
 
 ---
 

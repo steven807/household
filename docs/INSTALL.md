@@ -66,7 +66,8 @@ If a device cannot install Tailscale or a VPN (for example, a managed work phone
    ```
    - **Choose your own passphrase *(recommended)*:** Passing `--passphrase` with a memorable 3–4 word phrase (8+ characters) is easy to remember and type on a phone, while staying well protected by `scrypt` hashing and login rate-limiting. *(If you omit `--passphrase`, Household auto-generates a random high-entropy token — great if you plan to paste it or use the one-tap `#token=...` link, though less convenient to type by hand.)*
    - Only the salted `scrypt` hash is stored in gitignored `data/web_auth.json` (`0600`), and the setting takes effect immediately with no restart.
-   - **`--trust-tailnet`** *(recommended with Tailscale Funnel)*: devices already on your private Tailscale tailnet skip the login screen automatically, while non-Tailscale Funnel devices sign in once. This is opt-in (off by default) for safety: Tailscale guarantees it strips `Tailscale-User-Login` on public Funnel traffic and only sets it for verified WireGuard peers, whereas non-Tailscale reverse proxies (Cloudflare Tunnel, Caddy, Nginx) forward client headers by default — so **omit `--trust-tailnet`** if you aren't using Tailscale Funnel.
+   - **`--trust-tailnet`** *(recommended with Tailscale Funnel)*: devices already on your private Tailscale tailnet skip the login screen automatically, while non-Tailscale Funnel devices sign in once. This is opt-in (off by default) for safety: `hh-web` runs uvicorn with `proxy_headers=False` and requires **all three** of: (1) TCP peer IP is loopback (`127.0.0.1`/`::1`) or listed in `HOUSEHOLD_TRUSTED_PROXIES` (comma-separated IPs/CIDRs), (2) `Tailscale-Funnel-Request` header is absent, and (3) `Tailscale-User-Login` is non-empty. Non-Tailscale reverse proxies (Cloudflare Tunnel, Caddy, Nginx) forward client headers by default — so **omit `--trust-tailnet`** if you aren't using Tailscale Funnel.
+   - If an existing `data/web_auth.json` becomes unreadable or corrupted, `hh-web` **fails closed with HTTP `503`** rather than silently disabling authentication.
 2. **Enable Funnel on Tailscale:**
    - Enable **Funnel** once in the [Tailscale Admin Console → Access Controls](https://login.tailscale.com/admin/acls) if not already enabled.
    - **Native host:** run `tailscale funnel --bg 8787`.
@@ -132,7 +133,7 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
    ```sh
    hh gmail status
    ```
-   - **Privacy & routing:** Agent searches (`gmail_search_readonly`), PWA query previews, and personal-scope email blockers only read that member's own mailbox. `Shared` email blockers check all connected mailboxes.
+   - **Privacy & routing:** Agent searches (`gmail_search_readonly` and `gmail_get_message_readonly`, both of which require `member`), PWA query previews, and personal-scope email blockers only read that member's own mailbox. `Shared` email blockers check all connected mailboxes.
 
 ### Daily Inbox Scan (Optional)
 
@@ -162,7 +163,7 @@ Real issues hit in production and how to avoid them:
 ### OpenClaw `tools.profile = "coding"` token bloat & MCP wildcard syntax *(Native installs only)*
 - **Note:** The Docker `full` entrypoint sets this automatically; only native installs need manual configuration.
 - **Symptom:** Every single LLM call sends ~38,000+ input tokens even on a brand-new empty session (`effective session tool catalog contains 81 tools`), burning budget fast.
-- **Cause:** OpenClaw (the optional AI agent runtime) defaults to `tools.profile = "coding"`, which loads ~60 unused shell/filesystem/git/browser tools on top of Household's ~22 **MCP (Model Context Protocol)** tools.
+- **Cause:** OpenClaw (the optional AI agent runtime) defaults to `tools.profile = "coding"`, which loads ~60 unused shell/filesystem/git/browser tools on top of Household's 28 **MCP (Model Context Protocol)** tools.
 - **Fix:** Set `tools.profile` to `"minimal"` and `tools.alsoAllow` to `["household__*", "web_search"]`.
 - **Gotcha:** Passing `"household"` in `tools.alsoAllow` does **not** expose the MCP server's tools (`mcp: 0 loaded`). You **must** use the double-underscore wildcard **`"household__*"`**. This cuts per-call input tokens by ~70% and removes shell/filesystem access from the Household agent.
 
@@ -184,4 +185,4 @@ Real issues hit in production and how to avoid them:
 ### Apple APNs rejects invalid VAPID subjects (`403 BadJwtToken`)
 - **Symptom:** iOS Web Push delivery fails with `403 BadJwtToken`.
 - **Cause:** Apple's Push Notification service (APNs) requires the `subject` claim in the VAPID signing key (`data/vapid_keys.json` — the cryptographic keypair used to authenticate Web Push messages) to be a real HTTPS origin (like `https://<host>.ts.net`) or real `mailto:` address — never `@localhost` or `.example`.
-- **Fix:** `hh-web` automatically records the valid Tailscale HTTPS origin on the first `/api/push/subscribe` request. When migrating to a new host, skip copying `data/vapid_keys.json` so the new host generates a fresh keypair for its URL.
+- **Fix:** `hh-web` automatically records the valid Tailscale HTTPS origin on the first `/api/push/subscribe` request (or set `HOUSEHOLD_VAPID_SUBJECT` explicitly to override it with a `https://...` or `mailto:...` value). Push subscription endpoints are also validated to use `https://` on port `443` and resolve only to public/global IPs (SSRF protection). When migrating to a new host, skip copying `data/vapid_keys.json` so the new host generates a fresh keypair for its URL.

@@ -1,5 +1,7 @@
 # Household
 
+[![CI](https://github.com/steven807/household/actions/workflows/ci.yml/badge.svg)](https://github.com/steven807/household/actions/workflows/ci.yml)
+
 > **Note:** This entire application — code, tests, UI, and documentation — was written by AI (specifically **Gemini 4 Neon**) under human direction.
 
 A private, local-first task manager, dependency engine, and personal AI assistant built for 1..N household members. Runs on your own Linux, macOS, or Docker/NAS host, connects securely to your phones and computers over a private [Tailscale](https://tailscale.com/) network, and combines a zero-CDN Progressive Web App (PWA) with an optional [OpenClaw](https://github.com/openclaw/openclaw) MCP agent and strictly read-only Gmail blocker monitoring.
@@ -8,11 +10,12 @@ A private, local-first task manager, dependency engine, and personal AI assistan
 
 - **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on other tasks (with cycle protection and transitive due-date/priority warnings), future dates, or incoming emails. The **Next** view shows only what you can act on right now; **Blocked** shows what's waiting (including `project on hold` / `cancelled` / `deleted` indicators).
 - **Multi-Member Ownership ("Who": `1..N` + `Shared`):** Configure household members in `data/household_config.json`. Projects and tasks can be assigned independently to any member or `Shared`, with per-member IANA timezones, cross-user push alerts (assignments & unblocks), and configurable per-member **Morning Briefings**.
-- **Ordered & Unordered Shared Checklists:** Switch any task checklist between unordered mode (groceries: checked items sink to the bottom, 1-tap *Clear checked*) and ordered steps (`1., 2., 3.` procedures: items stay in order when checked, with `↑`/`↓` reorder controls). Atomic per-item operations merge concurrent offline/online edits cleanly.
-- **Unified Filter, Views & `#tags`:** Combine Project chips, `#tag` chips, full-text search, and **Upcoming / Blocked / Done** views in one filter bar—plus dedicated **Lists** for non-todo collections (movies, books, restaurants) that stay out of **Next**.
-- **Native Web Push & Offline-First PWA:** Zero external CDNs, instant launch from local cache, offline action queueing, soft-delete Trash, stale-edit conflict protection, and encrypted Web Push alerts (iOS & Android Home Screen PWAs + desktop browsers).
+- **Ordered & Unordered Shared Checklists:** Switch any task checklist between unordered mode (groceries: checked items sink to the bottom, 1-tap *Clear checked*) and ordered steps (`1., 2., 3.` procedures: items stay in order when checked, with `↑`/`↓` reorder controls). Atomic per-item operations merge concurrent offline/online edits cleanly, and any checklist can be promoted to its own project.
+- **Unified Find, Views & `#tags`:** Combine Project chips, `#tag` chips, full-text search, and **Upcoming / Blocked / Done** views in one **Find** bar—plus dedicated **Lists** for non-todo collections (movies, books, restaurants) that stay out of **Next**.
+- **Place-Based Presence Filtering (Optional):** Mark projects or tasks for specific places (like `Home`) and optionally connect Geofency webhooks (GPS coordinates are discarded immediately) so **Next** reflects what's actionable where you are.
+- **Native Web Push, Themes & Offline-First PWA:** Zero external CDNs, Light/Dark modes and 4 themes, optional lightweight web auth (`--trust-tailnet`), instant launch from local cache, offline action queueing, soft-delete Trash, stale-edit conflict protection, and encrypted Web Push alerts (iOS & Android Home Screen PWAs + desktop browsers).
 - **Strictly Read-Only Gmail Integration (Optional):** Hardcoded to `gmail.readonly` OAuth scope with untrusted-content prompt-injection framing and proactive OAuth health alerts.
-- **Automated Hot SQLite Backups:** Online `hh backup run` with `PRAGMA integrity_check`, 14-day rotation (`data/backups/`), and safe `hh backup restore`.
+- **Automated Hot SQLite Backups & Built-In Scheduler:** Online `hh backup run` with `PRAGMA integrity_check`, 14-day rotation (`data/backups/`), safe `hh backup restore`, and an optional built-in `hh monitor loop` scheduler for Docker/non-OpenClaw deployments.
 
 ## Quick Start
 

@@ -393,7 +393,7 @@ def reopen_task(task_id: str, actor: str = "Shared") -> dict[str, Any]:
 
 @mcp.tool()
 def delete_task(task_id: str, actor: str = "Shared") -> dict[str, Any]:
-    """Permanently delete a task and its dependencies."""
+    """Soft-delete a task to Trash (can be restored via restore_task)."""
     return _engine().delete_task(task_id, actor=actor)
 
 
