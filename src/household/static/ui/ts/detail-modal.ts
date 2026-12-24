@@ -60,22 +60,6 @@ export function syncPlaceControls(
   taskPlaceVal: string | null = null,
   projectPlaceVal: string | null = null
 ): void {
-  const dWrap = maybeById("d-place-wrap");
-  const dpWrap = maybeById("dp-place-wrap");
-  const deferWrap = maybeById("d-defer-wrap");
-  const isListItem =
-    Boolean(detailState.target && detailState.target.kind === "task") &&
-    isListProject(selectEl("d-project").value);
-  if (dWrap) {
-    dWrap.style.display = app.placesEnabled ? "block" : "none";
-    dWrap.style.gridColumn = isListItem ? "1 / -1" : "";
-  }
-  if (deferWrap) {
-    deferWrap.style.display = isListItem ? "none" : "block";
-    deferWrap.style.gridColumn = !isListItem && !app.placesEnabled ? "1 / -1" : "";
-  }
-  if (dpWrap) dpWrap.style.display = app.placesEnabled ? "block" : "none";
-  if (!app.placesEnabled) return;
   const places = getConfiguredPlaces();
   const dpSel = document.getElementById("dp-place") as HTMLSelectElement | null;
   if (dpSel) {
@@ -117,10 +101,7 @@ function syncOpenProjectBtn(): void {
 function syncListItemChrome(isListItem: boolean): void {
   const deferWrap = maybeById("d-defer-wrap");
   const placeWrap = maybeById("d-place-wrap");
-  if (deferWrap) {
-    deferWrap.style.display = isListItem ? "none" : "block";
-    deferWrap.style.gridColumn = !isListItem && !app.placesEnabled ? "1 / -1" : "";
-  }
+  if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
   if (placeWrap) placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
   const projLabel = document.querySelector<HTMLLabelElement>('label[for="d-project"]');
   if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
@@ -1311,10 +1292,9 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       const scope = selectEl("dp-scope").value;
       const priority = selectEl("dp-priority").value;
       const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
-      const projPlacePatch: Record<string, unknown> =
-        app.placesEnabled && dpPlaceEl
-          ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value }
-          : {};
+      const projPlacePatch: Record<string, unknown> = dpPlaceEl
+        ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value }
+        : {};
       if (mode === "create") {
         const status = selectEl("d-kind").value === "list" ? "list" : "active";
         const payload = {
@@ -1437,10 +1417,9 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
     if (draftBlocker) stagedBlockers.push(draftBlocker);
 
     const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
-    const taskPlacePatch: Record<string, unknown> =
-      app.placesEnabled && dPlaceEl
-        ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" }
-        : {};
+    const taskPlacePatch: Record<string, unknown> = dPlaceEl
+      ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" }
+      : {};
     if (mode === "create") {
       const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const payload = {

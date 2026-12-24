@@ -17,7 +17,6 @@ import {
 } from "./format";
 import { render, syncTabHighlights } from "./render";
 import {
-  PLACES_ENABLED_KEY,
   PLACE_SHOW_ALL_KEY,
   app,
   defaultFilterState,
@@ -222,13 +221,8 @@ function formatRelativeTime(iso: string | null | undefined): string {
 }
 
 export function renderPrefsPresenceControls(): void {
-  const toggle = maybeInputEl("prefs-places-enabled");
-  if (toggle) toggle.checked = app.placesEnabled;
-  const wrap = maybeById("prefs-places-status-wrap");
   const list = maybeById("prefs-places-status-list");
-  if (!wrap || !list) return;
-  wrap.style.display = app.placesEnabled ? "block" : "none";
-  if (!app.placesEnabled) return;
+  if (!list) return;
   const places = getConfiguredPlaces();
   list.innerHTML = places
     .map((pl) => {
@@ -249,17 +243,6 @@ export function renderPrefsPresenceControls(): void {
       `;
     })
     .join("");
-}
-
-export function setPlacesEnabled(enabled: boolean): void {
-  app.placesEnabled = Boolean(enabled);
-  try {
-    localStorage.setItem(PLACES_ENABLED_KEY, app.placesEnabled ? "true" : "false");
-  } catch {
-    // ignore storage quota errors
-  }
-  renderPrefsPresenceControls();
-  render();
 }
 
 export function togglePlaceShowAll(): void {

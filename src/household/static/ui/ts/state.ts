@@ -23,7 +23,6 @@ export const CACHE_KEY = "hh_cache_v1";
 export const OUTBOX_KEY = "hh_outbox_v1";
 export const AGENT_OUTBOX_KEY = "hh_agent_outbox_v1";
 export const CONFIG_KEY = "hh_config_v1";
-export const PLACES_ENABLED_KEY = "hh_places_enabled_v1";
 export const PLACE_SHOW_ALL_KEY = "hh_place_show_all_v1";
 
 export function loadJson<T>(key: string, fallback: T): T {
@@ -82,7 +81,6 @@ export const app = {
   activeTab: "next" as ActiveTab,
   compactMode: localStorage.getItem("hh_compact_mode") === "true",
   showIds: localStorage.getItem("hh_show_ids") === "true",
-  placesEnabled: localStorage.getItem(PLACES_ENABLED_KEY) === "true",
   placeShowAll: localStorage.getItem(PLACE_SHOW_ALL_KEY) === "true",
   theme: localStorage.getItem("hh_theme") || "linen",
   mode: localStorage.getItem("hh_mode") || "auto",

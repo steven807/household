@@ -153,8 +153,8 @@ Preferences is organized into clean sections with a sticky **Done** button in th
 - **Past Alerts:** Opens a full-screen, scrollable history of all past push notifications and Morning Briefings — useful because iOS and Android banners often truncate longer alerts.
 - **Morning Briefing:** Toggle **Daily push** on and pick your preferred local time. On days with relevant tasks, Household sends one summary push (Due today, newly visible, high-priority, and due tomorrow) and replaces individual 24-hour due-soon alerts. Quiet days send nothing.
 
-### Location / Places (off by default)
-- Turn on **Show place controls & presence filtering** if you want to mark projects or tasks as only actionable at specific places (e.g., `Home`):
+### Location / Places
+- Projects and tasks can be marked as only actionable at specific places (e.g., `Home`):
   - **Projects:** Set a **Default Place** (e.g., `Home only` or `Anywhere`).
   - **Tasks:** Inherit the parent project's place automatically (`Project (Home)`), or override to **Anywhere (override)** or a specific place.
   - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a compact banner at the top shows the count with a 1-tap **Show all** / **Hide** toggle.

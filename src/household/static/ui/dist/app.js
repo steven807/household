@@ -2338,7 +2338,6 @@
   var OUTBOX_KEY = "hh_outbox_v1";
   var AGENT_OUTBOX_KEY = "hh_agent_outbox_v1";
   var CONFIG_KEY = "hh_config_v1";
-  var PLACES_ENABLED_KEY = "hh_places_enabled_v1";
   var PLACE_SHOW_ALL_KEY = "hh_place_show_all_v1";
   function loadJson(key, fallback) {
     try {
@@ -2386,7 +2385,6 @@
     activeTab: "next",
     compactMode: localStorage.getItem("hh_compact_mode") === "true",
     showIds: localStorage.getItem("hh_show_ids") === "true",
-    placesEnabled: localStorage.getItem(PLACES_ENABLED_KEY) === "true",
     placeShowAll: localStorage.getItem(PLACE_SHOW_ALL_KEY) === "true",
     theme: localStorage.getItem("hh_theme") || "linen",
     mode: localStorage.getItem("hh_mode") || "auto",
@@ -2665,11 +2663,10 @@
       return s === me || s === "shared";
     };
     function placeBadge(slug) {
-      if (!app.placesEnabled || !slug) return "";
+      if (!slug) return "";
       return `<span class="badge badge-neutral" title="Place requirement">\u{1F4CD} ${escapeHtml(placeLabel(slug))}</span>`;
     }
     function isTaskAway(t) {
-      if (!app.placesEnabled) return false;
       const req = t.effective_place || null;
       if (!req) return false;
       const entry = getViewerPresence(req);
@@ -2684,7 +2681,7 @@
       const textEl = maybeById("place-filter-text");
       const btnEl = maybeById("place-filter-toggle-btn");
       if (!banner || !textEl || !btnEl) return;
-      if (!app.placesEnabled || awayCount <= 0) {
+      if (awayCount <= 0) {
         banner.style.display = "none";
         return;
       }
@@ -4768,7 +4765,7 @@
     const scopeVal = selectEl("d-scope").value || app.activeUser;
     const priorityVal = selectEl("d-priority").value || "inherit";
     const dPlaceEl = document.getElementById("d-place");
-    const placeVal = app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit" ? dPlaceEl.value : void 0;
+    const placeVal = dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit" ? dPlaceEl.value : void 0;
     if (detailState.target.mode === "create" || detailState.target.isQueuedCreate || !detailState.target.id) {
       const depPayload = {
         dep_type: "task_new",
@@ -4964,20 +4961,6 @@
     return app.activeUser;
   }
   function syncPlaceControls(taskPlaceVal = null, projectPlaceVal = null) {
-    const dWrap = maybeById("d-place-wrap");
-    const dpWrap = maybeById("dp-place-wrap");
-    const deferWrap = maybeById("d-defer-wrap");
-    const isListItem = Boolean(detailState.target && detailState.target.kind === "task") && isListProject(selectEl("d-project").value);
-    if (dWrap) {
-      dWrap.style.display = app.placesEnabled ? "block" : "none";
-      dWrap.style.gridColumn = isListItem ? "1 / -1" : "";
-    }
-    if (deferWrap) {
-      deferWrap.style.display = isListItem ? "none" : "block";
-      deferWrap.style.gridColumn = !isListItem && !app.placesEnabled ? "1 / -1" : "";
-    }
-    if (dpWrap) dpWrap.style.display = app.placesEnabled ? "block" : "none";
-    if (!app.placesEnabled) return;
     const places = getConfiguredPlaces();
     const dpSel = document.getElementById("dp-place");
     if (dpSel) {
@@ -5008,10 +4991,7 @@
   function syncListItemChrome(isListItem) {
     const deferWrap = maybeById("d-defer-wrap");
     const placeWrap = maybeById("d-place-wrap");
-    if (deferWrap) {
-      deferWrap.style.display = isListItem ? "none" : "block";
-      deferWrap.style.gridColumn = !isListItem && !app.placesEnabled ? "1 / -1" : "";
-    }
+    if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
     if (placeWrap) placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
     const projLabel = document.querySelector('label[for="d-project"]');
     if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
@@ -6068,7 +6048,7 @@
         const scope = selectEl("dp-scope").value;
         const priority = selectEl("dp-priority").value;
         const dpPlaceEl = document.getElementById("dp-place");
-        const projPlacePatch = app.placesEnabled && dpPlaceEl ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value } : {};
+        const projPlacePatch = dpPlaceEl ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value } : {};
         if (mode === "create") {
           const status2 = selectEl("d-kind").value === "list" ? "list" : "active";
           const payload3 = {
@@ -6188,7 +6168,7 @@
       const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
       if (draftBlocker) stagedBlockers.push(draftBlocker);
       const dPlaceEl = document.getElementById("d-place");
-      const taskPlacePatch = app.placesEnabled && dPlaceEl ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" } : {};
+      const taskPlacePatch = dPlaceEl ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" } : {};
       if (mode === "create") {
         const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
         const payload2 = {
@@ -7012,13 +6992,8 @@
     return `${diffDay}d ago`;
   }
   function renderPrefsPresenceControls() {
-    const toggle = maybeInputEl("prefs-places-enabled");
-    if (toggle) toggle.checked = app.placesEnabled;
-    const wrap = maybeById("prefs-places-status-wrap");
     const list = maybeById("prefs-places-status-list");
-    if (!wrap || !list) return;
-    wrap.style.display = app.placesEnabled ? "block" : "none";
-    if (!app.placesEnabled) return;
+    if (!list) return;
     const places = getConfiguredPlaces();
     list.innerHTML = places.map((pl) => {
       const entry = getViewerPresence(pl.slug);
@@ -7035,15 +7010,6 @@
         </div>
       `;
     }).join("");
-  }
-  function setPlacesEnabled(enabled) {
-    app.placesEnabled = Boolean(enabled);
-    try {
-      localStorage.setItem(PLACES_ENABLED_KEY, app.placesEnabled ? "true" : "false");
-    } catch {
-    }
-    renderPrefsPresenceControls();
-    render();
   }
   function togglePlaceShowAll() {
     app.placeShowAll = !app.placeShowAll;
@@ -8100,7 +8066,6 @@
     setCompactMode,
     setTheme,
     setMode,
-    setPlacesEnabled,
     togglePlaceShowAll,
     setManualPresence,
     setShowIds,

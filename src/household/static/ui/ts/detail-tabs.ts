@@ -1010,7 +1010,7 @@ export async function quickCreateBlockerTask(): Promise<void> {
   const priorityVal = selectEl("d-priority").value || "inherit";
   const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
   const placeVal =
-    app.placesEnabled && dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit"
+    dPlaceEl && dPlaceEl.value && dPlaceEl.value !== "inherit"
       ? dPlaceEl.value
       : undefined;
 

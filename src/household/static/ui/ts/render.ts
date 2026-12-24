@@ -107,12 +107,11 @@ export function render(): void {
   };
 
   function placeBadge(slug: string | null | undefined): string {
-    if (!app.placesEnabled || !slug) return "";
+    if (!slug) return "";
     return `<span class="badge badge-neutral" title="Place requirement">📍 ${escapeHtml(placeLabel(slug))}</span>`;
   }
 
   function isTaskAway(t: Task): boolean {
-    if (!app.placesEnabled) return false;
     const req = t.effective_place || null;
     if (!req) return false;
     const entry = getViewerPresence(req);
@@ -129,7 +128,7 @@ export function render(): void {
     const textEl = maybeById("place-filter-text");
     const btnEl = maybeById("place-filter-toggle-btn");
     if (!banner || !textEl || !btnEl) return;
-    if (!app.placesEnabled || awayCount <= 0) {
+    if (awayCount <= 0) {
       banner.style.display = "none";
       return;
     }
