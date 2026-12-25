@@ -3179,17 +3179,21 @@
           });
           if (matchedProjs.length) {
             matchingProjHtml = `<div class="proj-section-title">Projects (${matchedProjs.length})</div>` + matchedProjs.map((p) => {
+              const isList = p.status === "list";
               const pDesc = projSnippets.get(p.id) || notesPreviewLine(p.metadata?.notes, p.description);
               return `
-              <div class="card card-project ${cardPriorityClass(p.priority)}" style="cursor:pointer;" data-action="open-project-tasks" data-id="${escapeHtml(p.id)}">
-                <div class="card-body">
-                  <div class="card-title">${highlightSearchText(p.title, activeSearchTerms)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
-                  ${pDesc ? `<div class="card-desc">${highlightSearchText(pDesc, activeSearchTerms)}</div>` : ""}
-                  <div class="meta-row">
-                    <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${p.status === "list" ? "List" : "Project"}</span>
-                    ${priorityBadge(p.priority)}
-                    ${otherScopeBadge(p.scope)}
+              <div class="card card-project ${cardPriorityClass(p.priority)}">
+                <div class="proj-header-row">
+                  <div class="card-body" style="cursor:pointer;" data-action="open-project-tasks" data-id="${escapeHtml(p.id)}">
+                    <div class="card-title">${highlightSearchText(p.title, activeSearchTerms)}${idTag(p.id)}${sharedTitleIcon(p.scope)}</div>
+                    ${pDesc ? `<div class="card-desc">${highlightSearchText(pDesc, activeSearchTerms)}</div>` : ""}
+                    <div class="meta-row">
+                      <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${isList ? "List" : "Project"}</span>
+                      ${priorityBadge(p.priority)}
+                      ${otherScopeBadge(p.scope)}
+                    </div>
                   </div>
+                  <button class="icon-btn" type="button" style="flex-shrink:0;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);" data-action="open-detail" data-stop data-kind="project" data-id="${escapeHtml(p.id)}" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
                 </div>
               </div>
             `;
