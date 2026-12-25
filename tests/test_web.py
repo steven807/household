@@ -1617,8 +1617,10 @@ def test_create_task_and_graph_idempotent_on_retry(tmp_path: Path) -> None:
     # 3. Verify client api() gives mutating calls a 10s timeout (not 2.5s) and attaches client_request_id.
     api_ts = Path("src/household/static/ui/ts/api.ts").read_text(encoding="utf-8")
     detail_ts = Path("src/household/static/ui/ts/detail-modal.ts").read_text(encoding="utf-8")
+    payloads_ts = Path("src/household/static/ui/ts/payloads.ts").read_text(encoding="utf-8")
     assert 'method === "GET" ? 2500 : 10000' in api_ts
-    assert "client_request_id: clientRequestId" in detail_ts
+    assert "clientRequestId" in detail_ts
+    assert "payload.client_request_id = input.clientRequestId" in payloads_ts
 
 
 def test_api_rejects_unknown_fields_and_supports_top_level_checklist(tmp_path: Path) -> None:

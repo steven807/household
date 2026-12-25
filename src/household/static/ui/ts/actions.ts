@@ -5,6 +5,11 @@ import qrcode from "qrcode-generator";
 import { updateAlertButtonState } from "./agent-live";
 import { defaultScopeForProject, openProjectEmptyPrompt } from "./detail-modal";
 import { detailState, hasPendingChecklistOps, renderDetailChecklist } from "./detail-tabs";
+import {
+  buildDependencyResolvePayload,
+  buildProjectMovePayload,
+  buildTaskCreatePayload,
+} from "./payloads";
 import { byId, inputEl, maybeById, maybeInputEl } from "./dom";
 import {
   collectKnownTags,
@@ -1250,14 +1255,14 @@ export async function submitInlineQuickAdd(): Promise<void> {
   }
   const scope = defaultScopeForProject(projectId);
   const tags = Array.from(new Set([...app.filterState.tags, ...parsed.tags]));
-  const payload = {
+  const payload = buildTaskCreatePayload({
     title,
-    project_id: projectId,
+    projectId,
     scope,
     priority: "inherit",
     tags: tags.length ? tags : undefined,
     actor: app.activeUser,
-  };
+  });
   const savedInputText = inp.value;
   inp.value = "";
   hideQuickAddTagPicker();
@@ -1323,7 +1328,7 @@ export async function reopenTask(taskId: string, btnEl: HTMLElement | null = nul
 }
 
 export async function clearBlocker(depId: string): Promise<void> {
-  const payload = { status: "satisfied", satisfied_by: app.activeUser };
+  const payload = buildDependencyResolvePayload({ status: "satisfied", satisfiedBy: app.activeUser });
   try {
     const res = await api<{ task_now_actionable?: boolean }>(
       `/api/dependencies/${encodeURIComponent(depId)}/resolve`,
@@ -1348,7 +1353,7 @@ export async function clearBlocker(depId: string): Promise<void> {
 }
 
 export async function moveProject(projectId: string, newScope: string): Promise<void> {
-  const payload = { new_scope: newScope, cascade_tasks: "none", actor: app.activeUser };
+  const payload = buildProjectMovePayload({ newScope, cascadeTasks: "none", actor: app.activeUser });
   try {
     await api(`/api/projects/${encodeURIComponent(projectId)}/move`, {
       method: "POST",

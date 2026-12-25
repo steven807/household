@@ -1634,6 +1634,152 @@
   var qrcode_default = qrcode;
   var stringToBytes = qrcode.stringToBytes;
 
+  // src/household/static/ui/ts/payloads.ts
+  function buildProjectCreatePayload(input) {
+    const payload = {
+      title: input.title,
+      description: input.description ?? "",
+      scope: input.scope ?? null,
+      priority: input.priority ?? "medium",
+      status: input.status ?? "active",
+      metadata: { notes: input.notes ?? "" },
+      actor: input.actor
+    };
+    if (input.place !== void 0) {
+      payload.place = input.place || null;
+    }
+    return payload;
+  }
+  function buildProjectUpdatePayload(input) {
+    const payload = {
+      title: input.title,
+      description: input.description ?? "",
+      scope: input.scope ?? null,
+      priority: input.priority ?? "medium",
+      status: input.status ?? "active",
+      metadata: { notes: input.notes ?? "" },
+      actor: input.actor
+    };
+    if (input.hasPlaceField) {
+      payload.place = input.place || null;
+      payload.clear_place = !input.place;
+    }
+    return payload;
+  }
+  function buildProjectMovePayload(input) {
+    return {
+      new_scope: input.newScope,
+      cascade_tasks: input.cascadeTasks ?? "none",
+      actor: input.actor
+    };
+  }
+  function buildTaskCreatePayload(input) {
+    const payload = {
+      title: input.title,
+      project_id: input.projectId ?? null,
+      scope: input.scope ?? null,
+      priority: input.priority ?? "inherit",
+      actor: input.actor
+    };
+    if (input.description !== void 0) payload.description = input.description;
+    if (input.includePlace) {
+      payload.place = input.place || "inherit";
+    } else if (input.place) {
+      payload.place = input.place;
+    }
+    if (input.dueAt !== void 0) payload.due_at = input.dueAt;
+    if (input.deferUntil !== void 0) payload.defer_until = input.deferUntil;
+    if (input.recurrence !== void 0) payload.recurrence = input.recurrence;
+    if (input.remindAt !== void 0) payload.remind_at = input.remindAt;
+    if (input.tags !== void 0 && input.tags !== null) payload.tags = input.tags;
+    if (input.clientRequestId !== void 0 && input.clientRequestId !== null) {
+      payload.client_request_id = input.clientRequestId;
+    }
+    if (input.notes !== void 0 || input.checklist !== void 0 || input.checklistOrdered !== void 0) {
+      payload.metadata = {
+        notes: input.notes ?? "",
+        ...input.checklist !== void 0 && input.checklist !== null ? { checklist: input.checklist } : {},
+        ...input.checklistOrdered !== void 0 && input.checklistOrdered !== null ? { checklist_ordered: input.checklistOrdered } : {}
+      };
+    }
+    return payload;
+  }
+  function buildTaskGraphCreatePayload(input, blockers) {
+    return {
+      ...buildTaskCreatePayload(input),
+      blockers
+    };
+  }
+  function buildTaskUpdatePayload(input) {
+    const projVal = input.projectId ?? null;
+    const dueVal = input.dueAt ?? null;
+    const deferVal = input.deferUntil ?? null;
+    const recVal = input.recurrence ?? null;
+    const remVal = input.remindAt ?? null;
+    const payload = {
+      title: input.title,
+      description: input.description ?? "",
+      project_id: projVal,
+      clear_project: !projVal,
+      scope: input.scope ?? null,
+      priority: input.priority ?? "inherit",
+      due_at: dueVal,
+      clear_due_at: !dueVal,
+      defer_until: deferVal,
+      clear_defer_until: !deferVal,
+      recurrence: recVal,
+      clear_recurrence: !recVal,
+      remind_at: remVal,
+      clear_remind_at: !remVal,
+      tags: input.tags ?? [],
+      metadata: { notes: input.notes ?? "" },
+      actor: input.actor
+    };
+    if (input.hasPlaceField) {
+      payload.place = input.place || "inherit";
+      payload.clear_place = !input.place || input.place === "inherit";
+    }
+    return payload;
+  }
+  function buildDependencyCreatePayload(input) {
+    if (!input.depType) return null;
+    const payload = { dep_type: input.depType, actor: input.actor };
+    if (input.depType === "task") {
+      if (!input.targetTaskId) return null;
+      payload.target_task_id = input.targetTaskId;
+      return payload;
+    }
+    if (input.depType === "date") {
+      if (!input.unlockAt) return null;
+      payload.unlock_at = input.unlockAt;
+      return payload;
+    }
+    if (input.depType === "email") {
+      const desc = (input.description ?? "").trim();
+      const q = (input.sourceQuery ?? "").trim();
+      if (!desc && !q) return null;
+      payload.description = desc || `Waiting on email (${q})`;
+      payload.source_query = q;
+      return payload;
+    }
+    return null;
+  }
+  function buildDependencyUpdatePayload(input) {
+    const payload = { actor: input.actor };
+    if (input.description !== void 0) payload.description = input.description;
+    if (input.sourceQuery !== void 0) payload.source_query = input.sourceQuery;
+    if (input.unlockAt !== void 0) payload.unlock_at = input.unlockAt;
+    return payload;
+  }
+  function buildDependencyResolvePayload(input) {
+    const payload = {
+      status: input.status ?? "satisfied",
+      satisfied_by: input.satisfiedBy
+    };
+    if (input.note !== void 0) payload.note = input.note;
+    return payload;
+  }
+
   // src/household/static/ui/ts/dom.ts
   function byId(id) {
     const el = document.getElementById(id);
@@ -4638,7 +4784,7 @@
     try {
       const updated = await api(`/api/dependencies/${encodeURIComponent(depId)}`, {
         method: "PATCH",
-        body: JSON.stringify({ source_query: next.trim(), actor: app.activeUser })
+        body: JSON.stringify(buildDependencyUpdatePayload({ sourceQuery: next.trim(), actor: app.activeUser }))
       });
       b.source_query = updated.source_query || "";
       renderDetailBlockersRows();
@@ -4865,27 +5011,15 @@
   function buildPendingBlockerPayload() {
     const depType = inputEl("b-type").value;
     if (!depType) return null;
-    const payload = { dep_type: depType, actor: app.activeUser };
-    if (depType === "task") {
-      if (!detailState.selectedBlockerTaskId) return null;
-      payload.target_task_id = detailState.selectedBlockerTaskId;
-      return payload;
-    }
-    if (depType === "date") {
-      const d = inputEl("b-date").value;
-      if (!d) return null;
-      payload.unlock_at = d;
-      return payload;
-    }
-    if (depType === "email") {
-      const desc = inputEl("b-email-desc").value.trim();
-      const q = inputEl("b-email-query").value.trim();
-      if (!desc && !q) return null;
-      payload.description = desc || `Waiting on email (${q})`;
-      payload.source_query = q;
-      return payload;
-    }
-    return null;
+    const payload = buildDependencyCreatePayload({
+      depType,
+      targetTaskId: depType === "task" ? detailState.selectedBlockerTaskId : null,
+      unlockAt: depType === "date" ? inputEl("b-date").value : null,
+      description: depType === "email" ? inputEl("b-email-desc").value : void 0,
+      sourceQuery: depType === "email" ? inputEl("b-email-query").value : void 0,
+      actor: app.activeUser
+    });
+    return payload;
   }
   var isSubmittingBlocker = false;
   function blockerPreviewLabel(payload) {
@@ -4939,14 +5073,14 @@
       toast("Creating a new blocker task requires a connection");
       return;
     }
-    const newTaskPayload = {
+    const newTaskPayload = buildTaskCreatePayload({
       title,
-      project_id: projId,
+      projectId: projId,
       scope: scopeVal,
       priority: priorityVal,
-      actor: app.activeUser,
-      ...placeVal ? { place: placeVal } : {}
-    };
+      place: placeVal || void 0,
+      actor: app.activeUser
+    });
     const btn = maybeButtonEl("b-add-task-btn");
     isSubmittingBlocker = true;
     if (btn) {
@@ -6205,20 +6339,18 @@
         const scope = selectEl("dp-scope").value;
         const priority = selectEl("dp-priority").value;
         const dpPlaceEl = document.getElementById("dp-place");
-        const projPlaceCreate = dpPlaceEl ? { place: dpPlaceEl.value || null } : {};
-        const projPlacePatch = dpPlaceEl ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value } : {};
         if (mode === "create") {
           const status2 = selectEl("d-kind").value === "list" ? "list" : "active";
-          const payload3 = {
+          const payload3 = buildProjectCreatePayload({
             title,
             description,
             scope,
             priority,
             status: status2,
-            ...projPlaceCreate,
-            metadata: { notes },
+            place: dpPlaceEl ? dpPlaceEl.value || null : void 0,
+            notes,
             actor: app.activeUser
-          };
+          });
           if (app.isOffline) {
             enqueueAction({ kind: "create_project", payload: payload3 });
             toast("Project queued offline \u2014 will sync when reconnected");
@@ -6259,16 +6391,17 @@
           return true;
         }
         const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
-        const payload2 = {
+        const payload2 = buildProjectUpdatePayload({
           title,
           description,
           scope,
           priority,
           status,
-          ...projPlacePatch,
-          metadata: { notes },
+          hasPlaceField: !!dpPlaceEl,
+          place: dpPlaceEl ? dpPlaceEl.value || null : null,
+          notes,
           actor: app.activeUser
-        };
+        });
         const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
         if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
           const openCount = (app.stateCache.allTasks || []).filter(
@@ -6326,30 +6459,27 @@
       const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
       if (draftBlocker) stagedBlockers.push(draftBlocker);
       const dPlaceEl = document.getElementById("d-place");
-      const taskPlaceCreate = dPlaceEl ? { place: dPlaceEl.value || "inherit" } : {};
-      const taskPlacePatch = dPlaceEl ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" } : {};
       if (mode === "create") {
         const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-        const payload2 = {
+        const payload2 = buildTaskCreatePayload({
           title,
           description,
-          project_id: projVal,
+          projectId: projVal,
           scope: selectEl("d-scope").value,
           priority: selectEl("d-priority").value,
-          ...taskPlaceCreate,
-          due_at: dueVal,
-          defer_until: deferVal,
+          includePlace: !!dPlaceEl,
+          place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
+          dueAt: dueVal,
+          deferUntil: deferVal,
           recurrence: recVal,
-          remind_at: remVal,
+          remindAt: remVal,
           tags: detailState.tags.slice(),
-          client_request_id: clientRequestId,
-          metadata: {
-            notes,
-            checklist: detailState.checklist,
-            checklist_ordered: detailState.checklistOrdered
-          },
+          clientRequestId,
+          notes,
+          checklist: detailState.checklist,
+          checklistOrdered: detailState.checklistOrdered,
           actor: app.activeUser
-        };
+        });
         if (app.isOffline) {
           enqueueAction({
             kind: "create_task",
@@ -6365,7 +6495,30 @@
           if (stagedBlockers.length) {
             await api("/api/tasks/graph", {
               method: "POST",
-              body: JSON.stringify({ ...payload2, blockers: stagedBlockers })
+              body: JSON.stringify(
+                buildTaskGraphCreatePayload(
+                  {
+                    title,
+                    description,
+                    projectId: projVal,
+                    scope: selectEl("d-scope").value,
+                    priority: selectEl("d-priority").value,
+                    includePlace: !!dPlaceEl,
+                    place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
+                    dueAt: dueVal,
+                    deferUntil: deferVal,
+                    recurrence: recVal,
+                    remindAt: remVal,
+                    tags: detailState.tags.slice(),
+                    clientRequestId,
+                    notes,
+                    checklist: detailState.checklist,
+                    checklistOrdered: detailState.checklistOrdered,
+                    actor: app.activeUser
+                  },
+                  stagedBlockers
+                )
+              )
             });
           } else {
             await api("/api/tasks", {
@@ -6429,26 +6582,22 @@
         render();
         return true;
       }
-      const payload = {
+      const payload = buildTaskUpdatePayload({
         title,
         description,
-        project_id: projVal,
-        clear_project: !projVal,
+        projectId: projVal,
         scope: selectEl("d-scope").value,
         priority: selectEl("d-priority").value,
-        ...taskPlacePatch,
-        due_at: dueVal,
-        clear_due_at: !dueVal,
-        defer_until: deferVal,
-        clear_defer_until: !deferVal,
+        hasPlaceField: !!dPlaceEl,
+        place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
+        dueAt: dueVal,
+        deferUntil: deferVal,
         recurrence: recVal,
-        clear_recurrence: !recVal,
-        remind_at: remVal,
-        clear_remind_at: !remVal,
+        remindAt: remVal,
         tags: detailState.tags.slice(),
-        metadata: { notes },
+        notes,
         actor: app.activeUser
-      };
+      });
       await flushPendingChecklistOps();
       if (app.isOffline) {
         enqueueAction({ kind: "update_task", taskId: id, payload });
@@ -8094,14 +8243,14 @@
     }
     const scope = defaultScopeForProject(projectId);
     const tags = Array.from(/* @__PURE__ */ new Set([...app.filterState.tags, ...parsed.tags]));
-    const payload = {
+    const payload = buildTaskCreatePayload({
       title,
-      project_id: projectId,
+      projectId,
       scope,
       priority: "inherit",
       tags: tags.length ? tags : void 0,
       actor: app.activeUser
-    };
+    });
     const savedInputText = inp.value;
     inp.value = "";
     hideQuickAddTagPicker();
@@ -8165,7 +8314,7 @@
     }
   }
   async function clearBlocker(depId) {
-    const payload = { status: "satisfied", satisfied_by: app.activeUser };
+    const payload = buildDependencyResolvePayload({ status: "satisfied", satisfiedBy: app.activeUser });
     try {
       const res = await api(
         `/api/dependencies/${encodeURIComponent(depId)}/resolve`,
@@ -8189,7 +8338,7 @@
     }
   }
   async function moveProject(projectId, newScope) {
-    const payload = { new_scope: newScope, cascade_tasks: "none", actor: app.activeUser };
+    const payload = buildProjectMovePayload({ newScope, cascadeTasks: "none", actor: app.activeUser });
     try {
       await api(`/api/projects/${encodeURIComponent(projectId)}/move`, {
         method: "POST",

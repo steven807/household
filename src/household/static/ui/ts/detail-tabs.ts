@@ -3,6 +3,11 @@
 import { refresh } from "./actions";
 import { sendAgentMessage } from "./agent-live";
 import { closeDetailModal, isDetailDirty, openClearBlockerConfirm, openDirtyExternalActionConfirm } from "./detail-modal";
+import {
+  buildDependencyCreatePayload,
+  buildDependencyUpdatePayload,
+  buildTaskCreatePayload,
+} from "./payloads";
 import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, selectEl, textareaEl } from "./dom";
 import {
   blockerLabelHtml,
@@ -683,7 +688,7 @@ export async function editEmailBlockerQuery(depId: string): Promise<void> {
   try {
     const updated = await api<{ source_query?: string }>(`/api/dependencies/${encodeURIComponent(depId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ source_query: next.trim(), actor: app.activeUser }),
+      body: JSON.stringify(buildDependencyUpdatePayload({ sourceQuery: next.trim(), actor: app.activeUser })),
     });
     b.source_query = updated.source_query || "";
     renderDetailBlockersRows();
@@ -967,27 +972,15 @@ export function askOpenClawForEmailBlocker(): void {
 export function buildPendingBlockerPayload(): PendingBlockerPayload | null {
   const depType = inputEl("b-type").value;
   if (!depType) return null;
-  const payload: PendingBlockerPayload = { dep_type: depType, actor: app.activeUser };
-  if (depType === "task") {
-    if (!detailState.selectedBlockerTaskId) return null;
-    payload.target_task_id = detailState.selectedBlockerTaskId;
-    return payload;
-  }
-  if (depType === "date") {
-    const d = inputEl("b-date").value;
-    if (!d) return null;
-    payload.unlock_at = d;
-    return payload;
-  }
-  if (depType === "email") {
-    const desc = inputEl("b-email-desc").value.trim();
-    const q = inputEl("b-email-query").value.trim();
-    if (!desc && !q) return null;
-    payload.description = desc || `Waiting on email (${q})`;
-    payload.source_query = q;
-    return payload;
-  }
-  return null;
+  const payload = buildDependencyCreatePayload({
+    depType,
+    targetTaskId: depType === "task" ? detailState.selectedBlockerTaskId : null,
+    unlockAt: depType === "date" ? inputEl("b-date").value : null,
+    description: depType === "email" ? inputEl("b-email-desc").value : undefined,
+    sourceQuery: depType === "email" ? inputEl("b-email-query").value : undefined,
+    actor: app.activeUser,
+  });
+  return payload as PendingBlockerPayload | null;
 }
 
 let isSubmittingBlocker = false;
@@ -1050,14 +1043,14 @@ export async function quickCreateBlockerTask(): Promise<void> {
     toast("Creating a new blocker task requires a connection");
     return;
   }
-  const newTaskPayload: Record<string, unknown> = {
+  const newTaskPayload = buildTaskCreatePayload({
     title,
-    project_id: projId,
+    projectId: projId,
     scope: scopeVal,
     priority: priorityVal,
+    place: placeVal || undefined,
     actor: app.activeUser,
-    ...(placeVal ? { place: placeVal } : {}),
-  };
+  });
 
   const btn = maybeButtonEl("b-add-task-btn");
   isSubmittingBlocker = true;

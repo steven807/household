@@ -3,6 +3,13 @@
 import { hasLocalPushSubscription } from "./agent-live";
 import { clearBlocker, refresh, reopenTask, updateProjectField } from "./actions";
 import {
+  buildProjectCreatePayload,
+  buildProjectUpdatePayload,
+  buildTaskCreatePayload,
+  buildTaskGraphCreatePayload,
+  buildTaskUpdatePayload,
+} from "./payloads";
+import {
   blockerPreviewLabel,
   buildPendingBlockerPayload,
   commitPendingTagInput,
@@ -1305,24 +1312,18 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       const scope = selectEl("dp-scope").value;
       const priority = selectEl("dp-priority").value;
       const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
-      const projPlaceCreate: Record<string, unknown> = dpPlaceEl
-        ? { place: dpPlaceEl.value || null }
-        : {};
-      const projPlacePatch: Record<string, unknown> = dpPlaceEl
-        ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value }
-        : {};
       if (mode === "create") {
         const status = selectEl("d-kind").value === "list" ? "list" : "active";
-        const payload = {
+        const payload = buildProjectCreatePayload({
           title,
           description,
           scope,
           priority,
           status,
-          ...projPlaceCreate,
-          metadata: { notes },
+          place: dpPlaceEl ? dpPlaceEl.value || null : undefined,
+          notes,
           actor: app.activeUser,
-        };
+        });
         if (app.isOffline) {
           enqueueAction({ kind: "create_project", payload });
           toast("Project queued offline — will sync when reconnected");
@@ -1363,16 +1364,17 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         return true;
       }
       const status = selectEl("dp-type").value === "list" ? "list" : selectEl("dp-status").value || "active";
-      const payload = {
+      const payload = buildProjectUpdatePayload({
         title,
         description,
         scope,
         priority,
         status,
-        ...projPlacePatch,
-        metadata: { notes },
+        hasPlaceField: !!dpPlaceEl,
+        place: dpPlaceEl ? dpPlaceEl.value || null : null,
+        notes,
         actor: app.activeUser,
-      };
+      });
       const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
       if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
         const openCount = (app.stateCache.allTasks || []).filter(
@@ -1433,34 +1435,27 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
     if (draftBlocker) stagedBlockers.push(draftBlocker);
 
     const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
-    const taskPlaceCreate: Record<string, unknown> = dPlaceEl
-      ? { place: dPlaceEl.value || "inherit" }
-      : {};
-    const taskPlacePatch: Record<string, unknown> = dPlaceEl
-      ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" }
-      : {};
     if (mode === "create") {
       const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-      const payload = {
+      const payload = buildTaskCreatePayload({
         title,
         description,
-        project_id: projVal,
+        projectId: projVal,
         scope: selectEl("d-scope").value,
         priority: selectEl("d-priority").value,
-        ...taskPlaceCreate,
-        due_at: dueVal,
-        defer_until: deferVal,
+        includePlace: !!dPlaceEl,
+        place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
+        dueAt: dueVal,
+        deferUntil: deferVal,
         recurrence: recVal,
-        remind_at: remVal,
+        remindAt: remVal,
         tags: detailState.tags.slice(),
-        client_request_id: clientRequestId,
-        metadata: {
-          notes,
-          checklist: detailState.checklist,
-          checklist_ordered: detailState.checklistOrdered,
-        },
+        clientRequestId,
+        notes,
+        checklist: detailState.checklist,
+        checklistOrdered: detailState.checklistOrdered,
         actor: app.activeUser,
-      };
+      });
       if (app.isOffline) {
         enqueueAction({
           kind: "create_task",
@@ -1476,7 +1471,30 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         if (stagedBlockers.length) {
           await api("/api/tasks/graph", {
             method: "POST",
-            body: JSON.stringify({ ...payload, blockers: stagedBlockers }),
+            body: JSON.stringify(
+              buildTaskGraphCreatePayload(
+                {
+                  title,
+                  description,
+                  projectId: projVal,
+                  scope: selectEl("d-scope").value,
+                  priority: selectEl("d-priority").value,
+                  includePlace: !!dPlaceEl,
+                  place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
+                  dueAt: dueVal,
+                  deferUntil: deferVal,
+                  recurrence: recVal,
+                  remindAt: remVal,
+                  tags: detailState.tags.slice(),
+                  clientRequestId,
+                  notes,
+                  checklist: detailState.checklist,
+                  checklistOrdered: detailState.checklistOrdered,
+                  actor: app.activeUser,
+                },
+                stagedBlockers as unknown as Record<string, unknown>[]
+              )
+            ),
           });
         } else {
           await api("/api/tasks", {
@@ -1544,26 +1562,22 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       return true;
     }
 
-    const payload = {
+    const payload = buildTaskUpdatePayload({
       title,
       description,
-      project_id: projVal,
-      clear_project: !projVal,
+      projectId: projVal,
       scope: selectEl("d-scope").value,
       priority: selectEl("d-priority").value,
-      ...taskPlacePatch,
-      due_at: dueVal,
-      clear_due_at: !dueVal,
-      defer_until: deferVal,
-      clear_defer_until: !deferVal,
+      hasPlaceField: !!dPlaceEl,
+      place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
+      dueAt: dueVal,
+      deferUntil: deferVal,
       recurrence: recVal,
-      clear_recurrence: !recVal,
-      remind_at: remVal,
-      clear_remind_at: !remVal,
+      remindAt: remVal,
       tags: detailState.tags.slice(),
-      metadata: { notes },
+      notes,
       actor: app.activeUser,
-    };
+    });
     // Ensure any in-flight checklist edits finish first so loadedUpdatedAt matches the server
     await flushPendingChecklistOps();
     if (app.isOffline) {
