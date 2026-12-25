@@ -1846,6 +1846,10 @@ class HouseholdEngine:
 
             now_iso = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             rolled_in_place = False
+            recurrence_ended = False
+            next_due: str | None = None
+            next_defer: str | None = None
+            ends_on_raw: str | None = None
 
             if rec is not None and existing["status"] != "done":
                 task_tz = self._resolve_tz_in_conn(conn, existing["scope"])
@@ -1855,6 +1859,15 @@ class HouseholdEngine:
                     completed_on=now.astimezone(task_tz).date(),
                     previous_due_at=existing["due_at"],
                 )
+                ends_on_raw = rec.get("ends_on")
+                if ends_on_raw and date.fromisoformat(next_due[:10]) > date.fromisoformat(
+                    ends_on_raw[:10]
+                ):
+                    recurrence_ended = True
+
+            if rec is not None and existing["status"] != "done" and not recurrence_ended:
+                assert next_due is not None
+                task_tz = self._resolve_tz_in_conn(conn, existing["scope"])
                 next_meta = dict(existing_meta)
                 next_meta["recurrence"] = rec
                 next_meta["last_roll"] = {
@@ -1948,7 +1961,12 @@ class HouseholdEngine:
                     "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
                     (now_iso, f"task:{task_id}", task_id),
                 )
-                self._log(conn, "task", task_id, "completed", actor=actor)
+                details: dict[str, Any] | None = (
+                    {"recurrence_ended": True, "ends_on": ends_on_raw}
+                    if recurrence_ended
+                    else None
+                )
+                self._log(conn, "task", task_id, "completed", actor=actor, details=details)
 
         newly_unblocked: list[TaskDict] = []
         for did in downstream_ids:

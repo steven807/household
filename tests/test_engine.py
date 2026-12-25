@@ -277,6 +277,68 @@ def test_repeating_tasks_schedule_and_after_completion(engine: HouseholdEngine) 
     assert _must(res_final["task"])["status"] == "done"
 
 
+def test_repeating_task_ends_on(engine: HouseholdEngine) -> None:
+    # 1. Invalid ends_on raises ValueError
+    with pytest.raises(ValueError, match="ends_on"):
+        engine.create_task(
+            "Bad end date",
+            scope="Alice",
+            recurrence={"frequency": "daily", "interval": 1, "ends_on": "not-a-date"},
+        )
+
+    # 2. Schedule mode: rolls inclusively on ends_on, then completes permanently past ends_on
+    t = engine.create_task(
+        "Physical therapy",
+        scope="Alice",
+        due_at="2026-12-25",
+        recurrence={
+            "frequency": "weekly",
+            "interval": 1,
+            "mode": "schedule",
+            "lead_days": 0,
+            "ends_on": "2027-01-01",
+        },
+    )
+    assert t["recurrence"] is not None
+    assert t["recurrence"]["ends_on"] == "2027-01-01"
+
+    # Completing Dec 25 -> next due is Jan 1 (== ends_on, inclusive) -> rolls forward
+    r1 = engine.complete_task(t["id"], as_of=datetime(2026, 12, 25, 18, 0, tzinfo=timezone.utc))
+    assert r1["rolled_in_place"] is True
+    nxt = _must(r1["next_occurrence"])
+    assert nxt["due_at"] == "2027-01-01"
+    assert nxt["status"] == "todo"
+
+    # Completing Jan 1 -> next due would be Jan 8 (> ends_on) -> marks done permanently
+    r2 = engine.complete_task(t["id"], as_of=datetime(2027, 1, 1, 18, 0, tzinfo=timezone.utc))
+    assert r2["rolled_in_place"] is False
+    assert r2["next_occurrence"] is None
+    assert _must(r2["task"])["status"] == "done"
+
+    # Reopening the final occurrence restores status=todo with same due_at
+    reopened = engine.reopen_task(t["id"])
+    assert reopened["task"]["status"] == "todo"
+    assert reopened["task"]["due_at"] == "2027-01-01"
+
+    # 3. After-completion mode respects ends_on too
+    t_ac = engine.create_task(
+        "Take antibiotics",
+        scope="Alice",
+        due_at="2026-12-25",
+        recurrence={
+            "frequency": "daily",
+            "interval": 5,
+            "mode": "after_completion",
+            "lead_days": 0,
+            "ends_on": "2026-12-29",
+        },
+    )
+    r_ac = engine.complete_task(t_ac["id"], as_of=datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc))
+    assert r_ac["rolled_in_place"] is False
+    assert r_ac["next_occurrence"] is None
+    assert _must(r_ac["task"])["status"] == "done"
+
+
 def test_delete_task_and_project(engine: HouseholdEngine) -> None:
     p1 = engine.create_project("Temp Project 1")
     t1 = engine.create_task("Keep me", project_id=p1["id"])

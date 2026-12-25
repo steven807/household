@@ -21,6 +21,7 @@ export interface Recurrence {
   interval: number;
   mode: string;
   lead_days: number;
+  ends_on?: string | null;
 }
 
 export interface TaskMetadata {

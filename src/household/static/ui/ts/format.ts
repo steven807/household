@@ -370,6 +370,18 @@ export function repeatBadge(rec: Recurrence | null | undefined): string {
   let label =
     iv === 1 ? single[rec.frequency] || rec.frequency : `Every ${iv} ${shortUnit[rec.frequency] || rec.frequency}`;
   if (rec.mode === "after_completion") label += " · after done";
+  if (rec.ends_on) {
+    const endIso = rec.ends_on.slice(0, 10);
+    const parts = endIso.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(isNaN)) {
+      const d = new Date(parts[0], parts[1] - 1, parts[2]);
+      const sameYear = d.getFullYear() === new Date().getFullYear();
+      const fmt = d.toLocaleDateString([], sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+      label += ` · until ${fmt}`;
+    } else {
+      label += ` · until ${endIso}`;
+    }
+  }
   return `<span class="badge badge-repeat">↻ ${escapeHtml(label)}</span>`;
 }
 
@@ -585,25 +597,32 @@ export function toggleRepeatBox(prefix: string): void {
 export function readRepeatFromForm(prefix: string): Recurrence | null {
   const freq = selectEl(`${prefix}-repeat-freq`).value;
   if (!freq || freq === "none") return null;
-  return {
+  const rec: Recurrence = {
     frequency: freq,
     interval: Math.max(1, parseInt(inputEl(`${prefix}-repeat-interval`).value || "1", 10)),
     mode: selectEl(`${prefix}-repeat-mode`).value || "schedule",
     lead_days: Math.max(0, parseInt(inputEl(`${prefix}-repeat-lead`).value || "0", 10)),
   };
+  const endEl = document.getElementById(`${prefix}-repeat-end`) as HTMLInputElement | null;
+  const endVal = (endEl?.value || "").trim();
+  if (endVal) rec.ends_on = endVal;
+  return rec;
 }
 
 export function writeRepeatToForm(prefix: string, rec: Recurrence | null | undefined): void {
+  const endEl = document.getElementById(`${prefix}-repeat-end`) as HTMLInputElement | null;
   if (!rec || !rec.frequency) {
     selectEl(`${prefix}-repeat-freq`).value = "none";
     inputEl(`${prefix}-repeat-interval`).value = "1";
     selectEl(`${prefix}-repeat-mode`).value = "schedule";
     inputEl(`${prefix}-repeat-lead`).value = "0";
+    if (endEl) endEl.value = "";
   } else {
     selectEl(`${prefix}-repeat-freq`).value = rec.frequency;
     inputEl(`${prefix}-repeat-interval`).value = String(rec.interval || 1);
     selectEl(`${prefix}-repeat-mode`).value = rec.mode || "schedule";
     inputEl(`${prefix}-repeat-lead`).value = String(rec.lead_days || 0);
+    if (endEl) endEl.value = (rec.ends_on || "").slice(0, 10);
   }
   toggleRepeatBox(prefix);
 }

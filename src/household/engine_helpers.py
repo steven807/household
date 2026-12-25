@@ -205,12 +205,22 @@ def normalize_recurrence(value: dict[str, Any] | RecurrenceDict | None) -> Recur
     if lead_days < 0:
         raise ValueError("recurrence.lead_days must be >= 0")
 
-    return {
+    result: RecurrenceDict = {
         "frequency": freq,
         "interval": interval,
         "mode": mode,
         "lead_days": lead_days,
     }
+    raw_ends_on = value.get("ends_on")
+    if raw_ends_on is not None and str(raw_ends_on).strip():
+        ends_str = str(raw_ends_on).strip()
+        try:
+            ends_date = date.fromisoformat(ends_str[:10])
+        except ValueError as exc:
+            raise ValueError("recurrence.ends_on must be an ISO date (YYYY-MM-DD)") from exc
+        result["ends_on"] = ends_date.isoformat()
+
+    return result
 
 
 def _add_recurrence_interval(anchor: date, frequency: str, interval: int) -> date:

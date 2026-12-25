@@ -204,6 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_task_add.add_argument("--repeat-interval", type=int, default=1)
     p_task_add.add_argument("--repeat-mode", choices=["schedule", "after_completion"], default="schedule")
     p_task_add.add_argument("--lead-days", type=int, default=0)
+    p_task_add.add_argument("--repeat-end", dest="repeat_end", help="Optional ISO end date (YYYY-MM-DD) for repeating tasks")
     p_task_add.add_argument("--notes", help="Markdown notes stored in metadata.notes")
     p_task_add.add_argument("--item", dest="checklist", action="append", help="Checklist item (repeatable)")
     p_task_add.add_argument("--ordered", action="store_true", help="Mark checklist as ordered steps (keeps order when checked)")
@@ -236,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_task_upd.add_argument("--repeat-interval", type=int, default=1)
     p_task_upd.add_argument("--repeat-mode", choices=["schedule", "after_completion"], default="schedule")
     p_task_upd.add_argument("--lead-days", type=int, default=0)
+    p_task_upd.add_argument("--repeat-end", dest="repeat_end", help="Optional ISO end date (YYYY-MM-DD) for repeating tasks")
     p_task_upd.add_argument("--notes", help="Markdown notes stored in metadata.notes")
     p_task_upd.add_argument("--tag", dest="tags", action="append", help="Replace tags with these slug(s) (repeatable, or --tag none to clear)")
     p_task_upd.add_argument("--meta", action="append", help="key=value metadata (repeatable)")
@@ -894,6 +896,7 @@ def main(argv: list[str] | None = None) -> int:
                         "interval": args.repeat_interval,
                         "mode": args.repeat_mode,
                         "lead_days": args.lead_days,
+                        **({"ends_on": args.repeat_end} if args.repeat_end else {}),
                     }
                     if args.repeat
                     else None
@@ -939,6 +942,7 @@ def main(argv: list[str] | None = None) -> int:
                         "interval": args.repeat_interval,
                         "mode": args.repeat_mode,
                         "lead_days": args.lead_days,
+                        **({"ends_on": args.repeat_end} if args.repeat_end else {}),
                     }
                     if args.repeat and args.repeat != "none"
                     else None

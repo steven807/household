@@ -41,10 +41,10 @@ def build_skill_data() -> dict[str, Any]:
         "task": {
             "summary": "Manage tasks (add, list, show, update, done, reopen, delete, warnings)",
             "subcommands": {
-                "add": "hh task add <title> [--project ID] [--scope SCOPE] [--description TEXT] [--priority high|medium|low|inherit] [--due DATE] [--defer DATE] [--remind-at ISO] [--repeat daily|weekly|monthly|yearly] [--repeat-interval N] [--repeat-mode schedule|after_completion] [--lead-days N] [--notes MD] [--item TEXT ...] [--ordered] [--tag SLUG ...] [--meta k=v]",
+                "add": "hh task add <title> [--project ID] [--scope SCOPE] [--description TEXT] [--priority high|medium|low|inherit] [--due DATE] [--defer DATE] [--remind-at ISO] [--repeat daily|weekly|monthly|yearly] [--repeat-interval N] [--repeat-mode schedule|after_completion] [--lead-days N] [--repeat-end DATE] [--notes MD] [--item TEXT ...] [--ordered] [--tag SLUG ...] [--meta k=v]",
                 "list": "hh task list [--project ID] [--scope SCOPE] [--include-shared] [--status STATUS] [--tag SLUG] [--blocked]",
                 "show": "hh task show <task_id>",
-                "update": "hh task update <task_id> [--title TEXT] [--description TEXT] [--project ID] [--scope SCOPE] [--status STATUS] [--priority high|medium|low|inherit] [--due DATE] [--defer DATE] [--remind-at ISO|none] [--repeat none|daily|weekly|monthly|yearly] [--notes MD] [--tag SLUG|none ...] [--meta k=v]",
+                "update": "hh task update <task_id> [--title TEXT] [--description TEXT] [--project ID] [--scope SCOPE] [--status STATUS] [--priority high|medium|low|inherit] [--due DATE] [--defer DATE] [--remind-at ISO|none] [--repeat none|daily|weekly|monthly|yearly] [--repeat-end DATE] [--notes MD] [--tag SLUG|none ...] [--meta k=v]",
                 "done": "hh task done <task_id>",
                 "reopen": "hh task reopen <task_id>",
                 "delete": "hh task delete <task_id> [--permanent]",

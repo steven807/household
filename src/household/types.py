@@ -27,6 +27,7 @@ class RecurrenceDict(TypedDict):
     interval: int
     mode: str
     lead_days: int
+    ends_on: NotRequired[str | None]
 
 
 class DependencyDict(TypedDict):
