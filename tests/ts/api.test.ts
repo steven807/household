@@ -59,6 +59,62 @@ describe("api.ts helpers", () => {
     }
   });
 
+  it("formats FastAPI validation error arrays instead of [object Object]", async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock.fn(async () =>
+      new Response(
+        JSON.stringify({
+          detail: [
+            {
+              type: "extra_forbidden",
+              loc: ["body", "clear_place"],
+              msg: "Extra inputs are not permitted",
+            },
+          ],
+        }),
+        {
+          status: 422,
+          headers: { "Content-Type": "application/json" },
+        }
+      )
+    ) as unknown as typeof fetch;
+    try {
+      await assert.rejects(
+        () => api("/api/projects", { method: "POST", body: "{}" }),
+        (err: unknown) => {
+          const e = err as { status?: number; message?: string };
+          return (
+            e.status === 422 &&
+            e.message === "clear_place: Extra inputs are not permitted"
+          );
+        }
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("formats structured object detail payloads instead of [object Object]", async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = mock.fn(async () =>
+      new Response(JSON.stringify({ detail: { message: "Conflict detected" } }), {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+      })
+    ) as unknown as typeof fetch;
+    try {
+      await assert.rejects(
+        () => api("/api/tasks/t-1", { method: "PATCH", body: "{}" }),
+        (err: unknown) => {
+          const e = err as { status?: number; message?: string };
+          return e.status === 409 && e.message === "Conflict detected";
+        }
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
   it("returns parsed JSON on 2xx response", async () => {
     const origFetch = globalThis.fetch;
     globalThis.fetch = mock.fn(async () =>

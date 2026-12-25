@@ -16,6 +16,35 @@ export function isConnectivityError(err: unknown): boolean {
   return status === 502 || status === 503 || status === 504 || status === 0;
 }
 
+function formatErrorDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const obj = item as { loc?: unknown; msg?: unknown };
+          const loc = Array.isArray(obj.loc)
+            ? obj.loc.filter((seg) => seg !== "body").join(".")
+            : "";
+          const msg = typeof obj.msg === "string" ? obj.msg : "";
+          if (loc && msg) return `${loc}: ${msg}`;
+          if (msg) return msg;
+        }
+        return JSON.stringify(item);
+      })
+      .filter(Boolean);
+    return parts.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const obj = detail as { message?: unknown; error?: unknown };
+    if (typeof obj.message === "string") return obj.message;
+    if (typeof obj.error === "string") return obj.error;
+    return JSON.stringify(detail);
+  }
+  return "";
+}
+
 export async function api<T = Record<string, unknown>>(
   path: string,
   opts: RequestInit = {},
@@ -33,9 +62,9 @@ export async function api<T = Record<string, unknown>>(
     });
     if (!res.ok) {
       const errBody = (await res.json().catch(() => ({ detail: res.statusText }))) as {
-        detail?: string;
+        detail?: unknown;
       };
-      const err = new Error(errBody.detail || `HTTP ${res.status}`) as ApiError;
+      const err = new Error(formatErrorDetail(errBody.detail) || `HTTP ${res.status}`) as ApiError;
       err.status = res.status;
       if (res.status === 401 && !path.startsWith("/api/auth/") && unauthorizedHandler) {
         unauthorizedHandler();

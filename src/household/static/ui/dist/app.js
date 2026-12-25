@@ -1679,6 +1679,30 @@
     const status = e.status;
     return status === 502 || status === 503 || status === 504 || status === 0;
   }
+  function formatErrorDetail(detail) {
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      const parts = detail.map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const obj = item;
+          const loc = Array.isArray(obj.loc) ? obj.loc.filter((seg) => seg !== "body").join(".") : "";
+          const msg = typeof obj.msg === "string" ? obj.msg : "";
+          if (loc && msg) return `${loc}: ${msg}`;
+          if (msg) return msg;
+        }
+        return JSON.stringify(item);
+      }).filter(Boolean);
+      return parts.join("; ");
+    }
+    if (detail && typeof detail === "object") {
+      const obj = detail;
+      if (typeof obj.message === "string") return obj.message;
+      if (typeof obj.error === "string") return obj.error;
+      return JSON.stringify(detail);
+    }
+    return "";
+  }
   async function api(path, opts = {}, timeoutMs) {
     const method = String(opts.method || "GET").toUpperCase();
     const effectiveTimeout = timeoutMs ?? (method === "GET" ? 2500 : 1e4);
@@ -1692,7 +1716,7 @@
       });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({ detail: res.statusText }));
-        const err = new Error(errBody.detail || `HTTP ${res.status}`);
+        const err = new Error(formatErrorDetail(errBody.detail) || `HTTP ${res.status}`);
         err.status = res.status;
         if (res.status === 401 && !path.startsWith("/api/auth/") && unauthorizedHandler) {
           unauthorizedHandler();
@@ -6181,6 +6205,7 @@
         const scope = selectEl("dp-scope").value;
         const priority = selectEl("dp-priority").value;
         const dpPlaceEl = document.getElementById("dp-place");
+        const projPlaceCreate = dpPlaceEl ? { place: dpPlaceEl.value || null } : {};
         const projPlacePatch = dpPlaceEl ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value } : {};
         if (mode === "create") {
           const status2 = selectEl("d-kind").value === "list" ? "list" : "active";
@@ -6190,7 +6215,7 @@
             scope,
             priority,
             status: status2,
-            ...projPlacePatch,
+            ...projPlaceCreate,
             metadata: { notes },
             actor: app.activeUser
           };
@@ -6301,6 +6326,7 @@
       const stagedBlockers = detailState.pendingBlockers.map((p) => p.payload);
       if (draftBlocker) stagedBlockers.push(draftBlocker);
       const dPlaceEl = document.getElementById("d-place");
+      const taskPlaceCreate = dPlaceEl ? { place: dPlaceEl.value || "inherit" } : {};
       const taskPlacePatch = dPlaceEl ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" } : {};
       if (mode === "create") {
         const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -6310,7 +6336,7 @@
           project_id: projVal,
           scope: selectEl("d-scope").value,
           priority: selectEl("d-priority").value,
-          ...taskPlacePatch,
+          ...taskPlaceCreate,
           due_at: dueVal,
           defer_until: deferVal,
           recurrence: recVal,

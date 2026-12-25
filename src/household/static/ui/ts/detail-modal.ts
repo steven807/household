@@ -1305,6 +1305,9 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       const scope = selectEl("dp-scope").value;
       const priority = selectEl("dp-priority").value;
       const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
+      const projPlaceCreate: Record<string, unknown> = dpPlaceEl
+        ? { place: dpPlaceEl.value || null }
+        : {};
       const projPlacePatch: Record<string, unknown> = dpPlaceEl
         ? { place: dpPlaceEl.value || null, clear_place: !dpPlaceEl.value }
         : {};
@@ -1316,7 +1319,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
           scope,
           priority,
           status,
-          ...projPlacePatch,
+          ...projPlaceCreate,
           metadata: { notes },
           actor: app.activeUser,
         };
@@ -1430,6 +1433,9 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
     if (draftBlocker) stagedBlockers.push(draftBlocker);
 
     const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+    const taskPlaceCreate: Record<string, unknown> = dPlaceEl
+      ? { place: dPlaceEl.value || "inherit" }
+      : {};
     const taskPlacePatch: Record<string, unknown> = dPlaceEl
       ? { place: dPlaceEl.value || "inherit", clear_place: !dPlaceEl.value || dPlaceEl.value === "inherit" }
       : {};
@@ -1441,7 +1447,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         project_id: projVal,
         scope: selectEl("d-scope").value,
         priority: selectEl("d-priority").value,
-        ...taskPlacePatch,
+        ...taskPlaceCreate,
         due_at: dueVal,
         defer_until: deferVal,
         recurrence: recVal,
