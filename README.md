@@ -55,6 +55,8 @@ tailscale serve --bg 8787
 - **[Administration & Ops Guide](docs/ADMIN.md)** — backups & safe restore, upgrades, managing members/timezones, logs, key rotation, and host migration.
 - **[AI Agent Guide](docs/AGENT.md)** — everyday uses, zero-LLM vs. AI automation, and privacy/safety tips (also browsable in-app).
 - **[AI Agent Installation & Configuration](docs/AGENT_INSTALL.md)** — connecting an existing OpenClaw install, using non-Gemini models (Claude, OpenAI, Ollama, or direct MCP), and customizing tool profiles.
+- **[Connecting External AI Agents](docs/EXTERNAL_AGENTS.md)** — driving Household's REST API from ChatGPT Custom GPT Actions, Antigravity, Claude, or custom scripts using revocable Bearer API tokens, `/api/skill`, `/llms.txt`, and `/openapi.json`.
+- **[Hosting Household for Friends & Family](docs/HOSTING_HOUSEHOLDS.md)** — running isolated per-household instances with HTTPS subdomains, required auth, optional feature flags, and backups.
 - **[Privacy Policy](PRIVACY.md)** — local-first, read-only Gmail data handling policy.
 - **[Contributing](CONTRIBUTING.md)** — local dev setup, tests, and pull request guidelines.
 

@@ -18,6 +18,8 @@ Read only the single doc that matches the task:
 - `docs/CLI.md` — `hh` CLI usage & Docker/Synology invocation.
 - `docs/AGENT.md` — user-facing Agent guide (also served in-app at `/api/docs/agent`).
 - `docs/AGENT_INSTALL.md` — admin Agent setup (existing OpenClaw, non-Gemini models, direct MCP).
+- `docs/EXTERNAL_AGENTS.md` — connecting external AI agents via Bearer API tokens, `/api/skill`, `/llms.txt`, and `/openapi.json`.
+- `docs/HOSTING_HOUSEHOLDS.md` — hosting isolated per-household instances for friends & family (subdomains, auth, feature flags).
 - `docs/USER_GUIDE.md` — complete UI reference (also served in-app at `/api/docs/user-guide`).
 - `docs/WALKTHROUGHS.md` — hands-on guides (also served in-app at `/api/docs/walkthroughs`).
 - `docs/POWER_USER.md` — practical power-user workflows, shortcuts, and CLI/automation tips (also served in-app at `/api/docs/power-user`).
