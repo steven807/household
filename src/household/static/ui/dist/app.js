@@ -2652,7 +2652,7 @@
       if (el) el.style.display = show ? "" : "none";
     };
     setVisible("chat-btn", agentOn);
-    setVisible("b-email-ask-agent-btn", agentOn);
+    setVisible("b-email-ask-agent-btn", agentOn && gmailOn);
     setVisible("b-email-query", gmailOn);
     setVisible("b-email-test-btn", gmailOn);
     if (!gmailOn) {
@@ -4752,8 +4752,8 @@
     );
     const askBtn = maybeButtonEl("b-email-ask-agent-btn");
     if (askBtn) {
-      const agentOn = isFeatureEnabled("agent");
-      askBtn.style.display = agentOn ? "" : "none";
+      const showAskBtn = isFeatureEnabled("agent") && isFeatureEnabled("gmail");
+      askBtn.style.display = showAskBtn ? "" : "none";
       askBtn.disabled = !isSavedTask || app.isOffline;
       askBtn.style.opacity = !isSavedTask || app.isOffline ? "0.55" : "";
       if (!isSavedTask) {

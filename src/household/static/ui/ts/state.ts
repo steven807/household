@@ -177,7 +177,7 @@ export function applyFeatureFlags(): void {
   };
 
   setVisible("chat-btn", agentOn);
-  setVisible("b-email-ask-agent-btn", agentOn);
+  setVisible("b-email-ask-agent-btn", agentOn && gmailOn);
 
   setVisible("b-email-query", gmailOn);
   setVisible("b-email-test-btn", gmailOn);
