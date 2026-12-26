@@ -7518,7 +7518,7 @@
     const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const rows = [
       { key: "Backend", val: backendVal, dot: backendDot },
-      { key: "Agent", val: agentVal, dot: agentDot },
+      ...isFeatureEnabled("agent") ? [{ key: "Agent", val: agentVal, dot: agentDot }] : [],
       { key: "Auth", val: getAuthStatusLabel() },
       { key: "Last sync", val: last },
       { key: "Timezone", val: localTz }

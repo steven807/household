@@ -2,6 +2,8 @@
 
 This guide is a complete reference to the Household web and mobile app. If you're opening Household for the first time and want a quick hands-on tour, start with **[Walkthroughs](WALKTHROUGHS.md)** (*Your First 5 Minutes*, *Working Together as a Household*, *Dependencies & Blockers*, *Shared Checklists*, *Projects & Shared Lists*, *Search, Filters & Views*, and *Dates, Schedules & Repeating Tasks*). For optional AI Agent tips, see the **[Agent Guide](AGENT.md)**.
 
+> **Optional features:** Some features described below — **Agent**, **Gmail / Email blockers**, **Location / Places (Presence)**, and **Push Alerts / Reminders** — are optional and may be hidden if your server does not have them configured or explicitly disables them in `data/household_config.json` (`"features"`).
+
 ---
 
 ## Navigation & Core Views
@@ -98,7 +100,7 @@ Below the quick properties are four tabs:
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
 - **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you clear a blocker anytime with **×** if plans change *(if a prerequisite task's project is put on hold, cancelled, or deleted, a **Waive** button also appears right on the task card)*. Tap any saved task blocker to jump straight up the chain to that prerequisite task.
 - **Date:** Hide/block the task until a specific calendar date (includes a 1-tap **Tomorrow** link).
-- **Email:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you.
+- **Email *(optional, requires Gmail)*:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or — if the Agent is also enabled — tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you. Hidden when Gmail is not configured or disabled.
 
 ### 4. Schedule
 - **Due by:** Set a real deadline (with a **Same as defer** link when a **Defer until** date is set).
