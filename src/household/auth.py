@@ -207,10 +207,15 @@ def enable_web_auth(
     plain = (passphrase or "").strip() or generate_passphrase()
     if len(plain) < 8:
         raise ValueError("Passphrase must be at least 8 characters long.")
+    existing_tokens: list[dict[str, Any]] = []
+    if resolved.exists():
+        existing_cfg = load_auth_config(resolved)
+        if existing_cfg and isinstance(existing_cfg.get("api_tokens"), list):
+            existing_tokens = [t for t in existing_cfg["api_tokens"] if isinstance(t, dict)]
     salt = secrets.token_bytes(16)
     pw_hash = _hash_passphrase(plain, salt)
     signing_secret = secrets.token_bytes(32)
-    data = {
+    data: dict[str, Any] = {
         "enabled": True,
         "trust_tailnet": bool(trust_tailnet),
         "salt_hex": salt.hex(),
@@ -218,6 +223,8 @@ def enable_web_auth(
         "signing_secret_hex": signing_secret.hex(),
         "updated_at": _utc_now_iso(),
     }
+    if existing_tokens:
+        data["api_tokens"] = existing_tokens
     _write_auth_file(resolved, data)
     return (get_web_auth_status(resolved), plain)
 
@@ -259,12 +266,137 @@ def get_web_auth_status(path: Path | None = None) -> dict[str, Any]:
     resolved = (path or get_auth_path()).resolve()
     cfg = load_auth_config(resolved)
     enabled = is_auth_enabled(resolved)
+    tokens = cfg.get("api_tokens") if cfg else None
     return {
         "enabled": enabled,
         "trust_tailnet": bool(cfg.get("trust_tailnet", False)) if cfg else False,
+        "api_token_count": len(tokens) if isinstance(tokens, list) else 0,
         "path": str(resolved),
         "updated_at": cfg.get("updated_at") if cfg else None,
     }
+
+
+def generate_api_token() -> str:
+    """Generate a high-entropy revocable Bearer API token prefixed with ``hh_``."""
+    return f"hh_{secrets.token_urlsafe(24)}"
+
+
+def extract_bearer_token(headers: Mapping[str, str]) -> str | None:
+    """Extract Bearer token from Authorization header, or None if absent/invalid."""
+    lowered = {k.lower(): v for k, v in headers.items()}
+    auth_header = lowered.get("authorization", "").strip()
+    if auth_header.lower().startswith("bearer "):
+        tok = auth_header[7:].strip()
+        if tok:
+            return tok
+    return None
+
+
+def _public_token_record(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(record.get("id", "")),
+        "label": str(record.get("label", "")),
+        "member": record.get("member") or None,
+        "prefix": str(record.get("prefix", "")),
+        "created_at": str(record.get("created_at", "")),
+    }
+
+
+def create_api_token(
+    *,
+    label: str,
+    member: str | None = None,
+    path: Path | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Create a new scrypt-hashed Bearer API token in ``web_auth.json``.
+
+    Returns ``(public_metadata, plaintext_token)``. The plaintext token is only
+    returned once and is never stored on disk.
+    """
+    clean_label = (label or "").strip()
+    if not clean_label:
+        raise ValueError("API token label must not be empty.")
+    resolved = path or get_auth_path()
+    existing = dict(load_auth_config(resolved) or {})
+    tokens = existing.get("api_tokens")
+    token_list: list[dict[str, Any]] = (
+        [dict(t) for t in tokens if isinstance(t, dict)] if isinstance(tokens, list) else []
+    )
+    plain = generate_api_token()
+    salt = secrets.token_bytes(16)
+    tok_hash = _hash_passphrase(plain, salt)
+    tok_id = f"tok-{secrets.token_hex(4)}"
+    record: dict[str, Any] = {
+        "id": tok_id,
+        "label": clean_label,
+        "member": (member or "").strip() or None,
+        "prefix": plain[:10],
+        "salt_hex": salt.hex(),
+        "hash_hex": tok_hash.hex(),
+        "created_at": _utc_now_iso(),
+    }
+    token_list.append(record)
+    existing["api_tokens"] = token_list
+    existing["updated_at"] = _utc_now_iso()
+    _write_auth_file(resolved, existing)
+    return (_public_token_record(record), plain)
+
+
+def list_api_tokens(path: Path | None = None) -> list[dict[str, Any]]:
+    """List safe metadata for all configured API tokens (never hashes or salts)."""
+    cfg = load_auth_config(path)
+    if not cfg:
+        return []
+    tokens = cfg.get("api_tokens")
+    if not isinstance(tokens, list):
+        return []
+    return [_public_token_record(t) for t in tokens if isinstance(t, dict)]
+
+
+def revoke_api_token(token_id: str, path: Path | None = None) -> bool:
+    """Revoke an API token by ID. Returns True if found and removed."""
+    resolved = path or get_auth_path()
+    cfg = load_auth_config(resolved)
+    if not cfg:
+        return False
+    tokens = cfg.get("api_tokens")
+    if not isinstance(tokens, list):
+        return False
+    kept = [t for t in tokens if isinstance(t, dict) and str(t.get("id", "")) != token_id]
+    if len(kept) == len(tokens):
+        return False
+    updated = dict(cfg)
+    updated["api_tokens"] = kept
+    updated["updated_at"] = _utc_now_iso()
+    _write_auth_file(resolved, updated)
+    return True
+
+
+def verify_api_token(cfg: dict[str, Any], token: str | None) -> dict[str, Any] | None:
+    """Verify a Bearer API token against stored scrypt hashes.
+
+    Returns public token metadata on match, or None otherwise.
+    """
+    if not token or not isinstance(token, str) or not token.startswith("hh_"):
+        return None
+    tokens = cfg.get("api_tokens")
+    if not isinstance(tokens, list):
+        return None
+    prefix = token[:10]
+    for record in tokens:
+        if not isinstance(record, dict):
+            continue
+        if str(record.get("prefix", "")) != prefix:
+            continue
+        try:
+            salt = bytes.fromhex(str(record["salt_hex"]))
+            expected = bytes.fromhex(str(record["hash_hex"]))
+        except (KeyError, ValueError):
+            continue
+        actual = _hash_passphrase(token, salt)
+        if hmac.compare_digest(actual, expected):
+            return _public_token_record(record)
+    return None
 
 
 def extract_client_ip(headers: Mapping[str, str], fallback_host: str | None) -> str:

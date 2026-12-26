@@ -18,6 +18,9 @@ from household.auth import (
     enable_web_auth,
     get_web_auth_status,
     rotate_web_auth,
+    create_api_token,
+    list_api_tokens,
+    revoke_api_token,
 )
 from household.backup import DEFAULT_KEEP, list_backups, restore_backup, run_backup
 from household.config import SHARED_SCOPE, get_members, get_project_root
@@ -442,6 +445,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     web_auth_sub.add_parser("disable", help="Disable web auth")
     web_auth_sub.add_parser("status", help="Show web auth status")
+    p_tok_add = web_auth_sub.add_parser("token-add", help="Create a revocable Bearer API token for external agents")
+    p_tok_add.add_argument("--label", required=True, help="Human-readable label (e.g. \"ChatGPT\", \"Claude\")")
+    p_tok_add.add_argument("--member", default=None, help="Optional household member name associated with this token")
+    web_auth_sub.add_parser("token-list", help="List configured Bearer API tokens (without secrets)")
+    p_tok_rev = web_auth_sub.add_parser("token-revoke", help="Revoke a Bearer API token by ID")
+    p_tok_rev.add_argument("token_id", help="Token ID (from `hh web auth token-list`)")
 
     # hh presence
     p_pres = sub.add_parser("presence", help="Inspect presence state and manage Geofency webhook tokens")
@@ -570,7 +579,44 @@ def _handle_web_auth(args: argparse.Namespace) -> int:
             trust = "yes (Tailscale peers skip login)" if status["trust_tailnet"] else "no"
             print(f"Web auth: {state}")
             print(f"Trust tailnet: {trust}")
+            print(f"API tokens: {status.get('api_token_count', 0)}")
             print(f"Config: {status['path']}")
+        return 0
+
+    if action == "token-add":
+        record, plain = create_api_token(label=args.label, member=args.member)
+        if args.json:
+            _print_output({**record, "token": plain}, as_json=True)
+        else:
+            print(f"API token created: {record['id']} ({record['label']})")
+            if record.get("member"):
+                print(f"Member: {record['member']}")
+            print(f"Token: {plain}")
+            print("Save this token now — only its salted scrypt hash is stored on disk.")
+            print("Use with header: Authorization: Bearer " + plain)
+        return 0
+
+    if action == "token-list":
+        tokens = list_api_tokens()
+        if args.json:
+            _print_output(tokens, as_json=True)
+        elif not tokens:
+            print("No API tokens configured.")
+        else:
+            for t in tokens:
+                member_part = f" · member={t['member']}" if t.get("member") else ""
+                print(f"{t['id']}  {t['label']} ({t['prefix']}…){member_part}  created={t['created_at']}")
+        return 0
+
+    if action == "token-revoke":
+        removed = revoke_api_token(args.token_id)
+        if args.json:
+            _print_output({"id": args.token_id, "revoked": removed}, as_json=True)
+        elif removed:
+            print(f"Revoked API token: {args.token_id}")
+        else:
+            print(f"API token not found: {args.token_id}", file=sys.stderr)
+            return 1
         return 0
 
     if action == "enable":

@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from household.auth import (
@@ -26,17 +26,24 @@ from household.auth import (
     SESSION_TTL_SECONDS,
     LoginRateLimiter,
     create_session_token,
+    extract_bearer_token,
     extract_client_ip,
     is_auth_enabled,
     is_trusted_proxy_ip,
     is_trusted_tailnet_request,
     load_auth_config,
+    verify_api_token,
     verify_passphrase,
     verify_session_token,
 )
 from household.config import bootstrap_config_from_env, get_household_config, get_members, resolve_member
 from household.engine import ConflictError, HouseholdEngine
 from household.gmail_client import ReadOnlyGmailClient, build_effective_query
+from household.skill import (
+    build_http_skill_data,
+    render_http_skill_markdown,
+    render_llms_txt_unauthenticated,
+)
 from household.notifications import (
     NotificationService,
     notify_task_assigned,
@@ -474,6 +481,12 @@ def create_app(
         if cfg is None:
             return await call_next(request)
         client_host = request.client.host if request.client else None
+        bearer = extract_bearer_token(request.headers)
+        if bearer is not None:
+            matched_tok = verify_api_token(cfg, bearer)
+            if matched_tok is not None:
+                request.state.api_token = matched_tok
+                return await call_next(request)
         if is_trusted_tailnet_request(cfg, request.headers, client_host=client_host):
             response = await call_next(request)
             valid, should_renew = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
@@ -518,16 +531,21 @@ def create_app(
                 content={"detail": "Authentication configuration unavailable"},
             )
         client_host = request.client.host if request.client else None
+        bearer = extract_bearer_token(request.headers)
+        matched_tok = verify_api_token(cfg, bearer) if bearer is not None else None
+        via_api_token = matched_tok is not None
         via_tailnet = is_trusted_tailnet_request(cfg, request.headers, client_host=client_host)
         valid, should_renew = verify_session_token(cfg, request.cookies.get(SESSION_COOKIE_NAME))
-        authenticated = via_tailnet or valid
+        authenticated = via_api_token or via_tailnet or valid
         resp = JSONResponse({
             "enabled": True,
             "authenticated": authenticated,
             "via_tailnet": via_tailnet,
+            "via_api_token": via_api_token,
+            "api_token_member": matched_tok.get("member") if matched_tok else None,
             "trust_tailnet": bool(cfg.get("trust_tailnet", False)),
         })
-        if via_tailnet and (not valid or should_renew):
+        if via_tailnet and not via_api_token and (not valid or should_renew):
             _set_session_cookie(resp, create_session_token(cfg), request)
         return resp
 
@@ -649,9 +667,50 @@ def create_app(
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    def _public_base_url(request: Request) -> str:
+        """Compute public base URL, honoring forwarded scheme/host only from trusted proxies."""
+        client_host = request.client.host if request.client else None
+        if is_trusted_proxy_ip(client_host):
+            fwd_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+            fwd_host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+            if fwd_proto and fwd_host:
+                return f"{fwd_proto}://{fwd_host}".rstrip("/")
+        return str(request.base_url).rstrip("/")
+
     @app.get("/api/config")
     def api_config() -> dict[str, Any]:
         return get_household_config()
+
+    @app.get("/api/skill")
+    def api_skill(request: Request, format: str = Query(default="markdown")) -> Response:
+        """Dynamic HTTP REST API guide for external AI agents (auth-protected when auth is enabled)."""
+        base_url = _public_base_url(request)
+        cfg = get_household_config()
+        if format.lower() == "json":
+            return JSONResponse(build_http_skill_data(base_url=base_url, config=cfg))
+        md = render_http_skill_markdown(base_url=base_url, config=cfg)
+        return PlainTextResponse(md, media_type="text/markdown; charset=utf-8")
+
+    @app.get("/llms.txt", include_in_schema=False)
+    def llms_txt(request: Request) -> Response:
+        """Standard agent discovery document (privacy-safe stub when auth is enabled and unauthenticated)."""
+        base_url = _public_base_url(request)
+        authenticated = True
+        try:
+            if is_auth_enabled(auth_path):
+                auth_cfg = load_auth_config(auth_path) or {}
+                client_host = request.client.host if request.client else None
+                bearer = extract_bearer_token(request.headers)
+                tok_ok = verify_api_token(auth_cfg, bearer) is not None if bearer else False
+                tn_ok = is_trusted_tailnet_request(auth_cfg, request.headers, client_host=client_host)
+                cookie_ok, _ = verify_session_token(auth_cfg, request.cookies.get(SESSION_COOKIE_NAME))
+                authenticated = tok_ok or tn_ok or cookie_ok
+        except AuthConfigError:
+            authenticated = False
+        if not authenticated:
+            return PlainTextResponse(render_llms_txt_unauthenticated(base_url), media_type="text/plain; charset=utf-8")
+        md = render_http_skill_markdown(base_url=base_url, config=get_household_config())
+        return PlainTextResponse(md, media_type="text/plain; charset=utf-8")
 
     @app.get("/api/version")
     def api_version() -> dict[str, str]:

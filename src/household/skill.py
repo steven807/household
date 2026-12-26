@@ -147,6 +147,9 @@ def build_skill_data() -> dict[str, Any]:
                 "auth_rotate": "hh web auth rotate [--passphrase PASS] [--trust-tailnet|--no-trust-tailnet]",
                 "auth_disable": "hh web auth disable",
                 "auth_status": "hh web auth status",
+                "auth_token_add": "hh web auth token-add --label TEXT [--member NAME]",
+                "auth_token_list": "hh web auth token-list",
+                "auth_token_revoke": "hh web auth token-revoke <token_id>",
             },
         },
         "init": {
@@ -316,3 +319,140 @@ def render_engine_api_markdown(data: dict[str, Any] | None = None) -> str:
         doc_part = f" — {m['doc']}" if m["doc"] else ""
         lines.append(f"- `{m['signature']}`{doc_part}")
     return "\n".join(lines) + "\n"
+
+
+def render_llms_txt_unauthenticated(base_url: str) -> str:
+    """Return a privacy-safe /llms.txt pointer when web auth is enabled and caller is unauthenticated."""
+    base = base_url.rstrip("/")
+    return "\n".join([
+        "# Household REST API",
+        "",
+        "This Household instance requires authentication to view household configuration and data.",
+        "",
+        "## How to Connect an Agent",
+        "1. Obtain a revocable API token (`hh_...`) from the household admin (`hh web auth token-add --label \"My Agent\"`).",
+        "2. Pass it on every API request: `Authorization: Bearer hh_<token>`.",
+        f"3. Fetch the full live agent guide (with members, scopes, and enabled features): `GET {base}/api/skill`",
+        f"4. Fetch the complete OpenAPI schema: `GET {base}/openapi.json`",
+        "",
+    ])
+
+
+def build_http_skill_data(
+    *,
+    base_url: str,
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Build structured HTTP REST API skill metadata for external AI agents."""
+    base = base_url.rstrip("/")
+    features = dict(config.get("features") or {})
+    endpoints: list[dict[str, str]] = [
+        {"method": "GET", "path": "/api/health", "summary": "Health check (public)"},
+        {"method": "GET", "path": "/api/config", "summary": "Members, scopes, places, and enabled features"},
+        {"method": "GET", "path": "/api/next-actions", "summary": "Currently unblocked Next Actions"},
+        {"method": "GET", "path": "/api/projects", "summary": "List projects and lists"},
+        {"method": "POST", "path": "/api/projects", "summary": "Create a project or list (`status: \"list\"`)"},
+        {"method": "PATCH", "path": "/api/projects/{project_id}", "summary": "Update project (supports `clear_place`, `expected_updated_at`)"},
+        {"method": "POST", "path": "/api/projects/{project_id}/move", "summary": "Move project scope (`cascade_tasks: none|all|matching`)"},
+        {"method": "DELETE", "path": "/api/projects/{project_id}", "summary": "Soft-delete project to Trash (`?permanent=true` to purge)"},
+        {"method": "POST", "path": "/api/projects/{project_id}/restore", "summary": "Restore project from Trash"},
+        {"method": "GET", "path": "/api/tasks", "summary": "List tasks (supports `project_id`, `scope`, `status`, `tag`, `blocked`)"},
+        {"method": "POST", "path": "/api/tasks", "summary": "Create task (supports `tags`, `checklist`, `recurrence`, `client_request_id`)"},
+        {"method": "POST", "path": "/api/tasks/graph", "summary": "Atomically create a task with prerequisite blockers"},
+        {"method": "PATCH", "path": "/api/tasks/{task_id}", "summary": "Update task (supports `clear_*` flags, `expected_updated_at`)"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/complete", "summary": "Complete task (rolls repeating tasks in-place unless past `ends_on`)"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/reopen", "summary": "Reopen task (smart undo for repeats & satisfied deps)"},
+        {"method": "DELETE", "path": "/api/tasks/{task_id}", "summary": "Soft-delete task to Trash (`?permanent=true` to purge)"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/restore", "summary": "Restore task from Trash"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/checklist", "summary": "Per-item checklist ops (`add`, `set_done`, `remove`, `rename`, `move`, `set_ordered`, `clear_checked`)"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/explode-checklist", "summary": "Promote checklist into a new project of tasks"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/dependencies", "summary": "Add blocker (`task`, `date`, or `email` when Gmail enabled)"},
+        {"method": "PATCH", "path": "/api/dependencies/{dependency_id}", "summary": "Update blocker metadata or Gmail query"},
+        {"method": "POST", "path": "/api/dependencies/{dependency_id}/resolve", "summary": "Resolve blocker (`satisfied` or `waived`)"},
+        {"method": "GET", "path": "/api/tags", "summary": "List tags with open-task counts"},
+        {"method": "GET", "path": "/api/trash", "summary": "List soft-deleted projects and tasks"},
+        {"method": "POST", "path": "/api/trash/empty", "summary": "Permanently purge Trash"},
+        {"method": "GET", "path": "/api/activity", "summary": "Activity log"},
+    ]
+    if features.get("gmail", True):
+        endpoints.append({
+            "method": "GET",
+            "path": "/api/gmail/test-query",
+            "summary": "Read-only test of a Gmail search query (`?query=...`)",
+        })
+    if features.get("presence", True):
+        endpoints.append({"method": "GET", "path": "/api/presence", "summary": "List member presence states"})
+        endpoints.append({"method": "POST", "path": "/api/presence", "summary": "Set manual member presence override"})
+    if features.get("push", True):
+        endpoints.append({"method": "GET", "path": "/api/notifications", "summary": "Notification history"})
+        endpoints.append({"method": "GET", "path": "/api/settings/digest", "summary": "Read Morning Briefing settings"})
+        endpoints.append({"method": "POST", "path": "/api/settings/digest", "summary": "Update Morning Briefing settings"})
+
+    guardrails = [
+        "Never show internal IDs (e.g. `p-17`, `t-329`) in user-visible text — refer to tasks and projects by human-readable title.",
+        "Always verify writes from the returned JSON payload (fields, counts, tags, checklist, dates, blockers) before reporting success.",
+        "Create models reject unknown fields with HTTP 422 (`extra=\"forbid\"`): never send `clear_*` flags on `POST /api/projects` or `POST /api/tasks` — only on `PATCH`.",
+        "Include `client_request_id` on `POST /api/tasks` or `POST /api/tasks/graph` when retrying to prevent duplicate creation.",
+        "Include `expected_updated_at` on `PATCH` when editing a previously fetched item to avoid overwriting concurrent edits (returns HTTP 409 on conflict).",
+        "Repeating task `recurrence` accepts `{\"frequency\": \"daily|weekly|monthly|yearly\", \"interval\": 1, \"mode\": \"schedule|after_completion\", \"lead_days\": 0, \"ends_on\": \"YYYY-MM-DD\" (optional)}`.",
+    ]
+    if features.get("gmail", True):
+        guardrails.append("Gmail access is strictly read-only — never attempt to send, delete, trash, or label emails.")
+
+    return {
+        "name": "household-http-api",
+        "base_url": base,
+        "openapi_url": f"{base}/openapi.json",
+        "auth": {
+            "header": "Authorization: Bearer hh_<token>",
+            "note": "Use a revocable API token created via `hh web auth token-add`. Never share the household passphrase with external agents.",
+        },
+        "members": config.get("members", []),
+        "shared_scope": config.get("shared_scope", SHARED_SCOPE),
+        "scopes": config.get("scopes", []),
+        "places": config.get("places", []),
+        "features": features,
+        "endpoints": endpoints,
+        "guardrails": guardrails,
+    }
+
+
+def render_http_skill_markdown(
+    *,
+    base_url: str,
+    config: dict[str, Any],
+) -> str:
+    """Render the live HTTP REST API agent guide as concise Markdown."""
+    info = build_http_skill_data(base_url=base_url, config=config)
+    members_str = ", ".join(f"`{m}`" for m in info["members"]) or "(none)"
+    scopes_str = ", ".join(f"`{s}`" for s in info["scopes"]) or f"`{SHARED_SCOPE}`"
+    feats = info["features"]
+    enabled = [k for k, v in feats.items() if v]
+    disabled = [k for k, v in feats.items() if not v]
+
+    lines = [
+        "# Household HTTP REST API — Agent Guide",
+        "",
+        f"- **Base URL:** `{info['base_url']}`",
+        f"- **OpenAPI Schema:** `{info['openapi_url']}`",
+        f"- **Auth Header:** `{info['auth']['header']}`",
+        f"- **Members:** {members_str}",
+        f"- **Scopes:** {scopes_str}",
+        f"- **Enabled features:** {', '.join(f'`{f}`' for f in enabled) or 'none'}",
+    ]
+    if disabled:
+        lines.append(f"- **Disabled features (do not call):** {', '.join(f'`{f}`' for f in disabled)}")
+    if feats.get("presence", True) and info.get("places"):
+        places_str = ", ".join(f"`{p['slug']}` ({p['label']})" for p in info["places"])
+        lines.append(f"- **Places:** {places_str}")
+
+    lines.extend(["", "## Endpoints"])
+    for ep in info["endpoints"]:
+        lines.append(f"- `{ep['method']} {ep['path']}` — {ep['summary']}")
+
+    lines.extend(["", "## Rules & Guardrails"])
+    for g in info["guardrails"]:
+        lines.append(f"- {g}")
+
+    lines.append("")
+    return "\n".join(lines)

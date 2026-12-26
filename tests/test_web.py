@@ -901,6 +901,8 @@ def test_optional_web_auth_middleware_cookies_rate_limit_and_tailnet_trust(
         "enabled": True,
         "authenticated": False,
         "via_tailnet": False,
+        "via_api_token": False,
+        "api_token_member": None,
         "trust_tailnet": True,
     }
     for protected_path in ("/api/tasks", "/api/config", "/api/events"):
@@ -1906,6 +1908,90 @@ console.log("BLOCKED_SORT_OK");
     proc = subprocess.run([node, str(bundle)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert "BLOCKED_SORT_OK" in proc.stdout
+
+
+def test_api_tokens_skill_and_llms_txt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bearer API tokens authenticate /api/*, /api/skill, and /llms.txt without leaking member names."""
+    import json
+
+    from household.auth import (
+        create_api_token,
+        enable_web_auth,
+        list_api_tokens,
+        revoke_api_token,
+        rotate_web_auth,
+    )
+
+    monkeypatch.setenv("HOUSEHOLD_HOME", str(tmp_path))
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    cfg_path = data_dir / "household_config.json"
+    cfg_path.write_text(
+        json.dumps({
+            "members": ["Alice", "Bob"],
+            "features": {"agent": False, "gmail": False, "presence": True, "push": False},
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_path))
+    auth_path = data_dir / "web_auth.json"
+    monkeypatch.setenv("HOUSEHOLD_AUTH_PATH", str(auth_path))
+
+    enable_web_auth(passphrase="correct-horse-battery", trust_tailnet=False, path=auth_path)
+    tok_meta, tok_plain = create_api_token(label="Brother ChatGPT", member="Bob", path=auth_path)
+    assert tok_plain.startswith("hh_")
+    assert "hash_hex" not in tok_meta and "salt_hex" not in tok_meta
+
+    listed = list_api_tokens(auth_path)
+    assert len(listed) == 1 and listed[0]["id"] == tok_meta["id"] and listed[0]["member"] == "Bob"
+
+    # Rotating the passphrase preserves existing API tokens
+    rotate_web_auth(passphrase="new-passphrase-1234", path=auth_path)
+    assert len(list_api_tokens(auth_path)) == 1
+
+    app = create_app(db_path=tmp_path / "api_tok.db", auth_path=auth_path)
+    client = TestClient(app)
+
+    # 1. Unauthenticated: /api/skill is 401; /llms.txt is a privacy-safe stub with NO member names
+    assert client.get("/api/skill").status_code == 401
+    llms_anon = client.get("/llms.txt")
+    assert llms_anon.status_code == 200
+    assert "Authorization: Bearer" in llms_anon.text
+    assert "Alice" not in llms_anon.text and "Bob" not in llms_anon.text
+
+    # 2. Invalid Bearer token is rejected
+    bad_hdr = {"Authorization": "Bearer hh_invalid_token_value"}
+    assert client.get("/api/tasks", headers=bad_hdr).status_code == 401
+    assert client.get("/api/skill", headers=bad_hdr).status_code == 401
+
+    # 3. Valid Bearer token grants access to API, /api/auth/status, /api/skill (md + json), and full /llms.txt
+    hdr = {"Authorization": f"Bearer {tok_plain}"}
+    st = client.get("/api/auth/status", headers=hdr).json()
+    assert st["authenticated"] is True and st["via_api_token"] is True and st["api_token_member"] == "Bob"
+
+    skill_md = client.get("/api/skill", headers=hdr)
+    assert skill_md.status_code == 200
+    assert "Alice" in skill_md.text and "Bob" in skill_md.text
+    assert "/openapi.json" in skill_md.text
+    assert "/api/gmail/test-query" not in skill_md.text
+    assert "/api/presence" in skill_md.text
+
+    skill_json = client.get("/api/skill?format=json", headers=hdr).json()
+    assert skill_json["members"] == ["Alice", "Bob"]
+    assert skill_json["features"] == {"agent": False, "gmail": False, "presence": True, "push": False}
+
+    llms_auth = client.get("/llms.txt", headers=hdr)
+    assert llms_auth.status_code == 200
+    assert "Alice" in llms_auth.text and "Bob" in llms_auth.text
+
+    # 4. Revoking the token immediately cuts off access
+    assert revoke_api_token(tok_meta["id"], path=auth_path) is True
+    assert client.get("/api/tasks", headers=hdr).status_code == 401
+    assert client.get("/api/skill", headers=hdr).status_code == 401
+    assert revoke_api_token(tok_meta["id"], path=auth_path) is False
+
 
 
 
