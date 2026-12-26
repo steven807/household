@@ -20,7 +20,7 @@ import {
   scopeBadge,
 } from "./format";
 import { render, scoreItemSearch } from "./render";
-import { app, openChatSheet, saveCache, saveOutbox, toast } from "./state";
+import { app, isFeatureEnabled, openChatSheet, saveCache, saveOutbox, toast } from "./state";
 import { api, applyOutboxToView, enqueueAction, isConnectivityError, setOffline } from "./sync";
 import type {
   ApiError,
@@ -590,7 +590,8 @@ export function syncBlockerContextControls(): void {
   );
   const askBtn = maybeButtonEl("b-email-ask-agent-btn");
   if (askBtn) {
-    askBtn.style.display = "";
+    const agentOn = isFeatureEnabled("agent");
+    askBtn.style.display = agentOn ? "" : "none";
     askBtn.disabled = !isSavedTask || app.isOffline;
     askBtn.style.opacity = !isSavedTask || app.isOffline ? "0.55" : "";
     if (!isSavedTask) {
@@ -603,6 +604,7 @@ export function syncBlockerContextControls(): void {
   }
   const testBtn = maybeButtonEl("b-email-test-btn");
   if (testBtn) {
+    testBtn.style.display = isFeatureEnabled("gmail") ? "" : "none";
     testBtn.disabled = app.isOffline;
     testBtn.textContent = app.isOffline ? "Offline" : "Test";
   }

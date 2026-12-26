@@ -4752,7 +4752,8 @@
     );
     const askBtn = maybeButtonEl("b-email-ask-agent-btn");
     if (askBtn) {
-      askBtn.style.display = "";
+      const agentOn = isFeatureEnabled("agent");
+      askBtn.style.display = agentOn ? "" : "none";
       askBtn.disabled = !isSavedTask || app.isOffline;
       askBtn.style.opacity = !isSavedTask || app.isOffline ? "0.55" : "";
       if (!isSavedTask) {
@@ -4765,6 +4766,7 @@
     }
     const testBtn = maybeButtonEl("b-email-test-btn");
     if (testBtn) {
+      testBtn.style.display = isFeatureEnabled("gmail") ? "" : "none";
       testBtn.disabled = app.isOffline;
       testBtn.textContent = app.isOffline ? "Offline" : "Test";
     }
