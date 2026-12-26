@@ -583,13 +583,14 @@ def test_configurable_members_and_scopes_api_and_notifications(
     client = TestClient(app)
     r = client.get("/api/config")
     assert r.status_code == 200
-    assert r.json() == {
-        "members": ["Alice", "Bob", "Carol"],
-        "shared_scope": "Shared",
-        "scopes": ["Alice", "Bob", "Carol", "Shared"],
-        "admin": "Bob",
-        "places": [{"slug": "home", "label": "Home"}],
-    }
+    body = r.json()
+    assert body["members"] == ["Alice", "Bob", "Carol"]
+    assert body["shared_scope"] == "Shared"
+    assert body["scopes"] == ["Alice", "Bob", "Carol", "Shared"]
+    assert body["admin"] == "Bob"
+    assert body["places"] == [{"slug": "home", "label": "Home"}]
+    assert set(body["features"].keys()) == {"agent", "gmail", "presence", "push"}
+    assert all(isinstance(v, bool) for v in body["features"].values())
     assert default_scope_for_actor("alice") == "Alice"
     assert default_scope_for_actor("unknown") == "Shared"
     assert default_scope_for_actor(None) == "Shared"
@@ -602,6 +603,65 @@ def test_configurable_members_and_scopes_api_and_notifications(
     assert cfg1["members"] == ["Solo"]
     assert cfg1["scopes"] == ["Solo", "Shared"]
     assert cfg1["admin"] == "Solo"
+
+
+def test_api_config_features_detection_and_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """/api/config advertises optional backend features and respects config overrides."""
+    import json
+
+    from household.config import get_household_config
+
+    monkeypatch.setenv("HOUSEHOLD_HOME", str(tmp_path))
+    monkeypatch.setenv("OPENCLAW_BIN", "nonexistent-openclaw-binary-for-test")
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    cfg_path = data_dir / "household_config.json"
+    monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(cfg_path))
+    cfg_path.write_text(json.dumps({"members": ["Alice"]}), encoding="utf-8")
+
+    # 1. Nothing configured -> all optional features are false
+    cfg = get_household_config()
+    assert cfg["features"] == {
+        "agent": False,
+        "gmail": False,
+        "presence": False,
+        "push": False,
+    }
+
+    # 2. Adding config artifacts enables gmail, presence, and push automatically
+    (data_dir / "gmail_credentials.json").write_text("{}", encoding="utf-8")
+    (data_dir / "webhooks.json").write_text("{}", encoding="utf-8")
+    (data_dir / "vapid_keys.json").write_text("{}", encoding="utf-8")
+    cfg = get_household_config()
+    assert cfg["features"] == {
+        "agent": False,
+        "gmail": True,
+        "presence": True,
+        "push": True,
+    }
+
+    # 3. Explicit overrides in household_config.json["features"] win (easy testing/opt-out)
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "members": ["Alice"],
+                "features": {"agent": True, "gmail": False, "presence": False, "push": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+    app = create_app(db_path=tmp_path / "feat.db")
+    client = TestClient(app)
+    r = client.get("/api/config")
+    assert r.status_code == 200
+    assert r.json()["features"] == {
+        "agent": True,
+        "gmail": False,
+        "presence": False,
+        "push": False,
+    }
 
     # 3. Missing config file raises RuntimeError (no hardcoded fallback)
     monkeypatch.setenv("HOUSEHOLD_CONFIG_PATH", str(tmp_path / "does_not_exist.json"))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,43 @@ def get_places() -> list[dict[str, str]]:
     return out or [{"slug": "home", "label": "Home"}]
 
 
+FEATURE_NAMES: tuple[str, ...] = ("agent", "gmail", "presence", "push")
+
+
+def get_features() -> dict[str, bool]:
+    """Return resolved optional feature flags (`agent`, `gmail`, `presence`, `push`).
+
+    Auto-detects each feature from local configuration/binaries and applies any
+    explicit boolean overrides from ``household_config.json["features"]``.
+    """
+    data_dir = get_project_root() / "data"
+    raw = _load_file_config()
+
+    openclaw_bin = os.environ.get("OPENCLAW_BIN", "openclaw")
+    gmail_configured = (data_dir / "gmail_credentials.json").exists() or any(
+        data_dir.glob("gmail_token*.json")
+    )
+    raw_places = raw.get("places")
+    has_explicit_places = isinstance(raw_places, list) and len(raw_places) > 0
+    presence_configured = (data_dir / "webhooks.json").exists() or has_explicit_places
+    push_configured = (data_dir / "vapid_keys.json").exists()
+
+    detected: dict[str, bool] = {
+        "agent": bool(shutil.which(openclaw_bin)),
+        "gmail": gmail_configured,
+        "presence": presence_configured,
+        "push": push_configured,
+    }
+
+    overrides = raw.get("features")
+    if isinstance(overrides, dict):
+        for name in FEATURE_NAMES:
+            if isinstance(overrides.get(name), bool):
+                detected[name] = overrides[name]
+
+    return detected
+
+
 def get_household_config() -> dict[str, Any]:
     """Return the resolved household configuration dictionary for API/PWA consumers."""
     members = get_members()
@@ -185,6 +223,7 @@ def get_household_config() -> dict[str, Any]:
         "scopes": list(scopes),
         "admin": admin,
         "places": get_places(),
+        "features": get_features(),
     }
 
 

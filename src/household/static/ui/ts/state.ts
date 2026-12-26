@@ -13,6 +13,7 @@ import type {
   ChatMessage,
   FilterState,
   HouseholdConfig,
+  HouseholdFeatures,
   OutboxItem,
   PlaceConfig,
   PresenceEntry,
@@ -158,7 +159,50 @@ export function scopeOptionsHtml(selectedScope: string): string {
     .join("");
 }
 
+export function isFeatureEnabled(name: keyof HouseholdFeatures): boolean {
+  const feats = app.householdConfig && app.householdConfig.features;
+  if (!feats || typeof feats[name] !== "boolean") return true;
+  return feats[name] !== false;
+}
+
+export function applyFeatureFlags(): void {
+  const agentOn = isFeatureEnabled("agent");
+  const gmailOn = isFeatureEnabled("gmail");
+  const presenceOn = isFeatureEnabled("presence");
+  const pushOn = isFeatureEnabled("push");
+
+  const setVisible = (id: string, show: boolean): void => {
+    const el = maybeById(id);
+    if (el) el.style.display = show ? "" : "none";
+  };
+
+  setVisible("chat-btn", agentOn);
+  setVisible("b-email-ask-agent-btn", agentOn);
+
+  setVisible("b-email-query", gmailOn);
+  setVisible("b-email-test-btn", gmailOn);
+  if (!gmailOn) {
+    const testRes = maybeById("b-email-test-result");
+    if (testRes) testRes.style.display = "none";
+  }
+
+  setVisible("prefs-places-group", presenceOn);
+  setVisible("dp-place-wrap", presenceOn);
+  setVisible("d-place-wrap", presenceOn);
+
+  setVisible("d-remind-wrap", pushOn);
+  const alertsTab = document.querySelector<HTMLButtonElement>('.prefs-tabs .detail-tab[data-ptab="alerts"]');
+  if (alertsTab) alertsTab.style.display = pushOn ? "" : "none";
+  const prefsTabs = document.querySelector<HTMLElement>(".prefs-tabs");
+  if (prefsTabs) prefsTabs.style.gridTemplateColumns = pushOn ? "repeat(4, 1fr)" : "repeat(3, 1fr)";
+  if (!pushOn && alertsTab?.classList.contains("active")) {
+    const generalTab = document.querySelector<HTMLButtonElement>('.prefs-tabs .detail-tab[data-ptab="general"]');
+    if (generalTab) generalTab.click();
+  }
+}
+
 export function applyHouseholdConfig(): void {
+  applyFeatureFlags();
   const members = getConfiguredMembers();
   if (!members.length) return;
   const userField = maybeById("prefs-user-field");

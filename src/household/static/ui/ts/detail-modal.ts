@@ -42,7 +42,7 @@ import {
   writeRepeatToForm,
 } from "./format";
 import { openProjectTasks, render } from "./render";
-import { app, getConfiguredPlaces, getSharedScopeName, hasActiveFilter, placeLabel, saveOutbox, toast } from "./state";
+import { app, getConfiguredPlaces, getSharedScopeName, hasActiveFilter, isFeatureEnabled, placeLabel, saveOutbox, toast } from "./state";
 import { api, applyOutboxToView, enqueueAction, isConnectivityError, setOffline } from "./sync";
 import type { ApiError, Project, Task } from "./types";
 
@@ -108,8 +108,12 @@ function syncOpenProjectBtn(): void {
 function syncListItemChrome(isListItem: boolean): void {
   const deferWrap = maybeById("d-defer-wrap");
   const placeWrap = maybeById("d-place-wrap");
+  const presenceOn = isFeatureEnabled("presence");
   if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
-  if (placeWrap) placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
+  if (placeWrap) {
+    placeWrap.style.display = presenceOn ? "" : "none";
+    placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
+  }
   const projLabel = document.querySelector<HTMLLabelElement>('label[for="d-project"]');
   if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
   syncOpenProjectBtn();

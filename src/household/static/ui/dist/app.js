@@ -2637,7 +2637,43 @@
       (s) => `<option value="${escapeHtml(s)}" ${selectedScope && s.toLowerCase() === selectedScope.toLowerCase() ? "selected" : ""}>${escapeHtml(s)}</option>`
     ).join("");
   }
+  function isFeatureEnabled(name) {
+    const feats = app.householdConfig && app.householdConfig.features;
+    if (!feats || typeof feats[name] !== "boolean") return true;
+    return feats[name] !== false;
+  }
+  function applyFeatureFlags() {
+    const agentOn = isFeatureEnabled("agent");
+    const gmailOn = isFeatureEnabled("gmail");
+    const presenceOn = isFeatureEnabled("presence");
+    const pushOn = isFeatureEnabled("push");
+    const setVisible = (id, show) => {
+      const el = maybeById(id);
+      if (el) el.style.display = show ? "" : "none";
+    };
+    setVisible("chat-btn", agentOn);
+    setVisible("b-email-ask-agent-btn", agentOn);
+    setVisible("b-email-query", gmailOn);
+    setVisible("b-email-test-btn", gmailOn);
+    if (!gmailOn) {
+      const testRes = maybeById("b-email-test-result");
+      if (testRes) testRes.style.display = "none";
+    }
+    setVisible("prefs-places-group", presenceOn);
+    setVisible("dp-place-wrap", presenceOn);
+    setVisible("d-place-wrap", presenceOn);
+    setVisible("d-remind-wrap", pushOn);
+    const alertsTab = document.querySelector('.prefs-tabs .detail-tab[data-ptab="alerts"]');
+    if (alertsTab) alertsTab.style.display = pushOn ? "" : "none";
+    const prefsTabs = document.querySelector(".prefs-tabs");
+    if (prefsTabs) prefsTabs.style.gridTemplateColumns = pushOn ? "repeat(4, 1fr)" : "repeat(3, 1fr)";
+    if (!pushOn && alertsTab?.classList.contains("active")) {
+      const generalTab = document.querySelector('.prefs-tabs .detail-tab[data-ptab="general"]');
+      if (generalTab) generalTab.click();
+    }
+  }
   function applyHouseholdConfig() {
+    applyFeatureFlags();
     const members = getConfiguredMembers();
     if (!members.length) return;
     const userField = maybeById("prefs-user-field");
@@ -5292,8 +5328,12 @@
   function syncListItemChrome(isListItem) {
     const deferWrap = maybeById("d-defer-wrap");
     const placeWrap = maybeById("d-place-wrap");
+    const presenceOn = isFeatureEnabled("presence");
     if (deferWrap) deferWrap.style.display = isListItem ? "none" : "block";
-    if (placeWrap) placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
+    if (placeWrap) {
+      placeWrap.style.display = presenceOn ? "" : "none";
+      placeWrap.style.gridColumn = isListItem ? "1 / -1" : "";
+    }
     const projLabel = document.querySelector('label[for="d-project"]');
     if (projLabel) projLabel.textContent = isListItem ? "List" : "Project / List";
     syncOpenProjectBtn();

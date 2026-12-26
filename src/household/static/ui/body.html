@@ -146,7 +146,7 @@
             </div>
           </div>
 
-          <div class="prefs-group">
+          <div id="prefs-places-group" class="prefs-group">
             <div class="prefs-group-label">Location / Places</div>
             <div class="prefs-card">
               <div id="prefs-places-status-list" class="prefs-place-list"></div>
@@ -645,7 +645,7 @@
               </div>
               <input id="d-due" type="date" oninput="onDetailDueChange()" onchange="onDetailDueChange()" />
             </div>
-            <div class="field">
+            <div id="d-remind-wrap" class="field">
               <label for="d-remind">Remind me at</label>
               <input id="d-remind" type="datetime-local" oninput="onDetailRemindChange()" onchange="onDetailRemindChange()" />
               <div id="d-remind-warn" style="display:none;margin-top:6px;padding:7px 9px;border-radius:8px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);font-size:12px;line-height:1.35;">

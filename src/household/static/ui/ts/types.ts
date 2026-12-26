@@ -167,12 +167,20 @@ export interface PresenceEntry {
   updated_at: string;
 }
 
+export interface HouseholdFeatures {
+  agent?: boolean;
+  gmail?: boolean;
+  presence?: boolean;
+  push?: boolean;
+}
+
 export interface HouseholdConfig {
   members: string[];
   shared_scope: string;
   scopes: string[];
   admin: string;
   places?: PlaceConfig[];
+  features?: HouseholdFeatures;
 }
 
 export interface FilterState {
