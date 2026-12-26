@@ -2653,9 +2653,20 @@
     };
     setVisible("chat-btn", agentOn);
     setVisible("b-email-ask-agent-btn", agentOn && gmailOn);
-    setVisible("b-email-query", gmailOn);
-    setVisible("b-email-test-btn", gmailOn);
+    const emailBlockerTab = document.querySelector('#b-type-seg .detail-tab[data-btype="email"]');
+    if (emailBlockerTab) emailBlockerTab.style.display = gmailOn ? "" : "none";
+    const bTypeSeg = maybeById("b-type-seg");
+    if (bTypeSeg) bTypeSeg.style.gridTemplateColumns = gmailOn ? "repeat(3, 1fr)" : "repeat(2, 1fr)";
     if (!gmailOn) {
+      setVisible("b-email-wrap", false);
+      const bTypeInp = maybeById("b-type");
+      if (bTypeInp && bTypeInp.value === "email") {
+        bTypeInp.value = "task";
+        setVisible("b-task-wrap", true);
+        document.querySelectorAll("#b-type-seg .detail-tab").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.btype === "task");
+        });
+      }
       const testRes = maybeById("b-email-test-result");
       if (testRes) testRes.style.display = "none";
     }
@@ -4774,7 +4785,8 @@
     if (blockerHint) blockerHint.style.display = isSavedTask ? "block" : "none";
   }
   function setBlockerType(type) {
-    const t = type || "task";
+    const req = type || "task";
+    const t = req === "email" && !isFeatureEnabled("gmail") ? "task" : req;
     inputEl("b-type").value = t;
     document.querySelectorAll("#b-type-seg .detail-tab").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.btype === t);

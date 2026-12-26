@@ -613,7 +613,8 @@ export function syncBlockerContextControls(): void {
 }
 
 export function setBlockerType(type: string): void {
-  const t = type || "task";
+  const req = type || "task";
+  const t = req === "email" && !isFeatureEnabled("gmail") ? "task" : req;
   inputEl("b-type").value = t;
   document.querySelectorAll<HTMLButtonElement>("#b-type-seg .detail-tab").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.btype === t);

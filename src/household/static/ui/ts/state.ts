@@ -179,9 +179,20 @@ export function applyFeatureFlags(): void {
   setVisible("chat-btn", agentOn);
   setVisible("b-email-ask-agent-btn", agentOn && gmailOn);
 
-  setVisible("b-email-query", gmailOn);
-  setVisible("b-email-test-btn", gmailOn);
+  const emailBlockerTab = document.querySelector<HTMLButtonElement>('#b-type-seg .detail-tab[data-btype="email"]');
+  if (emailBlockerTab) emailBlockerTab.style.display = gmailOn ? "" : "none";
+  const bTypeSeg = maybeById("b-type-seg");
+  if (bTypeSeg) bTypeSeg.style.gridTemplateColumns = gmailOn ? "repeat(3, 1fr)" : "repeat(2, 1fr)";
   if (!gmailOn) {
+    setVisible("b-email-wrap", false);
+    const bTypeInp = maybeById("b-type") as HTMLInputElement | null;
+    if (bTypeInp && bTypeInp.value === "email") {
+      bTypeInp.value = "task";
+      setVisible("b-task-wrap", true);
+      document.querySelectorAll<HTMLButtonElement>("#b-type-seg .detail-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.btype === "task");
+      });
+    }
     const testRes = maybeById("b-email-test-result");
     if (testRes) testRes.style.display = "none";
   }
