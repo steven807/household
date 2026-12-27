@@ -39,6 +39,7 @@ export function cloneFilterState(filter: FilterState): FilterState {
     blockedOnly: Boolean(filter.blockedOnly),
     upcoming: Boolean(filter.upcoming),
     showLater: Boolean(filter.showLater),
+    scope: typeof filter.scope === "string" && filter.scope.trim() ? filter.scope.trim() : null,
   };
 }
 
@@ -50,7 +51,8 @@ export function hasActiveFilterCriteria(filter: FilterState): boolean {
       filter.includeDone ||
       filter.blockedOnly ||
       filter.upcoming ||
-      filter.showLater
+      filter.showLater ||
+      (typeof filter.scope === "string" && filter.scope.trim().length > 0)
   );
 }
 
@@ -69,7 +71,8 @@ export function normalizeNavSnapshot(snap: NavSnapshot): NavSnapshot {
     filter.includeDone ||
     filter.blockedOnly ||
     filter.upcoming ||
-    filter.showLater;
+    filter.showLater ||
+    Boolean(filter.scope);
   filter.query = trimmedQuery;
   filter.open = hasFilter;
   if (!filter.upcoming) {
@@ -117,6 +120,7 @@ export function navSnapshotsEqual(a: NavSnapshot, b: NavSnapshot): boolean {
     fa.blockedOnly !== fb.blockedOnly ||
     fa.upcoming !== fb.upcoming ||
     fa.showLater !== fb.showLater ||
+    fa.scope !== fb.scope ||
     fa.tags.length !== fb.tags.length
   ) {
     return false;

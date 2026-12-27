@@ -22,6 +22,7 @@ function emptyFilter(): FilterState {
     blockedOnly: false,
     upcoming: false,
     showLater: false,
+    scope: null,
   };
 }
 
@@ -100,6 +101,13 @@ describe("history.ts helpers", () => {
     assert.equal(navSnapshotsEqual(a, b), true);
     assert.equal(navSnapshotsEqual(a, c), false);
     assert.equal(navSnapshotsEqual(a, d), false);
+    assert.equal(
+      navSnapshotsEqual(
+        { hhNav: true, tab: "next", filter: { ...emptyFilter(), open: true, scope: "Judith" } },
+        { hhNav: true, tab: "next", filter: { ...emptyFilter(), open: true, scope: "Steven" } }
+      ),
+      false
+    );
   });
 
   it("supports Back and Forward across tabs and project/filter views without duplicates", () => {

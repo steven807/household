@@ -32,7 +32,15 @@ import {
   type ProjectTaskCounts,
   sortProjects,
 } from "./projects";
-import { app, defaultFilterState, getViewerPresence, hasActiveFilter, placeLabel } from "./state";
+import {
+  app,
+  defaultFilterState,
+  getConfiguredMembers,
+  getSharedScopeName,
+  getViewerPresence,
+  hasActiveFilter,
+  placeLabel,
+} from "./state";
 import { applyOutboxToView } from "./sync";
 import type { Project, Task } from "./types";
 
@@ -439,8 +447,18 @@ export function render(): void {
     replaceNavState();
   }
 
+  const matchSearchScope = (item: { scope?: string }): boolean => {
+    const selected = app.filterState.scope;
+    if (selected) {
+      return (item.scope || "").toLowerCase() === selected.toLowerCase();
+    }
+    if (searchGroups.length > 0) return true;
+    if (!activeProj) return matchScope(item);
+    return !app.personalOnly || matchScope(item);
+  };
+
   const taskMatches = (t: Task): boolean => {
-    if ((app.personalOnly || !activeProj) && !matchScope(t)) return false;
+    if (!matchSearchScope(t)) return false;
     if (activeProj && t.project_id !== activeProj.id) return false;
     if (app.filterState.tags.length) {
       const tTags = getTaskTags(t);
@@ -556,7 +574,7 @@ export function render(): void {
       ) {
         const projSnippets = new Map<string, string>();
         const matchedProjs = projList.filter((p) => {
-          if (!matchScope(p)) return false;
+          if (!matchSearchScope(p)) return false;
           const notes = (p.metadata && p.metadata.notes) || "";
           const res = scoreItemSearch(searchGroups, [
             { text: p.id, weight: 120, isTitle: true, isId: true },
@@ -829,6 +847,7 @@ export function syncFilterBarUI(
   const blockedBtn = maybeById("filter-blocked-btn");
   const doneBtn = maybeById("filter-done-btn");
   const personalBtn = maybeById("filter-personal-btn");
+  const scopePicker = maybeById("filter-scope-picker");
   const picker = maybeById("filter-tag-picker");
   if (!bar) return;
 
@@ -844,6 +863,12 @@ export function syncFilterBarUI(
     const label = proj ? proj.title : app.filterState.projectId;
     chipHtml.push(
       `<button type="button" class="filter-chip" data-action="remove-project-filter" data-stop aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
+    );
+  }
+  if (app.filterState.scope) {
+    const label = app.filterState.scope;
+    chipHtml.push(
+      `<button type="button" class="filter-chip" data-action="remove-scope-filter" data-stop aria-label="Remove who filter" title="Tap to remove"><span>Who: ${escapeHtml(label)}</span><span class="filter-chip-close" aria-hidden="true">×</span></button>`
     );
   }
   for (const slug of app.filterState.tags) {
@@ -874,6 +899,39 @@ export function syncFilterBarUI(
     personalBtn.classList.toggle("active", Boolean(app.personalOnly));
   }
   if (actionsRow) actionsRow.style.display = "";
+
+  // Show Who filter pills from household config so Find can search all scopes or narrow to one
+  if (scopePicker) {
+    const cfgScopes = Array.isArray(app.householdConfig.scopes) ? app.householdConfig.scopes : [];
+    const members = getConfiguredMembers();
+    const shared = getSharedScopeName();
+    const scopeOptions = cfgScopes.length ? cfgScopes : [...members, ...(shared ? [shared] : [])];
+    const uniqueScopes: string[] = [];
+    const seen = new Set<string>();
+    for (const s of scopeOptions) {
+      const clean = (s || "").trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
+      uniqueScopes.push(clean);
+    }
+    if (uniqueScopes.length > 1) {
+      const activeScope = (app.filterState.scope || "").toLowerCase();
+      scopePicker.innerHTML =
+        `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Who</span>` +
+        `<button type="button" class="tag-sug-btn${!activeScope ? " active" : ""}" data-action="set-scope-filter" data-scope="">All</button>` +
+        uniqueScopes
+          .map((s) => {
+            const active = activeScope === s.toLowerCase();
+            return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" data-action="set-scope-filter" data-scope="${escapeHtml(s)}">${escapeHtml(s)}</button>`;
+          })
+          .join("");
+      scopePicker.classList.add("open");
+    } else {
+      scopePicker.classList.remove("open");
+      scopePicker.innerHTML = "";
+    }
+  }
 
   // Show #tag pills matching the current view (count > 0), keeping selected tags highlighted in-place
   if (picker) {
@@ -961,6 +1019,11 @@ export function handleFilterInputKeydown(e: KeyboardEvent): void {
       syncTabHighlights();
       render();
       pushNavState();
+    } else if (app.filterState.scope) {
+      app.filterState.scope = null;
+      syncTabHighlights();
+      render();
+      pushNavState();
     } else if (app.filterState.includeDone) {
       app.filterState.includeDone = false;
       syncTabHighlights();
@@ -1041,6 +1104,25 @@ export function toggleFilterShowLater(): void {
 
 export function removeProjectFilter(): void {
   app.filterState.projectId = null;
+  if (!hasActiveFilter()) app.filterState.open = false;
+  syncTabHighlights();
+  render();
+  pushNavState();
+}
+
+export function setScopeFilter(scope: string | null): void {
+  const clean = (scope || "").trim();
+  const next =
+    clean && (app.filterState.scope || "").toLowerCase() !== clean.toLowerCase() ? clean : null;
+  app.filterState.scope = next;
+  app.filterState.open = true;
+  syncTabHighlights();
+  render();
+  pushNavState();
+}
+
+export function removeScopeFilter(): void {
+  app.filterState.scope = null;
   if (!hasActiveFilter()) app.filterState.open = false;
   syncTabHighlights();
   render();

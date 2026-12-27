@@ -1828,13 +1828,14 @@
       includeDone: Boolean(filter.includeDone),
       blockedOnly: Boolean(filter.blockedOnly),
       upcoming: Boolean(filter.upcoming),
-      showLater: Boolean(filter.showLater)
+      showLater: Boolean(filter.showLater),
+      scope: typeof filter.scope === "string" && filter.scope.trim() ? filter.scope.trim() : null
     };
   }
   function normalizeNavSnapshot(snap) {
     const filter = cloneFilterState(snap.filter);
     const trimmedQuery = filter.query.trim();
-    const hasFilter = Boolean(filter.projectId) || filter.tags.length > 0 || trimmedQuery.length > 0 || filter.includeDone || filter.blockedOnly || filter.upcoming || filter.showLater;
+    const hasFilter = Boolean(filter.projectId) || filter.tags.length > 0 || trimmedQuery.length > 0 || filter.includeDone || filter.blockedOnly || filter.upcoming || filter.showLater || Boolean(filter.scope);
     filter.query = trimmedQuery;
     filter.open = hasFilter;
     if (!filter.upcoming) {
@@ -1870,7 +1871,7 @@
     if (na.tab !== nb.tab) return false;
     const fa = na.filter;
     const fb = nb.filter;
-    if (fa.open !== fb.open || fa.projectId !== fb.projectId || fa.query !== fb.query || fa.includeDone !== fb.includeDone || fa.blockedOnly !== fb.blockedOnly || fa.upcoming !== fb.upcoming || fa.showLater !== fb.showLater || fa.tags.length !== fb.tags.length) {
+    if (fa.open !== fb.open || fa.projectId !== fb.projectId || fa.query !== fb.query || fa.includeDone !== fb.includeDone || fa.blockedOnly !== fb.blockedOnly || fa.upcoming !== fb.upcoming || fa.showLater !== fb.showLater || fa.scope !== fb.scope || fa.tags.length !== fb.tags.length) {
       return false;
     }
     for (let i = 0; i < fa.tags.length; i++) {
@@ -2783,7 +2784,8 @@
       includeDone: false,
       blockedOnly: false,
       upcoming: false,
-      showLater: false
+      showLater: false,
+      scope: null
     };
   }
   var initialConfig = loadJson(CONFIG_KEY, {
@@ -2962,7 +2964,7 @@
   }
   function hasActiveFilter() {
     return Boolean(
-      app.filterState.projectId || app.filterState.tags.length || app.filterState.query.trim() || app.filterState.upcoming || app.filterState.blockedOnly || app.filterState.includeDone
+      app.filterState.projectId || app.filterState.tags.length || app.filterState.query.trim() || app.filterState.upcoming || app.filterState.blockedOnly || app.filterState.includeDone || app.filterState.scope
     );
   }
   function saveChatHistory() {
@@ -3422,8 +3424,17 @@
       app.filterState.projectId = null;
       replaceNavState();
     }
+    const matchSearchScope = (item) => {
+      const selected = app.filterState.scope;
+      if (selected) {
+        return (item.scope || "").toLowerCase() === selected.toLowerCase();
+      }
+      if (searchGroups.length > 0) return true;
+      if (!activeProj) return matchScope(item);
+      return !app.personalOnly || matchScope(item);
+    };
     const taskMatches = (t) => {
-      if ((app.personalOnly || !activeProj) && !matchScope(t)) return false;
+      if (!matchSearchScope(t)) return false;
       if (activeProj && t.project_id !== activeProj.id) return false;
       if (app.filterState.tags.length) {
         const tTags = getTaskTags(t);
@@ -3478,7 +3489,7 @@
         if (!proj && !app.filterState.tags.length && !app.filterState.upcoming && !app.filterState.blockedOnly && !app.filterState.includeDone && searchGroups.length) {
           const projSnippets = /* @__PURE__ */ new Map();
           const matchedProjs = projList.filter((p) => {
-            if (!matchScope(p)) return false;
+            if (!matchSearchScope(p)) return false;
             const notes = p.metadata && p.metadata.notes || "";
             const res = scoreItemSearch(searchGroups, [
               { text: p.id, weight: 120, isTitle: true, isId: true },
@@ -3682,6 +3693,7 @@
     const blockedBtn = maybeById("filter-blocked-btn");
     const doneBtn = maybeById("filter-done-btn");
     const personalBtn = maybeById("filter-personal-btn");
+    const scopePicker = maybeById("filter-scope-picker");
     const picker = maybeById("filter-tag-picker");
     if (!bar) return;
     const visible = app.filterState.open || hasActiveFilter();
@@ -3695,6 +3707,12 @@
       const label = proj ? proj.title : app.filterState.projectId;
       chipHtml.push(
         `<button type="button" class="filter-chip" data-action="remove-project-filter" data-stop aria-label="Remove project filter" title="Tap to remove"><span>${escapeHtml(label)}${proj ? idTag(proj.id) : ""}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
+      );
+    }
+    if (app.filterState.scope) {
+      const label = app.filterState.scope;
+      chipHtml.push(
+        `<button type="button" class="filter-chip" data-action="remove-scope-filter" data-stop aria-label="Remove who filter" title="Tap to remove"><span>Who: ${escapeHtml(label)}</span><span class="filter-chip-close" aria-hidden="true">\xD7</span></button>`
       );
     }
     for (const slug of app.filterState.tags) {
@@ -3725,6 +3743,32 @@
       personalBtn.classList.toggle("active", Boolean(app.personalOnly));
     }
     if (actionsRow) actionsRow.style.display = "";
+    if (scopePicker) {
+      const cfgScopes = Array.isArray(app.householdConfig.scopes) ? app.householdConfig.scopes : [];
+      const members = getConfiguredMembers();
+      const shared = getSharedScopeName();
+      const scopeOptions = cfgScopes.length ? cfgScopes : [...members, ...shared ? [shared] : []];
+      const uniqueScopes = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const s of scopeOptions) {
+        const clean = (s || "").trim();
+        const key = clean.toLowerCase();
+        if (!clean || seen.has(key)) continue;
+        seen.add(key);
+        uniqueScopes.push(clean);
+      }
+      if (uniqueScopes.length > 1) {
+        const activeScope = (app.filterState.scope || "").toLowerCase();
+        scopePicker.innerHTML = `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Who</span><button type="button" class="tag-sug-btn${!activeScope ? " active" : ""}" data-action="set-scope-filter" data-scope="">All</button>` + uniqueScopes.map((s) => {
+          const active = activeScope === s.toLowerCase();
+          return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" data-action="set-scope-filter" data-scope="${escapeHtml(s)}">${escapeHtml(s)}</button>`;
+        }).join("");
+        scopePicker.classList.add("open");
+      } else {
+        scopePicker.classList.remove("open");
+        scopePicker.innerHTML = "";
+      }
+    }
     if (picker) {
       const tokens = app.filterState.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const hashTok = tokens.find((tok) => tok.startsWith("#"));
@@ -3802,6 +3846,11 @@
         syncTabHighlights();
         render();
         pushNavState();
+      } else if (app.filterState.scope) {
+        app.filterState.scope = null;
+        syncTabHighlights();
+        render();
+        pushNavState();
       } else if (app.filterState.includeDone) {
         app.filterState.includeDone = false;
         syncTabHighlights();
@@ -3876,6 +3925,22 @@
   }
   function removeProjectFilter() {
     app.filterState.projectId = null;
+    if (!hasActiveFilter()) app.filterState.open = false;
+    syncTabHighlights();
+    render();
+    pushNavState();
+  }
+  function setScopeFilter(scope) {
+    const clean = (scope || "").trim();
+    const next = clean && (app.filterState.scope || "").toLowerCase() !== clean.toLowerCase() ? clean : null;
+    app.filterState.scope = next;
+    app.filterState.open = true;
+    syncTabHighlights();
+    render();
+    pushNavState();
+  }
+  function removeScopeFilter() {
+    app.filterState.scope = null;
     if (!hasActiveFilter()) app.filterState.open = false;
     syncTabHighlights();
     render();
@@ -8845,6 +8910,12 @@
         return;
       case "remove-project-filter":
         removeProjectFilter();
+        return;
+      case "set-scope-filter":
+        setScopeFilter(el.dataset.scope || null);
+        return;
+      case "remove-scope-filter":
+        removeScopeFilter();
         return;
       case "toggle-filter-show-later":
         toggleFilterShowLater();

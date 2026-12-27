@@ -38,7 +38,9 @@ import { openDownstreamFromCard, openTagView, quickWaiveBlocker, toggleTagFilter
 import {
   openProjectTasks,
   removeProjectFilter,
+  removeScopeFilter,
   removeTagFilter,
+  setScopeFilter,
   toggleFilterShowLater,
   toggleShowCompletedProjects,
 } from "./render";
@@ -95,6 +97,12 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "remove-project-filter":
       removeProjectFilter();
+      return;
+    case "set-scope-filter":
+      setScopeFilter(el.dataset.scope || null);
+      return;
+    case "remove-scope-filter":
+      removeScopeFilter();
       return;
     case "toggle-filter-show-later":
       toggleFilterShowLater();

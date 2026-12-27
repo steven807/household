@@ -193,6 +193,7 @@ export interface FilterState {
   blockedOnly: boolean;
   upcoming: boolean;
   showLater: boolean;
+  scope: string | null;
 }
 
 export interface StateCache {

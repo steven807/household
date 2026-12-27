@@ -47,6 +47,7 @@ export function defaultFilterState(): FilterState {
     blockedOnly: false,
     upcoming: false,
     showLater: false,
+    scope: null,
   };
 }
 
@@ -269,7 +270,8 @@ export function hasActiveFilter(): boolean {
       app.filterState.query.trim() ||
       app.filterState.upcoming ||
       app.filterState.blockedOnly ||
-      app.filterState.includeDone
+      app.filterState.includeDone ||
+      app.filterState.scope
   );
 }
 
