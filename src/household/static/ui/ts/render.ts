@@ -523,9 +523,17 @@ export function render(): void {
             : nextList.filter(taskMatches);
       const fBlocked = app.filterState.includeDone ? [] : baseBlockedPool;
       const fOnHold =
-        app.filterState.includeDone || app.filterState.blockedOnly || !proj
+        app.filterState.includeDone || app.filterState.blockedOnly
           ? []
-          : allSource.filter((t) => t.status === "on_hold" && taskMatches(t));
+          : proj
+            ? allSource.filter((t) => t.status === "on_hold" && taskMatches(t))
+            : (app.stateCache.allTasks || []).filter(
+                (t) =>
+                  t.status !== "done" &&
+                  t.status !== "cancelled" &&
+                  (t.status === "on_hold" || t.effective_status === "on_hold") &&
+                  taskMatches(t)
+              );
       const fDone = app.filterState.includeDone ? baseDonePool : [];
 
       // When searching free text without a project, tag, or active view, also include matching Projects
