@@ -6,7 +6,9 @@ import {
   createNavController,
   createNavSnapshot,
   isNavSnapshot,
+  isOverlaySentinel,
   navSnapshotsEqual,
+  normalizeNavSnapshot,
 } from "../../src/household/static/ui/ts/history.ts";
 import type { ActiveTab, FilterState } from "../../src/household/static/ui/ts/types.ts";
 
@@ -26,6 +28,7 @@ function emptyFilter(): FilterState {
 class FakeHistory {
   stack: unknown[] = [null];
   index = 0;
+  backCalls = 0;
 
   get state(): unknown {
     return this.stack[this.index];
@@ -43,6 +46,7 @@ class FakeHistory {
 
   back(): unknown {
     assert.ok(this.index > 0, "cannot go back past start of history");
+    this.backCalls += 1;
     this.index -= 1;
     return this.state;
   }
@@ -66,9 +70,26 @@ describe("history.ts helpers", () => {
     assert.equal(isNavSnapshot(snap), true);
   });
 
+  it("normalizes empty filter bars and whitespace queries so no-op states collapse", () => {
+    const closed = createNavSnapshot("next", emptyFilter());
+    const emptyOpen = createNavSnapshot("next", { ...emptyFilter(), open: true, query: "   " });
+    const strayShowLater = normalizeNavSnapshot({
+      hhNav: true,
+      tab: "next",
+      filter: { ...emptyFilter(), open: true, showLater: false },
+    });
+
+    assert.equal(emptyOpen.filter.open, false);
+    assert.equal(emptyOpen.filter.query, "");
+    assert.equal(navSnapshotsEqual(closed, emptyOpen), true);
+    assert.equal(navSnapshotsEqual(closed, strayShowLater), true);
+  });
+
   it("validates and compares navigation snapshots", () => {
     assert.equal(isNavSnapshot(null), false);
     assert.equal(isNavSnapshot({ hhOverlay: true }), false);
+    assert.equal(isOverlaySentinel({ hhOverlay: true }), true);
+    assert.equal(isOverlaySentinel(null), false);
     assert.equal(isNavSnapshot({ hhNav: true, tab: "bogus", filter: emptyFilter() }), false);
 
     const a = createNavSnapshot("projects", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
@@ -103,7 +124,9 @@ describe("history.ts helpers", () => {
     controller.init();
     assert.equal(history.stack.length, 1);
 
-    // Duplicate push is ignored
+    // Duplicate push (including opening an empty filter bar) is ignored
+    controller.push();
+    filter = { ...emptyFilter(), open: true, query: "  " };
     controller.push();
     assert.equal(history.stack.length, 1);
 
@@ -174,11 +197,11 @@ describe("history.ts helpers", () => {
 
     // Open two stacked overlays (e.g. detail modal + confirm modal)
     overlays.push("detail-modal");
-    controller.ensureOverlaySentinel();
+    controller.syncOverlaySentinel();
     assert.equal(history.stack.length, 2);
 
     overlays.push("confirm-modal");
-    controller.ensureOverlaySentinel();
+    controller.syncOverlaySentinel();
     assert.equal(history.stack.length, 2); // single sentinel
 
     // Back closes confirm-modal and re-arms sentinel for detail-modal
@@ -197,6 +220,105 @@ describe("history.ts helpers", () => {
     controller.handlePopState(history.back());
     assert.equal(tab, "projects");
     assert.equal(filter.projectId, null);
+  });
+
+  it("pops the stale overlay sentinel when closed manually so Back/Forward take one press", () => {
+    const history = new FakeHistory();
+    let tab: ActiveTab = "next";
+    let filter = emptyFilter();
+    let overlayOpen = false;
+    let appliedCount = 0;
+
+    const controller = createNavController({
+      history,
+      getSnapshot: () => createNavSnapshot(tab, filter),
+      applySnapshot: (snap) => {
+        appliedCount += 1;
+        tab = snap.tab;
+        filter = cloneFilterState(snap.filter);
+      },
+      getTopOpenOverlay: () =>
+        overlayOpen
+          ? {
+              id: "detail-modal",
+              close: () => {
+                overlayOpen = false;
+              },
+            }
+          : null,
+    });
+
+    controller.init();
+    tab = "projects";
+    controller.push();
+    assert.equal(history.stack.length, 2);
+
+    // Open modal and close via X / Escape
+    overlayOpen = true;
+    controller.syncOverlaySentinel();
+    assert.equal(history.stack.length, 3);
+    assert.deepEqual(history.state, { hhOverlay: true });
+
+    overlayOpen = false;
+    controller.syncOverlaySentinel();
+    assert.equal(history.backCalls, 1);
+    assert.equal(history.index, 1);
+
+    // Async popstate from popping the stale sentinel does not re-render or move tabs
+    controller.handlePopState(history.state);
+    assert.equal(tab, "projects");
+    assert.equal(appliedCount, 0);
+
+    // One Back goes straight to Next; one Forward goes straight back to Projects
+    controller.handlePopState(history.back());
+    assert.equal(tab, "next");
+    controller.handlePopState(history.forward());
+    assert.equal(tab, "projects");
+  });
+
+  it("queues a tab push if it happens while a stale sentinel back() is in flight", () => {
+    const history = new FakeHistory();
+    let tab: ActiveTab = "next";
+    let filter = emptyFilter();
+    let overlayOpen = false;
+
+    const controller = createNavController({
+      history,
+      getSnapshot: () => createNavSnapshot(tab, filter),
+      applySnapshot: (snap) => {
+        tab = snap.tab;
+        filter = cloneFilterState(snap.filter);
+      },
+      getTopOpenOverlay: () =>
+        overlayOpen
+          ? {
+              id: "detail-modal",
+              close: () => {
+                overlayOpen = false;
+              },
+            }
+          : null,
+    });
+
+    controller.init();
+    overlayOpen = true;
+    controller.syncOverlaySentinel();
+    overlayOpen = false;
+    controller.syncOverlaySentinel(); // triggers back() asynchronously
+
+    // User clicks Lists tab before popstate fires
+    tab = "lists";
+    controller.push();
+
+    // Now the stale sentinel's popstate arrives
+    controller.handlePopState(history.state);
+    assert.equal(history.stack.length, 2);
+    assert.equal(history.index, 1);
+    assert.equal(tab, "lists");
+
+    // One Back returns straight to Next
+    controller.handlePopState(history.back());
+    assert.equal(tab, "next");
   });
 
   it("does not clobber an active overlay sentinel during replace()", () => {
@@ -225,7 +347,7 @@ describe("history.ts helpers", () => {
 
     controller.init();
     overlayOpen = true;
-    controller.ensureOverlaySentinel();
+    controller.syncOverlaySentinel();
     controller.replace();
     assert.deepEqual(history.state, { hhOverlay: true });
   });

@@ -494,7 +494,7 @@ function initHistoryNavigation(): void {
 
   if (typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver(() => {
-      controller.ensureOverlaySentinel();
+      controller.syncOverlaySentinel();
     });
     for (const entry of DISMISSIBLE_OVERLAYS) {
       const el = maybeById(entry.id);

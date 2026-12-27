@@ -1831,12 +1831,27 @@
       showLater: Boolean(filter.showLater)
     };
   }
-  function createNavSnapshot(tab, filter) {
+  function normalizeNavSnapshot(snap) {
+    const filter = cloneFilterState(snap.filter);
+    const trimmedQuery = filter.query.trim();
+    const hasFilter = Boolean(filter.projectId) || filter.tags.length > 0 || trimmedQuery.length > 0 || filter.includeDone || filter.blockedOnly || filter.upcoming || filter.showLater;
+    filter.query = trimmedQuery;
+    filter.open = hasFilter;
+    if (!filter.upcoming) {
+      filter.showLater = false;
+    }
     return {
       hhNav: true,
-      tab,
-      filter: cloneFilterState(filter)
+      tab: snap.tab,
+      filter
     };
+  }
+  function createNavSnapshot(tab, filter) {
+    return normalizeNavSnapshot({
+      hhNav: true,
+      tab,
+      filter
+    });
   }
   function isNavSnapshot(value) {
     if (!value || typeof value !== "object") return false;
@@ -1846,10 +1861,15 @@
     if (!v.filter || typeof v.filter !== "object") return false;
     return true;
   }
+  function isOverlaySentinel(value) {
+    return Boolean(value && typeof value === "object" && value.hhOverlay === true);
+  }
   function navSnapshotsEqual(a, b) {
-    if (a.tab !== b.tab) return false;
-    const fa = a.filter;
-    const fb = b.filter;
+    const na = normalizeNavSnapshot(a);
+    const nb = normalizeNavSnapshot(b);
+    if (na.tab !== nb.tab) return false;
+    const fa = na.filter;
+    const fb = nb.filter;
     if (fa.open !== fb.open || fa.projectId !== fb.projectId || fa.query !== fb.query || fa.includeDone !== fb.includeDone || fa.blockedOnly !== fb.blockedOnly || fa.upcoming !== fb.upcoming || fa.showLater !== fb.showLater || fa.tags.length !== fb.tags.length) {
       return false;
     }
@@ -1861,56 +1881,92 @@
   function createNavController(options) {
     const { history, getSnapshot, applySnapshot, getTopOpenOverlay: getTopOpenOverlay2 } = options;
     let hasOverlaySentinel = false;
+    let poppingStaleSentinel = false;
+    let pendingPush = null;
     let isApplyingHistory = false;
     let initialized = false;
-    const ensureOverlaySentinel = () => {
-      if (!initialized || isApplyingHistory) return;
-      if (!hasOverlaySentinel && getTopOpenOverlay2()) {
-        const sentinel = { hhOverlay: true };
-        history.pushState(sentinel, "");
-        hasOverlaySentinel = true;
-      }
-    };
-    const init = () => {
-      initialized = true;
-      const snap = getSnapshot();
-      history.replaceState(snap, "");
-    };
-    const push = () => {
-      if (!initialized || isApplyingHistory) return;
-      const next = getSnapshot();
+    const commitPush = (next) => {
+      const normalized = normalizeNavSnapshot(next);
       if (hasOverlaySentinel && !getTopOpenOverlay2()) {
-        history.replaceState(next, "");
+        history.replaceState(normalized, "");
         hasOverlaySentinel = false;
         return;
       }
       const current = history.state;
-      if (isNavSnapshot(current) && navSnapshotsEqual(current, next)) {
+      if (isNavSnapshot(current) && navSnapshotsEqual(current, normalized)) {
         return;
       }
-      history.pushState(next, "");
+      history.pushState(normalized, "");
+    };
+    const syncOverlaySentinel = () => {
+      if (!initialized || isApplyingHistory) return;
+      if (getTopOpenOverlay2()) {
+        if (!hasOverlaySentinel && !poppingStaleSentinel) {
+          const sentinel = { hhOverlay: true };
+          history.pushState(sentinel, "");
+          hasOverlaySentinel = true;
+        }
+        return;
+      }
+      if (hasOverlaySentinel) {
+        hasOverlaySentinel = false;
+        if (isOverlaySentinel(history.state) && typeof history.back === "function") {
+          poppingStaleSentinel = true;
+          history.back();
+        }
+      }
+    };
+    const init = () => {
+      initialized = true;
+      const snap = normalizeNavSnapshot(getSnapshot());
+      history.replaceState(snap, "");
+    };
+    const push = () => {
+      if (!initialized || isApplyingHistory) return;
+      const next = normalizeNavSnapshot(getSnapshot());
+      if (poppingStaleSentinel) {
+        pendingPush = next;
+        return;
+      }
+      commitPush(next);
     };
     const replace = () => {
       if (!initialized || isApplyingHistory) return;
       if (hasOverlaySentinel && getTopOpenOverlay2()) return;
-      const next = getSnapshot();
+      if (poppingStaleSentinel) return;
+      const next = normalizeNavSnapshot(getSnapshot());
       history.replaceState(next, "");
       if (hasOverlaySentinel) {
         hasOverlaySentinel = false;
       }
     };
     const handlePopState = (state) => {
+      if (poppingStaleSentinel) {
+        poppingStaleSentinel = false;
+        const queued = pendingPush;
+        pendingPush = null;
+        if (getTopOpenOverlay2()) {
+          syncOverlaySentinel();
+          return;
+        }
+        if (queued) {
+          commitPush(queued);
+        }
+        return;
+      }
       hasOverlaySentinel = false;
       const top = getTopOpenOverlay2();
       if (top) {
         top.close();
-        ensureOverlaySentinel();
+        syncOverlaySentinel();
         return;
       }
       if (!isNavSnapshot(state)) return;
+      const current = normalizeNavSnapshot(getSnapshot());
+      if (navSnapshotsEqual(current, state)) return;
       isApplyingHistory = true;
       try {
-        applySnapshot(state);
+        applySnapshot(normalizeNavSnapshot(state));
       } finally {
         isApplyingHistory = false;
       }
@@ -1919,7 +1975,7 @@
       init,
       push,
       replace,
-      ensureOverlaySentinel,
+      syncOverlaySentinel,
       handlePopState
     };
   }
@@ -7402,7 +7458,7 @@
     controller.init();
     if (typeof MutationObserver !== "undefined") {
       const observer = new MutationObserver(() => {
-        controller.ensureOverlaySentinel();
+        controller.syncOverlaySentinel();
       });
       for (const entry of DISMISSIBLE_OVERLAYS) {
         const el = maybeById(entry.id);
