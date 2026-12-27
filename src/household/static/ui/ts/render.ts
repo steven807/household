@@ -26,6 +26,12 @@ import {
 } from "./format";
 import type { TagCount } from "./format";
 import { pushNavState, replaceNavState } from "./history";
+import {
+  getProjectCounts,
+  isProjectInferredBlocked,
+  type ProjectTaskCounts,
+  sortProjects,
+} from "./projects";
 import { app, defaultFilterState, getViewerPresence, hasActiveFilter, placeLabel } from "./state";
 import { applyOutboxToView } from "./sync";
 import type { Project, Task } from "./types";
@@ -671,53 +677,26 @@ export function render(): void {
       : 0;
     syncScopeFilterBanner(hiddenSharedCount, isListTab ? "list" : "project");
     syncPlaceFilterBanner(0);
-    const items = projList.filter(matchScope);
+    const rawItems = projList.filter(matchScope);
     const allTasks = app.stateCache.allTasks || [];
     const hasStandaloneOnHold =
       !isListTab && allTasks.some((t) => !t.project_id && t.status === "on_hold" && matchScope(t));
-    if (!items.length && !hasStandaloneOnHold) {
+    if (!rawItems.length && !hasStandaloneOnHold) {
       content.innerHTML =
         app.activeTab === "lists"
           ? `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`
           : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
       return;
     }
-    const lastActivityMs = (p: Project): number => {
-      if (p._queued) return Number.MAX_SAFE_INTEGER;
-      let latest = 0;
-      const bump = (iso: string | null | undefined) => {
-        if (!iso) return;
-        const ms = Date.parse(iso);
-        if (!Number.isNaN(ms) && ms > latest) latest = ms;
-      };
-      bump(p.updated_at);
-      bump(p.created_at);
-      for (const t of allTasks) {
-        if (t.project_id !== p.id) continue;
-        bump(t.updated_at);
-        bump(t.completed_at);
-        bump(t.created_at);
-      }
-      return latest;
-    };
-    items.sort((a, b) => {
-      const diff = lastActivityMs(b) - lastActivityMs(a);
-      if (diff !== 0) return diff;
-      return a.title.localeCompare(b.title);
-    });
+    const items = sortProjects(rawItems, allTasks);
     const canFlagEmpty = Boolean(app.stateCache.lastSyncedAt);
-    const getProjCounts = (p: Project) => {
-      const allProjTasks = allTasks.filter((t) => t.project_id === p.id && (!app.personalOnly || matchScope(t)));
-      const nNext = allProjTasks.filter(
-        (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
-      ).length;
-      const nBlocked = allProjTasks.filter(
-        (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
-      ).length;
-      const nOnHold = allProjTasks.filter((t) => t.status === "on_hold").length;
-      const nDone = allProjTasks.filter((t) => t.status === "done").length;
-      return { nNext, nBlocked, nOnHold, nDone };
-    };
+    const countsById = new Map<string, ProjectTaskCounts>();
+    for (const p of items) {
+      const projTasks = allTasks.filter((t) => t.project_id === p.id && (!app.personalOnly || matchScope(t)));
+      countsById.set(p.id, getProjectCounts(projTasks));
+    }
+    const getProjCounts = (p: Project): ProjectTaskCounts =>
+      countsById.get(p.id) || { nNext: 0, nBlocked: 0, nOnHold: 0, nDone: 0 };
     const renderProjectCard = (p: Project): string => {
       const { nNext, nBlocked, nOnHold, nDone } = getProjCounts(p);
       const isList = p.status === "list";
@@ -763,7 +742,8 @@ export function render(): void {
     `;
     };
 
-    const activeProjs = items.filter((p) => p.status === "active");
+    const blockedProjs = items.filter((p) => isProjectInferredBlocked(p, getProjCounts(p)));
+    const activeProjs = items.filter((p) => p.status === "active" && !isProjectInferredBlocked(p, getProjCounts(p)));
     const listProjs = items.filter((p) => p.status === "list");
     const onHoldProjs = items.filter((p) => p.status === "on_hold");
     const completedProjs = items.filter((p) => p.status === "completed" || p.status === "archived");
@@ -798,9 +778,15 @@ export function render(): void {
     }
     if (activeProjs.length) {
       sections.push(
-        (onHoldProjs.length || standaloneOnHoldTasks.length || completedProjs.length
+        (blockedProjs.length || onHoldProjs.length || standaloneOnHoldTasks.length || completedProjs.length
           ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>`
           : "") + activeProjs.map(renderProjectCard).join("")
+      );
+    }
+    if (blockedProjs.length) {
+      sections.push(
+        `<div class="proj-section-title">Blocked (${blockedProjs.length})</div>` +
+          blockedProjs.map(renderProjectCard).join("")
       );
     }
     if (onHoldProjs.length || standaloneOnHoldTasks.length) {

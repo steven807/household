@@ -1990,6 +1990,62 @@
     activeController?.replace();
   }
 
+  // src/household/static/ui/ts/projects.ts
+  var PRIORITY_RANK = {
+    high: 0,
+    medium: 1,
+    low: 2
+  };
+  function projectPriorityRank(priority) {
+    return PRIORITY_RANK[(priority || "medium").toLowerCase()] ?? 1;
+  }
+  function getProjectCounts(projTasks) {
+    const nNext = projTasks.filter(
+      (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
+    ).length;
+    const nBlocked = projTasks.filter(
+      (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
+    ).length;
+    const nOnHold = projTasks.filter((t) => t.status === "on_hold").length;
+    const nDone = projTasks.filter((t) => t.status === "done").length;
+    return { nNext, nBlocked, nOnHold, nDone };
+  }
+  function isProjectInferredBlocked(project, counts) {
+    if (project.status !== "active" || project._queued) return false;
+    return counts.nBlocked > 0 && counts.nNext === 0 && counts.nOnHold === 0;
+  }
+  function getProjectLastActivityMs(project, allTasks) {
+    if (project._queued) return Number.MAX_SAFE_INTEGER;
+    let latest = 0;
+    const bump = (iso) => {
+      if (!iso) return;
+      const ms = Date.parse(iso);
+      if (!Number.isNaN(ms) && ms > latest) latest = ms;
+    };
+    bump(project.updated_at);
+    bump(project.created_at);
+    for (const t of allTasks) {
+      if (t.project_id !== project.id) continue;
+      bump(t.updated_at);
+      bump(t.completed_at);
+      bump(t.created_at);
+    }
+    return latest;
+  }
+  function sortProjects(projects, allTasks) {
+    const activity = /* @__PURE__ */ new Map();
+    for (const p of projects) {
+      activity.set(p.id, getProjectLastActivityMs(p, allTasks));
+    }
+    return [...projects].sort((a, b) => {
+      const prioDiff = projectPriorityRank(a.priority) - projectPriorityRank(b.priority);
+      if (prioDiff !== 0) return prioDiff;
+      const timeDiff = (activity.get(b.id) ?? 0) - (activity.get(a.id) ?? 0);
+      if (timeDiff !== 0) return timeDiff;
+      return a.title.localeCompare(b.title);
+    });
+  }
+
   // src/household/static/ui/ts/api.ts
   var unauthorizedHandler = null;
   function setUnauthorizedHandler(fn) {
@@ -3507,49 +3563,21 @@
       const hiddenSharedCount = app.personalOnly ? projList.filter((p) => isSharedScope(p) && (isListTab ? p.status === "list" : p.status !== "list")).length : 0;
       syncScopeFilterBanner(hiddenSharedCount, isListTab ? "list" : "project");
       syncPlaceFilterBanner(0);
-      const items = projList.filter(matchScope);
+      const rawItems = projList.filter(matchScope);
       const allTasks = app.stateCache.allTasks || [];
       const hasStandaloneOnHold = !isListTab && allTasks.some((t) => !t.project_id && t.status === "on_hold" && matchScope(t));
-      if (!items.length && !hasStandaloneOnHold) {
+      if (!rawItems.length && !hasStandaloneOnHold) {
         content.innerHTML = app.activeTab === "lists" ? `<div class="empty">No lists yet \u2014 tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>` : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
         return;
       }
-      const lastActivityMs = (p) => {
-        if (p._queued) return Number.MAX_SAFE_INTEGER;
-        let latest = 0;
-        const bump = (iso) => {
-          if (!iso) return;
-          const ms = Date.parse(iso);
-          if (!Number.isNaN(ms) && ms > latest) latest = ms;
-        };
-        bump(p.updated_at);
-        bump(p.created_at);
-        for (const t of allTasks) {
-          if (t.project_id !== p.id) continue;
-          bump(t.updated_at);
-          bump(t.completed_at);
-          bump(t.created_at);
-        }
-        return latest;
-      };
-      items.sort((a, b) => {
-        const diff = lastActivityMs(b) - lastActivityMs(a);
-        if (diff !== 0) return diff;
-        return a.title.localeCompare(b.title);
-      });
+      const items = sortProjects(rawItems, allTasks);
       const canFlagEmpty = Boolean(app.stateCache.lastSyncedAt);
-      const getProjCounts = (p) => {
-        const allProjTasks = allTasks.filter((t) => t.project_id === p.id && (!app.personalOnly || matchScope(t)));
-        const nNext = allProjTasks.filter(
-          (t) => (t.status === "todo" || t.status === "in_progress") && !(t.blockers || []).length
-        ).length;
-        const nBlocked = allProjTasks.filter(
-          (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
-        ).length;
-        const nOnHold = allProjTasks.filter((t) => t.status === "on_hold").length;
-        const nDone = allProjTasks.filter((t) => t.status === "done").length;
-        return { nNext, nBlocked, nOnHold, nDone };
-      };
+      const countsById = /* @__PURE__ */ new Map();
+      for (const p of items) {
+        const projTasks = allTasks.filter((t) => t.project_id === p.id && (!app.personalOnly || matchScope(t)));
+        countsById.set(p.id, getProjectCounts(projTasks));
+      }
+      const getProjCounts = (p) => countsById.get(p.id) || { nNext: 0, nBlocked: 0, nOnHold: 0, nDone: 0 };
       const renderProjectCard = (p) => {
         const { nNext, nBlocked, nOnHold, nDone } = getProjCounts(p);
         const isList = p.status === "list";
@@ -3591,7 +3619,8 @@
       </div>
     `;
       };
-      const activeProjs = items.filter((p) => p.status === "active");
+      const blockedProjs = items.filter((p) => isProjectInferredBlocked(p, getProjCounts(p)));
+      const activeProjs = items.filter((p) => p.status === "active" && !isProjectInferredBlocked(p, getProjCounts(p)));
       const listProjs = items.filter((p) => p.status === "list");
       const onHoldProjs = items.filter((p) => p.status === "on_hold");
       const completedProjs = items.filter((p) => p.status === "completed" || p.status === "archived");
@@ -3621,7 +3650,12 @@
       }
       if (activeProjs.length) {
         sections.push(
-          (onHoldProjs.length || standaloneOnHoldTasks.length || completedProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") + activeProjs.map(renderProjectCard).join("")
+          (blockedProjs.length || onHoldProjs.length || standaloneOnHoldTasks.length || completedProjs.length ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` : "") + activeProjs.map(renderProjectCard).join("")
+        );
+      }
+      if (blockedProjs.length) {
+        sections.push(
+          `<div class="proj-section-title">Blocked (${blockedProjs.length})</div>` + blockedProjs.map(renderProjectCard).join("")
         );
       }
       if (onHoldProjs.length || standaloneOnHoldTasks.length) {
