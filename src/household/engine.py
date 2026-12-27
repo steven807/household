@@ -595,14 +595,14 @@ class HouseholdEngine:
                 completed_task_ids: list[str] = []
                 if complete_open_tasks and status and status.lower() == "completed":
                     open_rows = conn.execute(
-                        "SELECT id FROM tasks WHERE project_id = ? AND status IN ('todo', 'in_progress')",
+                        "SELECT id FROM tasks WHERE project_id = ? AND status IN ('todo', 'in_progress', 'on_hold')",
                         (project_id,),
                     ).fetchall()
                     completed_task_ids = [r["id"] for r in open_rows]
                     if completed_task_ids:
                         conn.execute(
                             "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? "
-                            "WHERE project_id = ? AND status IN ('todo', 'in_progress')",
+                            "WHERE project_id = ? AND status IN ('todo', 'in_progress', 'on_hold')",
                             (now_iso, now_iso, project_id),
                         )
                 self._log(
@@ -655,14 +655,14 @@ class HouseholdEngine:
             if cascade_tasks == "matching":
                 rows = conn.execute(
                     "SELECT id FROM tasks WHERE project_id = ? "
-                    "AND status IN ('todo', 'in_progress') AND LOWER(scope) = LOWER(?)",
+                    "AND status IN ('todo', 'in_progress', 'on_hold') AND LOWER(scope) = LOWER(?)",
                     (project_id, from_scope),
                 ).fetchall()
                 updated_task_ids = [r["id"] for r in rows]
             elif cascade_tasks == "all":
                 rows = conn.execute(
                     "SELECT id FROM tasks WHERE project_id = ? "
-                    "AND status IN ('todo', 'in_progress')",
+                    "AND status IN ('todo', 'in_progress', 'on_hold')",
                     (project_id,),
                 ).fetchall()
                 updated_task_ids = [r["id"] for r in rows]
@@ -2672,15 +2672,19 @@ class HouseholdEngine:
             return False
 
         def _is_open_row(r: sqlite3.Row) -> bool:
-            return r["deleted_at"] is None and r["status"] in ("todo", "in_progress")
+            return r["deleted_at"] is None and r["status"] in ("todo", "in_progress", "on_hold")
 
         def _downstream_warnings_mem(
-            task_id: str, task_due_at: str | None, task_priority: str
+            task_id: str,
+            task_due_at: str | None,
+            task_priority: str,
+            task_effective_status: str,
         ) -> list[str]:
             visited: set[str] = {task_id}
             queue: deque[str] = deque([task_id])
             downstream_with_due: list[tuple[datetime, str, str, str]] = []
             downstream_priorities: list[tuple[int, str, str, str]] = []
+            downstream_active: list[str] = []
             while queue:
                 current = queue.popleft()
                 for did in downstream_adj.get(current, ()):
@@ -2704,7 +2708,17 @@ class HouseholdEngine:
                     downstream_priorities.append(
                         (PRIORITY_RANK.get(d_prio, 2), d_prio, did, r["title"])
                     )
+                    if r["status"] in ("todo", "in_progress") and (
+                        r["project_id"] is None or r["project_status"] == "active"
+                    ):
+                        downstream_active.append(r["title"])
             warnings: list[str] = []
+            if task_effective_status == "on_hold" and downstream_active:
+                first_title = downstream_active[0]
+                warnings.append(
+                    f"On hold, but blocks active task '{first_title}' — "
+                    f"consider resuming this task, waiving the blocker, or putting that task on hold."
+                )
             if downstream_with_due:
                 downstream_with_due.sort(key=lambda item: item[0])
                 earliest_dt, earliest_raw, earliest_id, earliest_title = downstream_with_due[0]
@@ -2772,8 +2786,24 @@ class HouseholdEngine:
 
             is_deleted = row["deleted_at"] is not None
             project_active = row["project_id"] is None or row["project_status"] == "active"
-            is_open = row["status"] in ("todo", "in_progress")
-            is_actionable = (not is_deleted) and is_open and project_active and len(active_blockers) == 0
+            is_open = row["status"] in ("todo", "in_progress", "on_hold")
+            if row["status"] in ("done", "cancelled", "on_hold"):
+                effective_status = row["status"]
+            elif row["project_id"] is not None and row["project_status"] in (
+                "on_hold",
+                "list",
+                "completed",
+                "archived",
+            ):
+                effective_status = row["project_status"]
+            else:
+                effective_status = row["status"]
+            is_actionable = (
+                (not is_deleted)
+                and row["status"] in ("todo", "in_progress")
+                and project_active
+                and len(active_blockers) == 0
+            )
 
             unblocks_count = len(
                 {
@@ -2792,7 +2822,7 @@ class HouseholdEngine:
             base_priority = project_priority if own_priority == "inherit" else own_priority
 
             constraint_warnings = (
-                _downstream_warnings_mem(tid, row["due_at"], base_priority)
+                _downstream_warnings_mem(tid, row["due_at"], base_priority, effective_status)
                 if is_open
                 else []
             )
@@ -2830,6 +2860,7 @@ class HouseholdEngine:
                     "description": row["description"],
                     "scope": row["scope"],
                     "status": row["status"],
+                    "effective_status": effective_status,
                     "priority": own_priority,
                     "effective_priority": effective_priority,
                     "place": own_place,
@@ -2914,14 +2945,30 @@ class HouseholdEngine:
 
         is_deleted = row["deleted_at"] is not None
         project_active = row["project_id"] is None or row["project_status"] == "active"
-        is_open = row["status"] in ("todo", "in_progress")
-        is_actionable = (not is_deleted) and is_open and project_active and len(active_blockers) == 0
+        is_open = row["status"] in ("todo", "in_progress", "on_hold")
+        if row["status"] in ("done", "cancelled", "on_hold"):
+            effective_status = row["status"]
+        elif row["project_id"] is not None and row["project_status"] in (
+            "on_hold",
+            "list",
+            "completed",
+            "archived",
+        ):
+            effective_status = row["project_status"]
+        else:
+            effective_status = row["status"]
+        is_actionable = (
+            (not is_deleted)
+            and row["status"] in ("todo", "in_progress")
+            and project_active
+            and len(active_blockers) == 0
+        )
 
         unblocks_count = conn.execute(
             "SELECT COUNT(DISTINCT d.task_id) AS cnt "
             "FROM dependencies d JOIN tasks dt ON dt.id = d.task_id "
             "WHERE d.dep_type = 'task' AND d.target_task_id = ? "
-            "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress') "
+            "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress', 'on_hold') "
             "AND dt.deleted_at IS NULL",
             (row["id"],),
         ).fetchone()["cnt"]
@@ -2935,7 +2982,9 @@ class HouseholdEngine:
         base_priority = project_priority if own_priority == "inherit" else own_priority
 
         constraint_warnings = (
-            self._downstream_constraint_warnings(conn, row["id"], row["due_at"], base_priority)
+            self._downstream_constraint_warnings(
+                conn, row["id"], row["due_at"], base_priority, effective_status
+            )
             if is_open
             else []
         )
@@ -2966,6 +3015,7 @@ class HouseholdEngine:
             "description": row["description"],
             "scope": row["scope"],
             "status": row["status"],
+            "effective_status": effective_status,
             "priority": own_priority,
             "effective_priority": effective_priority,
             "place": own_place,
@@ -2999,28 +3049,31 @@ class HouseholdEngine:
         task_id: str,
         task_due_at: str | None,
         task_priority: str,
+        task_effective_status: str,
     ) -> list[str]:
         """Soft transitivity constraints over all open downstream tasks B that
         transitively depend on task_id:
-        1. Due-date: if any B has a due_at, task_id should have due_at <= B.due_at.
-        2. Priority: if any B has a higher resolved priority than task_id, warn.
+        1. On-hold: if task_id is effectively on hold and any active B depends on it, warn.
+        2. Due-date: if any B has a due_at, task_id should have due_at <= B.due_at.
+        3. Priority: if any B has a higher resolved priority than task_id, warn.
         """
         # Single BFS over open, non-deleted downstream tasks that depend on task_id
         visited: set[str] = {task_id}
         queue: deque[str] = deque([task_id])
         downstream_with_due: list[tuple[datetime, str, str, str]] = []
         downstream_priorities: list[tuple[int, str, str, str]] = []
+        downstream_active: list[str] = []
 
         while queue:
             current = queue.popleft()
             rows = conn.execute(
-                "SELECT dt.id, dt.title, dt.due_at, dt.priority, dt.project_id, "
-                "p.priority AS project_priority "
+                "SELECT dt.id, dt.title, dt.status, dt.due_at, dt.priority, dt.project_id, "
+                "p.priority AS project_priority, p.status AS project_status "
                 "FROM dependencies d "
                 "JOIN tasks dt ON dt.id = d.task_id "
                 "LEFT JOIN projects p ON p.id = dt.project_id "
                 "WHERE d.dep_type = 'task' AND d.target_task_id = ? "
-                "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress') "
+                "AND d.status = 'pending' AND dt.status IN ('todo', 'in_progress', 'on_hold') "
                 "AND dt.deleted_at IS NULL",
                 (current,),
             ).fetchall()
@@ -3043,8 +3096,19 @@ class HouseholdEngine:
                 downstream_priorities.append(
                     (PRIORITY_RANK.get(d_prio, 2), d_prio, did, r["title"])
                 )
+                if r["status"] in ("todo", "in_progress") and (
+                    r["project_id"] is None or r["project_status"] == "active"
+                ):
+                    downstream_active.append(r["title"])
 
         warnings: list[str] = []
+
+        if task_effective_status == "on_hold" and downstream_active:
+            first_title = downstream_active[0]
+            warnings.append(
+                f"On hold, but blocks active task '{first_title}' — "
+                f"consider resuming this task, waiving the blocker, or putting that task on hold."
+            )
 
         if downstream_with_due:
             downstream_with_due.sort(key=lambda item: item[0])

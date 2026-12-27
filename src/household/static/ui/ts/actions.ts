@@ -1382,7 +1382,9 @@ export function handleProjectStatusChange(
 ): void {
   if (newStatus === "completed") {
     const openCount = (app.stateCache.allTasks || []).filter(
-      (t) => t.project_id === projectId && (t.status === "todo" || t.status === "in_progress")
+      (t) =>
+        t.project_id === projectId &&
+        (t.status === "todo" || t.status === "in_progress" || t.status === "on_hold")
     ).length;
     if (openCount > 0) {
       const proj = (app.stateCache.projects || []).find((p) => p.id === projectId);

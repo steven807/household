@@ -41,6 +41,7 @@ export interface TaskCreateInput {
   projectId?: string | null;
   scope?: string | null;
   priority?: string | null;
+  status?: string | null;
   place?: string | null;
   includePlace?: boolean;
   dueAt?: string | null;
@@ -61,6 +62,7 @@ export interface TaskUpdateInput {
   projectId?: string | null;
   scope?: string | null;
   priority?: string | null;
+  status?: string | null;
   hasPlaceField?: boolean;
   place?: string | null;
   dueAt?: string | null;
@@ -143,6 +145,7 @@ export function buildTaskCreatePayload(input: TaskCreateInput): Record<string, u
     priority: input.priority ?? "inherit",
     actor: input.actor,
   };
+  if (input.status) payload.status = input.status;
   if (input.description !== undefined) payload.description = input.description;
   if (input.includePlace) {
     payload.place = input.place || "inherit";
@@ -204,6 +207,9 @@ export function buildTaskUpdatePayload(input: TaskUpdateInput): Record<string, u
     metadata: { notes: input.notes ?? "" },
     actor: input.actor,
   };
+  if (input.status) {
+    payload.status = input.status;
+  }
   if (input.hasPlaceField) {
     payload.place = input.place || "inherit";
     payload.clear_place = !input.place || input.place === "inherit";

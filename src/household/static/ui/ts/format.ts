@@ -400,9 +400,16 @@ export function idTag(id: string | null | undefined): string {
 
 export function constraintWarningBadge(warnings: string[] | null | undefined): string {
   if (!warnings || !warnings.length) return "";
-  const hasDue = warnings.some((w) => !String(w).startsWith("Priority is "));
+  const hasHold = warnings.some((w) => String(w).startsWith("On hold"));
+  const hasDue = warnings.some(
+    (w) => !String(w).startsWith("Priority is ") && !String(w).startsWith("On hold")
+  );
   const hasPrio = warnings.some((w) => String(w).startsWith("Priority is "));
-  const label = hasDue && hasPrio ? "⚠ Due & Priority" : hasPrio ? "⚠ Priority" : "⚠ Due date";
+  const parts: string[] = [];
+  if (hasHold) parts.push("On hold");
+  if (hasDue) parts.push("Due date");
+  if (hasPrio) parts.push("Priority");
+  const label = `⚠ ${parts.join(" & ")}`;
   return `<span class="badge badge-warn">${label}</span>`;
 }
 
@@ -426,6 +433,8 @@ export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">cancelled</span>`);
   } else if (b.target_status === "missing") {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">deleted</span>`);
+  } else if (b.target_status === "on_hold") {
+    notes.push(`<span class="badge badge-warn" style="margin-left:5px;">on hold</span>`);
   }
   if (b.target_project_status === "on_hold") {
     notes.push(`<span class="badge badge-neutral" style="margin-left:5px;">project on hold</span>`);
@@ -444,7 +453,13 @@ export function blockerLabelHtml(b: Dependency, stopPropagation = false): string
 
 export function blockerDeadEndWaiveBtn(b: Dependency | null | undefined): string {
   if (!b || !b.id || b.dep_type !== "task") return "";
-  if (b.target_status !== "cancelled" && b.target_status !== "missing") return "";
+  if (
+    b.target_status !== "cancelled" &&
+    b.target_status !== "missing" &&
+    b.target_status !== "on_hold" &&
+    b.target_project_status !== "on_hold"
+  )
+    return "";
   return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" data-action="quick-waive-blocker" data-stop data-id="${escapeHtml(b.id)}">Waive</button>`;
 }
 

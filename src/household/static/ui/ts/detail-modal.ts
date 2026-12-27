@@ -151,10 +151,12 @@ function computeDetailDraftSig(): string {
     });
   }
   const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+  const dStatusEl = document.getElementById("d-status") as HTMLSelectElement | null;
   const taskState: Record<string, unknown> = {
     ...base,
     scope: selectEl("d-scope").value,
     priority: selectEl("d-priority").value,
+    status: dStatusEl ? dStatusEl.value : "todo",
     project: selectEl("d-project").value,
     due: inputEl("d-due").value,
     defer: inputEl("d-defer").value,
@@ -527,6 +529,8 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   detailScopeTouched = false;
   selectEl("d-scope").value = defaultScopeForProject(inferredProjectId);
   setDetailPriority("inherit");
+  const dStatusCreateEl = document.getElementById("d-status") as HTMLSelectElement | null;
+  if (dStatusCreateEl) dStatusCreateEl.value = "todo";
   syncPlaceControls("inherit", "");
   syncListItemChrome(isListProject(inferredProjectId));
   inputEl("d-defer").value = "";
@@ -638,6 +642,8 @@ export function openDetailModal(
     projSel.value = taskItem.project_id || "";
     selectEl("d-scope").value = taskItem.scope || app.activeUser;
     setDetailPriority(taskItem.priority || "inherit");
+    const dStatusEditEl = document.getElementById("d-status") as HTMLSelectElement | null;
+    if (dStatusEditEl) dStatusEditEl.value = taskItem.status === "on_hold" ? "on_hold" : "todo";
     syncPlaceControls(taskItem.place || "inherit", null);
     syncListItemChrome(isListTask);
     inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
@@ -713,7 +719,9 @@ export function openDetailModal(
     if (dpTasksBtn) {
       if (!isQueuedCreate) {
         const openCount = (app.stateCache.allTasks || []).filter(
-          (t) => t.project_id === projItem.id && (t.status === "todo" || t.status === "in_progress")
+          (t) =>
+            t.project_id === projItem.id &&
+            (t.status === "todo" || t.status === "in_progress" || t.status === "on_hold")
         ).length;
         dpTasksBtn.textContent = `${projItem.status === "list" ? "Items" : "Tasks"} (${openCount})`;
         dpTasksBtn.style.display = "inline-block";
@@ -1382,7 +1390,9 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       const prevProj = (app.stateCache.projects || []).find((p) => p.id === id);
       if (status === "completed" && (!prevProj || prevProj.status !== "completed")) {
         const openCount = (app.stateCache.allTasks || []).filter(
-          (t) => t.project_id === id && (t.status === "todo" || t.status === "in_progress")
+          (t) =>
+            t.project_id === id &&
+            (t.status === "todo" || t.status === "in_progress" || t.status === "on_hold")
         ).length;
         if (openCount > 0) {
           detailState.pendingConfirmAction = { type: "complete_project_detail", projectId: id, payload };
@@ -1439,6 +1449,8 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
     if (draftBlocker) stagedBlockers.push(draftBlocker);
 
     const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
+    const dStatusEl = document.getElementById("d-status") as HTMLSelectElement | null;
+    const chosenStatus = dStatusEl ? dStatusEl.value : "todo";
     if (mode === "create") {
       const clientRequestId = `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const payload = buildTaskCreatePayload({
@@ -1447,6 +1459,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         projectId: projVal,
         scope: selectEl("d-scope").value,
         priority: selectEl("d-priority").value,
+        status: chosenStatus === "on_hold" ? "on_hold" : null,
         includePlace: !!dPlaceEl,
         place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
         dueAt: dueVal,
@@ -1483,6 +1496,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
                   projectId: projVal,
                   scope: selectEl("d-scope").value,
                   priority: selectEl("d-priority").value,
+                  status: chosenStatus === "on_hold" ? "on_hold" : null,
                   includePlace: !!dPlaceEl,
                   place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
                   dueAt: dueVal,
@@ -1541,6 +1555,7 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
           project_id: projVal,
           scope: selectEl("d-scope").value,
           priority: selectEl("d-priority").value,
+          ...(chosenStatus === "on_hold" ? { status: "on_hold" } : { status: "todo" }),
           due_at: dueVal,
           defer_until: deferVal,
           recurrence: recVal,
@@ -1566,12 +1581,20 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       return true;
     }
 
+    const prevTask = (app.stateCache.allTasks || []).find((t) => t.id === id) || null;
+    const nextStatus =
+      chosenStatus === "on_hold"
+        ? "on_hold"
+        : prevTask && prevTask.status === "on_hold"
+          ? "todo"
+          : null;
     const payload = buildTaskUpdatePayload({
       title,
       description,
       projectId: projVal,
       scope: selectEl("d-scope").value,
       priority: selectEl("d-priority").value,
+      status: nextStatus,
       hasPlaceField: !!dPlaceEl,
       place: dPlaceEl ? dPlaceEl.value || "inherit" : null,
       dueAt: dueVal,

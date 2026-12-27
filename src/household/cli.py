@@ -97,7 +97,9 @@ def _print_item(item: dict[str, Any]) -> None:
         due = f" due:{item['due_at']}" if item.get("due_at") else ""
         prio = item.get("effective_priority", "medium").upper()
         state = "NEXT" if item["is_actionable"] else item["status"].upper()
-        if item["status"] in ("todo", "in_progress") and not item["is_actionable"]:
+        if item["status"] == "on_hold":
+            state = "ON HOLD"
+        elif item["status"] in ("todo", "in_progress") and not item["is_actionable"]:
             state = "BLOCKED"
         print(f"{item['id']} | {state:7} | {prio:6} | {item['scope']:6} | {item['title']}{proj}{due}")
         for b in item.get("blockers", []):
@@ -231,7 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_task_upd.add_argument("--description")
     p_task_upd.add_argument("--project", dest="project_id")
     p_task_upd.add_argument("--scope")
-    p_task_upd.add_argument("--status")
+    p_task_upd.add_argument("--status", choices=["todo", "in_progress", "on_hold", "done", "cancelled"])
     p_task_upd.add_argument("--priority", choices=["high", "medium", "low", "inherit"])
     p_task_upd.add_argument("--due", dest="due_at")
     p_task_upd.add_argument("--defer", dest="defer_until")

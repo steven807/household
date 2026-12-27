@@ -1071,6 +1071,79 @@ def test_list_tasks_uses_constant_sql_queries_with_chains(tmp_path: Path) -> Non
     assert any("Step 24" in w for w in by_title["Step 0"]["constraint_warnings"])
 
 
+def test_task_on_hold_and_project_status_inheritance(tmp_path: Path) -> None:
+    eng = HouseholdEngine(tmp_path / "hh.db")
+
+    # Standalone on_hold task stays out of next_actions
+    solo = eng.create_task("Pause me", scope="Alice", status="on_hold")
+    assert solo["status"] == "on_hold"
+    assert solo["effective_status"] == "on_hold"
+    assert solo["is_actionable"] is False
+    assert all(t["id"] != solo["id"] for t in eng.next_actions(scope="Alice", include_shared=True))
+
+    # Project on_hold makes child todo tasks effectively on_hold without overwriting status
+    proj = eng.create_project("Kitchen remodel", scope="Shared", status="active")
+    child_todo = eng.create_task("Measure cabinets", scope="Shared", project_id=proj["id"])
+    child_hold = eng.create_task("Pick backsplash", scope="Shared", project_id=proj["id"], status="on_hold")
+    assert child_todo["effective_status"] == "todo"
+    assert child_todo["is_actionable"] is True
+
+    eng.update_project(proj["id"], status="on_hold")
+    t_todo = eng.get_task(child_todo["id"])
+    assert t_todo is not None
+    assert t_todo["status"] == "todo"
+    assert t_todo["effective_status"] == "on_hold"
+    assert t_todo["is_actionable"] is False
+
+    # Resuming project restores child_todo, keeps child_hold paused
+    eng.update_project(proj["id"], status="active")
+    t_todo = eng.get_task(child_todo["id"])
+    t_hold = eng.get_task(child_hold["id"])
+    assert t_todo is not None and t_todo["is_actionable"] is True
+    assert t_hold is not None and t_hold["effective_status"] == "on_hold"
+    assert t_hold["is_actionable"] is False
+
+    # On-hold tasks count as open when completing a project with complete_open_tasks=True
+    eng.update_project(proj["id"], status="completed", complete_open_tasks=True)
+    t_hold_done = eng.get_task(child_hold["id"])
+    assert t_hold_done is not None and t_hold_done["status"] == "done"
+
+
+def test_on_hold_dependency_warning(tmp_path: Path) -> None:
+    eng = HouseholdEngine(tmp_path / "hh.db")
+
+    prereq = eng.create_task("Order part", scope="Alice", status="on_hold")
+    downstream = eng.create_task("Install part", scope="Alice", status="todo")
+    eng.add_dependency(downstream["id"], "task", target_task_id=prereq["id"])
+
+    # Active downstream task blocked by on-hold prereq triggers warning (no internal IDs)
+    fetched_prereq = eng.get_task(prereq["id"])
+    assert fetched_prereq is not None
+    hold_warnings = [w for w in fetched_prereq["constraint_warnings"] if w.startswith("On hold")]
+    assert len(hold_warnings) == 1
+    assert "Install part" in hold_warnings[0]
+    assert downstream["id"] not in hold_warnings[0]
+
+    # list_tasks batch enrichment agrees with get_task
+    listed = {t["id"]: t for t in eng.list_tasks()}
+    assert any(w.startswith("On hold") for w in listed[prereq["id"]]["constraint_warnings"])
+
+    # Putting downstream on hold too clears the warning
+    eng.update_task(downstream["id"], status="on_hold")
+    fetched_prereq = eng.get_task(prereq["id"])
+    assert fetched_prereq is not None
+    assert not any(w.startswith("On hold") for w in fetched_prereq["constraint_warnings"])
+
+    # Project-inherited on_hold prereq also warns when blocking an active task
+    proj = eng.create_project("Yard work", scope="Shared", status="on_hold")
+    p_prereq = eng.create_task("Rent chipper", scope="Shared", project_id=proj["id"])
+    active_dep = eng.create_task("Mulch beds", scope="Shared", status="todo")
+    eng.add_dependency(active_dep["id"], "task", target_task_id=p_prereq["id"])
+    fetched_p_prereq = eng.get_task(p_prereq["id"])
+    assert fetched_p_prereq is not None
+    assert any("Mulch beds" in w and w.startswith("On hold") for w in fetched_p_prereq["constraint_warnings"])
+
+
 
 
 

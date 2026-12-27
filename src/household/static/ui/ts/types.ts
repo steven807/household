@@ -3,7 +3,7 @@
 export type Priority = "low" | "medium" | "high";
 export type TaskPriority = "low" | "medium" | "high" | "inherit";
 export type ProjectStatus = "active" | "list" | "on_hold" | "completed" | "archived";
-export type TaskStatus = "todo" | "in_progress" | "done" | "cancelled";
+export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done" | "cancelled";
 export type DependencyType = "task" | "date" | "email" | "external";
 export type DependencyStatus = "pending" | "satisfied" | "waived";
 export type ActiveTab = "next" | "projects" | "lists";
@@ -89,6 +89,7 @@ export interface Task {
   description: string;
   scope: string;
   status: TaskStatus | string;
+  effective_status?: TaskStatus | string;
   priority: TaskPriority | string;
   effective_priority: Priority | string;
   place?: string;

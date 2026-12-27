@@ -29,7 +29,7 @@ import { app, defaultFilterState, getViewerPresence, hasActiveFilter, placeLabel
 import { applyOutboxToView } from "./sync";
 import type { Project, Task } from "./types";
 
-type CardState = "next" | "blocked" | "done";
+type CardState = "next" | "blocked" | "on_hold" | "done";
 
 interface SearchField {
   text: string;
@@ -215,6 +215,33 @@ export function render(): void {
         </div>
       `;
     }
+    if (state === "on_hold") {
+      const previewText = notesPreviewLine(t.metadata?.notes, t.description);
+      const descText = matchSnippet || previewText;
+      return `
+        <div class="card ${cardPriorityClass(t.effective_priority)}">
+          <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
+            <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
+            <div class="meta-row">
+              <span class="badge badge-neutral">On hold</span>
+              ${priorityBadge(t.effective_priority, t.due_escalated)}
+              ${placeBadge(t.effective_place)}
+              ${otherScopeBadge(t.scope)}
+              ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
+              ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+              ${constraintWarningBadge(t.constraint_warnings)}
+              ${checklistBadge(t.metadata)}
+              ${reminderBadge(t.remind_at, t.reminded_at)}
+              ${repeatBadge(t.recurrence)}
+              ${t.metadata && t.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
+              ${tagBadgesHtml(t)}
+              ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+    }
     const previewText = notesPreviewLine(t.metadata?.notes, t.description);
     const descText = matchSnippet || previewText;
     return `
@@ -245,12 +272,14 @@ export function render(): void {
   function renderGroupedTaskList({
     next = [],
     blocked = [],
+    onHold = [],
     done = [],
     hideProject = false,
     emptyText = "No tasks.",
   }: {
     next?: Task[];
     blocked?: Task[];
+    onHold?: Task[];
     done?: Task[];
     hideProject?: boolean;
     emptyText?: string;
@@ -258,6 +287,7 @@ export function render(): void {
     const groups: Array<{ title: string; state: CardState; items: Task[] }> = [
       { title: "Next", state: "next" as CardState, items: next },
       { title: "Blocked", state: "blocked" as CardState, items: sortBlockedTasks(blocked) },
+      { title: "On Hold", state: "on_hold" as CardState, items: onHold },
       { title: "Completed", state: "done" as CardState, items: done },
     ].filter((g) => g.items.length > 0);
     if (!groups.length) {
@@ -291,7 +321,7 @@ export function render(): void {
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const todayYear = now.getFullYear();
     const prioRank: Record<string, number> = { high: 0, medium: 1, low: 2 };
-    const stateRank: Record<CardState, number> = { next: 0, blocked: 1, done: 2 };
+    const stateRank: Record<CardState, number> = { next: 0, blocked: 1, on_hold: 2, done: 3 };
 
     const parseDue = (raw: string | null | undefined): DueInfo | null => {
       if (!raw) return null;
@@ -492,6 +522,10 @@ export function render(): void {
               )
             : nextList.filter(taskMatches);
       const fBlocked = app.filterState.includeDone ? [] : baseBlockedPool;
+      const fOnHold =
+        app.filterState.includeDone || app.filterState.blockedOnly || !proj
+          ? []
+          : allSource.filter((t) => t.status === "on_hold" && taskMatches(t));
       const fDone = app.filterState.includeDone ? baseDonePool : [];
 
       // When searching free text without a project, tag, or active view, also include matching Projects
@@ -566,6 +600,7 @@ export function render(): void {
         : renderGroupedTaskList({
             next: fNext,
             blocked: fBlocked,
+            onHold: fOnHold,
             done: fDone,
             hideProject: Boolean(proj),
             emptyText: matchingProjHtml ? "" : emptyMsg,
@@ -590,7 +625,8 @@ export function render(): void {
       syncScopeFilterBanner(hiddenSharedCount, "task");
       syncPlaceFilterBanner(0);
       content.innerHTML =
-        matchingProjHtml + (matchingProjHtml && !fNext.length && !fBlocked.length && !fDone.length ? "" : taskHtml);
+        matchingProjHtml +
+        (matchingProjHtml && !fNext.length && !fBlocked.length && !fOnHold.length && !fDone.length ? "" : taskHtml);
       return;
     }
   }
@@ -626,14 +662,16 @@ export function render(): void {
     syncScopeFilterBanner(hiddenSharedCount, isListTab ? "list" : "project");
     syncPlaceFilterBanner(0);
     const items = projList.filter(matchScope);
-    if (!items.length) {
+    const allTasks = app.stateCache.allTasks || [];
+    const hasStandaloneOnHold =
+      !isListTab && allTasks.some((t) => !t.project_id && t.status === "on_hold" && matchScope(t));
+    if (!items.length && !hasStandaloneOnHold) {
       content.innerHTML =
         app.activeTab === "lists"
           ? `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`
           : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
       return;
     }
-    const allTasks = app.stateCache.allTasks || [];
     const lastActivityMs = (p: Project): number => {
       if (p._queued) return Number.MAX_SAFE_INTEGER;
       let latest = 0;
@@ -666,19 +704,22 @@ export function render(): void {
       const nBlocked = allProjTasks.filter(
         (t) => (t.status === "todo" || t.status === "in_progress") && (t.blockers || []).length > 0
       ).length;
+      const nOnHold = allProjTasks.filter((t) => t.status === "on_hold").length;
       const nDone = allProjTasks.filter((t) => t.status === "done").length;
-      return { nNext, nBlocked, nDone };
+      return { nNext, nBlocked, nOnHold, nDone };
     };
     const renderProjectCard = (p: Project): string => {
-      const { nNext, nBlocked, nDone } = getProjCounts(p);
+      const { nNext, nBlocked, nOnHold, nDone } = getProjCounts(p);
       const isList = p.status === "list";
-      const isEmptyActive = canFlagEmpty && p.status === "active" && !p._queued && nNext === 0 && nBlocked === 0;
+      const isEmptyActive =
+        canFlagEmpty && p.status === "active" && !p._queued && nNext === 0 && nBlocked === 0 && nOnHold === 0;
       const countParts: string[] = [];
       if (nNext)
         countParts.push(
           `${nNext} ${isList ? (nNext === 1 ? "item" : "items") : p.status === "active" ? "next" : "open"}`
         );
       if (nBlocked) countParts.push(`${nBlocked} blocked`);
+      if (nOnHold) countParts.push(`${nOnHold} on hold`);
       if (!countParts.length && nDone) {
         countParts.push(isEmptyActive ? `All done · ${nDone}` : `${nDone} done`);
       }
@@ -727,10 +768,13 @@ export function render(): void {
     const emptyActiveProjs = canFlagEmpty
       ? activeProjs.filter((p) => {
           if (p._queued) return false;
-          const { nNext, nBlocked } = getProjCounts(p);
-          return nNext === 0 && nBlocked === 0;
+          const { nNext, nBlocked, nOnHold } = getProjCounts(p);
+          return nNext === 0 && nBlocked === 0 && nOnHold === 0;
         })
       : [];
+    const standaloneOnHoldTasks = allTasks.filter(
+      (t) => !t.project_id && t.status === "on_hold" && matchScope(t)
+    );
     const sections: string[] = [];
     if (emptyActiveProjs.length) {
       const idsAttr = escapeHtml(emptyActiveProjs.map((p) => p.id).join(","));
@@ -744,15 +788,17 @@ export function render(): void {
     }
     if (activeProjs.length) {
       sections.push(
-        (onHoldProjs.length || completedProjs.length
+        (onHoldProjs.length || standaloneOnHoldTasks.length || completedProjs.length
           ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>`
           : "") + activeProjs.map(renderProjectCard).join("")
       );
     }
-    if (onHoldProjs.length) {
+    if (onHoldProjs.length || standaloneOnHoldTasks.length) {
+      const onHoldTotal = onHoldProjs.length + standaloneOnHoldTasks.length;
       sections.push(
-        `<div class="proj-section-title">On Hold (${onHoldProjs.length})</div>` +
-          onHoldProjs.map(renderProjectCard).join("")
+        `<div class="proj-section-title">On Hold (${onHoldTotal})</div>` +
+          onHoldProjs.map(renderProjectCard).join("") +
+          standaloneOnHoldTasks.map((t) => renderTaskCard(t, "on_hold", { hideProject: true })).join("")
       );
     }
     if (completedProjs.length) {
