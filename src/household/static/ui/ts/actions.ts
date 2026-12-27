@@ -269,8 +269,6 @@ export function applyPersonalOnly(): void {
   const personalBtn = maybeById("scope-filter-personal");
   if (allBtn) allBtn.classList.toggle("active", !app.personalOnly);
   if (personalBtn) personalBtn.classList.toggle("active", app.personalOnly);
-  const findBtn = maybeById("filter-personal-btn");
-  if (findBtn) findBtn.classList.toggle("active", app.personalOnly);
 }
 
 export function setPersonalOnly(flag: boolean): void {

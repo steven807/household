@@ -846,7 +846,6 @@ export function syncFilterBarUI(
   const upcomingBtn = maybeById("filter-upcoming-btn");
   const blockedBtn = maybeById("filter-blocked-btn");
   const doneBtn = maybeById("filter-done-btn");
-  const personalBtn = maybeById("filter-personal-btn");
   const scopePicker = maybeById("filter-scope-picker");
   const picker = maybeById("filter-tag-picker");
   if (!bar) return;
@@ -893,10 +892,6 @@ export function syncFilterBarUI(
     doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
     doneBtn.style.display = "";
     doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
-  }
-  if (personalBtn) {
-    personalBtn.style.display = "";
-    personalBtn.classList.toggle("active", Boolean(app.personalOnly));
   }
   if (actionsRow) actionsRow.style.display = "";
 
