@@ -20,6 +20,7 @@ import {
   renderGuideDocument,
   scopeBadge,
 } from "./format";
+import { pushNavState } from "./history";
 import { render, syncTabHighlights } from "./render";
 import {
   PERSONAL_ONLY_KEY,
@@ -893,6 +894,7 @@ export function setTab(tab: ActiveTab): void {
   app.activeTab = tab;
   syncTabHighlights();
   render();
+  pushNavState();
   const scrollArea = maybeById("scroll-area");
   if (scrollArea) scrollArea.scrollTop = 0;
   const stale =

@@ -107,7 +107,7 @@ function extractAndStripUrlToken(): string | null {
       url.searchParams.delete("token");
     }
     if (token) {
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     }
     return token;
   } catch {

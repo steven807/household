@@ -18,8 +18,14 @@ import {
 } from "./actions";
 import { closeDeleteConfirm, closeDetailModal } from "./detail-modal";
 import { autoGrow } from "./detail-tabs";
-import { buttonEl, byId, maybeById } from "./dom";
-import { render } from "./render";
+import { buttonEl, byId, maybeById, maybeInputEl } from "./dom";
+import {
+  cloneFilterState,
+  createNavController,
+  createNavSnapshot,
+  setActiveNavController,
+} from "./history";
+import { render, syncTabHighlights } from "./render";
 import {
   app,
   appendChatMessage,
@@ -462,44 +468,50 @@ function initEscapeKeyDismissal(): void {
   });
 }
 
-function initAndroidBackNavigation(): void {
-  if (typeof window.history?.pushState !== "function" || typeof MutationObserver === "undefined") {
+function initHistoryNavigation(): void {
+  if (typeof window.history?.pushState !== "function" || typeof window.history?.replaceState !== "function") {
     return;
   }
 
-  let hasSentinel = false;
-  const ensureSentinel = (): void => {
-    if (!hasSentinel && getTopOpenOverlay()) {
-      window.history.pushState({ hhOverlay: true }, "");
-      hasSentinel = true;
-    }
-  };
-
-  const observer = new MutationObserver(() => {
-    ensureSentinel();
+  const controller = createNavController({
+    history: window.history,
+    getSnapshot: () => createNavSnapshot(app.activeTab, app.filterState),
+    applySnapshot: (snap) => {
+      app.activeTab = snap.tab;
+      app.filterState = cloneFilterState(snap.filter);
+      const inp = maybeInputEl("filter-input");
+      if (inp) inp.value = app.filterState.query;
+      syncTabHighlights();
+      render();
+      const sa = maybeById("scroll-area");
+      if (sa) sa.scrollTop = 0;
+    },
+    getTopOpenOverlay,
   });
-  for (const entry of DISMISSIBLE_OVERLAYS) {
-    const el = maybeById(entry.id);
-    if (el) {
-      observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+
+  setActiveNavController(controller);
+  controller.init();
+
+  if (typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(() => {
+      controller.ensureOverlaySentinel();
+    });
+    for (const entry of DISMISSIBLE_OVERLAYS) {
+      const el = maybeById(entry.id);
+      if (el) {
+        observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+      }
     }
   }
 
-  window.addEventListener("popstate", () => {
-    hasSentinel = false;
-    const top = getTopOpenOverlay();
-    if (top) {
-      top.close();
-      // If another overlay remains open underneath (e.g. detail modal under confirm modal),
-      // push a fresh sentinel so the next Back gesture dismisses it too.
-      ensureSentinel();
-    }
+  window.addEventListener("popstate", (e: PopStateEvent) => {
+    controller.handlePopState(e.state);
   });
 }
 
 export function boot(): void {
   initPullToRefresh();
-  initAndroidBackNavigation();
+  initHistoryNavigation();
   initEscapeKeyDismissal();
 
   // Background reconnect heartbeat while offline or with queued items

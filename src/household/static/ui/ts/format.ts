@@ -3,6 +3,7 @@
 import { clearBlocker, refresh } from "./actions";
 import { openDetailModal } from "./detail-modal";
 import { byId, inputEl, maybeById, maybeInputEl, selectEl } from "./dom";
+import { pushNavState } from "./history";
 import { render, syncTabHighlights } from "./render";
 import { app, getConfiguredMembers, getSharedScopeName } from "./state";
 import type { Dependency, Recurrence, Task, TaskMetadata } from "./types";
@@ -520,6 +521,7 @@ export function toggleTagFilter(slug: string): void {
     app.filterState.tags = app.filterState.tags.filter((t) => t !== clean);
     syncTabHighlights();
     render();
+    pushNavState();
   } else {
     openTagView(clean);
   }
@@ -557,6 +559,7 @@ export function openTagView(slug: string): void {
   if (inp) inp.value = cleanedQuery;
   syncTabHighlights();
   render();
+  pushNavState();
   const sa = maybeById("scroll-area");
   if (sa) sa.scrollTop = 0;
 }

@@ -1817,6 +1817,123 @@
     return maybeById(id);
   }
 
+  // src/household/static/ui/ts/history.ts
+  var VALID_TABS = /* @__PURE__ */ new Set(["next", "projects", "lists"]);
+  function cloneFilterState(filter) {
+    return {
+      open: Boolean(filter.open),
+      projectId: filter.projectId || null,
+      tags: Array.isArray(filter.tags) ? [...filter.tags] : [],
+      query: typeof filter.query === "string" ? filter.query : "",
+      includeDone: Boolean(filter.includeDone),
+      blockedOnly: Boolean(filter.blockedOnly),
+      upcoming: Boolean(filter.upcoming),
+      showLater: Boolean(filter.showLater)
+    };
+  }
+  function createNavSnapshot(tab, filter) {
+    return {
+      hhNav: true,
+      tab,
+      filter: cloneFilterState(filter)
+    };
+  }
+  function isNavSnapshot(value) {
+    if (!value || typeof value !== "object") return false;
+    const v = value;
+    if (v.hhNav !== true) return false;
+    if (typeof v.tab !== "string" || !VALID_TABS.has(v.tab)) return false;
+    if (!v.filter || typeof v.filter !== "object") return false;
+    return true;
+  }
+  function navSnapshotsEqual(a, b) {
+    if (a.tab !== b.tab) return false;
+    const fa = a.filter;
+    const fb = b.filter;
+    if (fa.open !== fb.open || fa.projectId !== fb.projectId || fa.query !== fb.query || fa.includeDone !== fb.includeDone || fa.blockedOnly !== fb.blockedOnly || fa.upcoming !== fb.upcoming || fa.showLater !== fb.showLater || fa.tags.length !== fb.tags.length) {
+      return false;
+    }
+    for (let i = 0; i < fa.tags.length; i++) {
+      if (fa.tags[i] !== fb.tags[i]) return false;
+    }
+    return true;
+  }
+  function createNavController(options) {
+    const { history, getSnapshot, applySnapshot, getTopOpenOverlay: getTopOpenOverlay2 } = options;
+    let hasOverlaySentinel = false;
+    let isApplyingHistory = false;
+    let initialized = false;
+    const ensureOverlaySentinel = () => {
+      if (!initialized || isApplyingHistory) return;
+      if (!hasOverlaySentinel && getTopOpenOverlay2()) {
+        const sentinel = { hhOverlay: true };
+        history.pushState(sentinel, "");
+        hasOverlaySentinel = true;
+      }
+    };
+    const init = () => {
+      initialized = true;
+      const snap = getSnapshot();
+      history.replaceState(snap, "");
+    };
+    const push = () => {
+      if (!initialized || isApplyingHistory) return;
+      const next = getSnapshot();
+      if (hasOverlaySentinel && !getTopOpenOverlay2()) {
+        history.replaceState(next, "");
+        hasOverlaySentinel = false;
+        return;
+      }
+      const current = history.state;
+      if (isNavSnapshot(current) && navSnapshotsEqual(current, next)) {
+        return;
+      }
+      history.pushState(next, "");
+    };
+    const replace = () => {
+      if (!initialized || isApplyingHistory) return;
+      if (hasOverlaySentinel && getTopOpenOverlay2()) return;
+      const next = getSnapshot();
+      history.replaceState(next, "");
+      if (hasOverlaySentinel) {
+        hasOverlaySentinel = false;
+      }
+    };
+    const handlePopState = (state) => {
+      hasOverlaySentinel = false;
+      const top = getTopOpenOverlay2();
+      if (top) {
+        top.close();
+        ensureOverlaySentinel();
+        return;
+      }
+      if (!isNavSnapshot(state)) return;
+      isApplyingHistory = true;
+      try {
+        applySnapshot(state);
+      } finally {
+        isApplyingHistory = false;
+      }
+    };
+    return {
+      init,
+      push,
+      replace,
+      ensureOverlaySentinel,
+      handlePopState
+    };
+  }
+  var activeController = null;
+  function setActiveNavController(controller) {
+    activeController = controller;
+  }
+  function pushNavState() {
+    activeController?.push();
+  }
+  function replaceNavState() {
+    activeController?.replace();
+  }
+
   // src/household/static/ui/ts/api.ts
   var unauthorizedHandler = null;
   function setUnauthorizedHandler(fn) {
@@ -1971,7 +2088,7 @@
         url.searchParams.delete("token");
       }
       if (token) {
-        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
       }
       return token;
     } catch {
@@ -3191,6 +3308,7 @@
     const activeProj = app.filterState.projectId ? projList.find((p) => p.id === app.filterState.projectId) || null : null;
     if (app.filterState.projectId && !activeProj) {
       app.filterState.projectId = null;
+      replaceNavState();
     }
     const taskMatches = (t) => {
       if ((app.personalOnly || !activeProj) && !matchScope(t)) return false;
@@ -3551,11 +3669,13 @@
       app.filterState.open = false;
       syncTabHighlights();
       render();
+      replaceNavState();
       return;
     }
     app.filterState.open = true;
     syncTabHighlights();
     render();
+    replaceNavState();
     const inp = maybeInputEl("filter-input");
     if (inp)
       setTimeout(() => {
@@ -3568,6 +3688,7 @@
     app.filterState.query = val;
     app.filterState.open = true;
     syncTabHighlights();
+    replaceNavState();
     if (filterRenderRaf === null) {
       filterRenderRaf = requestAnimationFrame(() => {
         filterRenderRaf = null;
@@ -3585,23 +3706,28 @@
         app.filterState.tags.pop();
         syncTabHighlights();
         render();
+        pushNavState();
       } else if (app.filterState.projectId) {
         app.filterState.projectId = null;
         syncTabHighlights();
         render();
+        pushNavState();
       } else if (app.filterState.includeDone) {
         app.filterState.includeDone = false;
         syncTabHighlights();
         render();
+        pushNavState();
       } else if (app.filterState.blockedOnly) {
         app.filterState.blockedOnly = false;
         syncTabHighlights();
         render();
+        pushNavState();
       } else if (app.filterState.upcoming) {
         app.filterState.upcoming = false;
         app.filterState.showLater = false;
         syncTabHighlights();
         render();
+        pushNavState();
       }
     }
   }
@@ -3616,6 +3742,7 @@
     }
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function toggleFilterDone() {
     const next = !app.filterState.includeDone;
@@ -3628,6 +3755,7 @@
     }
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function toggleFilterUpcoming() {
     const next = !app.filterState.upcoming;
@@ -3641,6 +3769,7 @@
     }
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function removeUpcomingFilter() {
     app.filterState.upcoming = false;
@@ -3648,22 +3777,26 @@
     if (!hasActiveFilter()) app.filterState.open = false;
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function toggleFilterShowLater() {
     app.filterState.showLater = !app.filterState.showLater;
     render();
+    replaceNavState();
   }
   function removeProjectFilter() {
     app.filterState.projectId = null;
     if (!hasActiveFilter()) app.filterState.open = false;
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function removeTagFilter(slug) {
     app.filterState.tags = app.filterState.tags.filter((t) => t !== slug);
     if (!hasActiveFilter()) app.filterState.open = false;
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function clearAllFilters() {
     app.filterState = defaultFilterState();
@@ -3671,6 +3804,7 @@
     if (inp) inp.value = "";
     syncTabHighlights();
     render();
+    pushNavState();
   }
   function parseSearchQuery(rawQuery) {
     const input = (rawQuery || "").trim();
@@ -3815,6 +3949,7 @@
     if (inp) inp.value = "";
     syncTabHighlights();
     render();
+    pushNavState();
     const sa = maybeById("scroll-area");
     if (sa) sa.scrollTop = 0;
   }
@@ -3826,6 +3961,7 @@
   function toggleFilterIncludeDone(checked) {
     app.filterState.includeDone = Boolean(checked);
     render();
+    replaceNavState();
   }
 
   // src/household/static/ui/ts/format.ts
@@ -4235,6 +4371,7 @@
       app.filterState.tags = app.filterState.tags.filter((t) => t !== clean);
       syncTabHighlights();
       render();
+      pushNavState();
     } else {
       openTagView(clean);
     }
@@ -4264,6 +4401,7 @@
     if (inp) inp.value = cleanedQuery;
     syncTabHighlights();
     render();
+    pushNavState();
     const sa = maybeById("scroll-area");
     if (sa) sa.scrollTop = 0;
   }
@@ -7241,38 +7379,45 @@
       top.close();
     });
   }
-  function initAndroidBackNavigation() {
-    if (typeof window.history?.pushState !== "function" || typeof MutationObserver === "undefined") {
+  function initHistoryNavigation() {
+    if (typeof window.history?.pushState !== "function" || typeof window.history?.replaceState !== "function") {
       return;
     }
-    let hasSentinel = false;
-    const ensureSentinel = () => {
-      if (!hasSentinel && getTopOpenOverlay()) {
-        window.history.pushState({ hhOverlay: true }, "");
-        hasSentinel = true;
-      }
-    };
-    const observer = new MutationObserver(() => {
-      ensureSentinel();
+    const controller = createNavController({
+      history: window.history,
+      getSnapshot: () => createNavSnapshot(app.activeTab, app.filterState),
+      applySnapshot: (snap) => {
+        app.activeTab = snap.tab;
+        app.filterState = cloneFilterState(snap.filter);
+        const inp = maybeInputEl("filter-input");
+        if (inp) inp.value = app.filterState.query;
+        syncTabHighlights();
+        render();
+        const sa = maybeById("scroll-area");
+        if (sa) sa.scrollTop = 0;
+      },
+      getTopOpenOverlay
     });
-    for (const entry of DISMISSIBLE_OVERLAYS) {
-      const el = maybeById(entry.id);
-      if (el) {
-        observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+    setActiveNavController(controller);
+    controller.init();
+    if (typeof MutationObserver !== "undefined") {
+      const observer = new MutationObserver(() => {
+        controller.ensureOverlaySentinel();
+      });
+      for (const entry of DISMISSIBLE_OVERLAYS) {
+        const el = maybeById(entry.id);
+        if (el) {
+          observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+        }
       }
     }
-    window.addEventListener("popstate", () => {
-      hasSentinel = false;
-      const top = getTopOpenOverlay();
-      if (top) {
-        top.close();
-        ensureSentinel();
-      }
+    window.addEventListener("popstate", (e) => {
+      controller.handlePopState(e.state);
     });
   }
   function boot() {
     initPullToRefresh();
-    initAndroidBackNavigation();
+    initHistoryNavigation();
     initEscapeKeyDismissal();
     setInterval(async () => {
       if (document.visibilityState === "hidden") return;
@@ -8074,6 +8219,7 @@
     app.activeTab = tab;
     syncTabHighlights();
     render();
+    pushNavState();
     const scrollArea = maybeById("scroll-area");
     if (scrollArea) scrollArea.scrollTop = 0;
     const stale = !app.stateCache.lastSyncedAt || Date.now() - new Date(app.stateCache.lastSyncedAt).getTime() > 3e4;

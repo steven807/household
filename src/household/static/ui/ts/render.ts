@@ -25,6 +25,7 @@ import {
   unblocksBadge,
 } from "./format";
 import type { TagCount } from "./format";
+import { pushNavState, replaceNavState } from "./history";
 import { app, defaultFilterState, getViewerPresence, hasActiveFilter, placeLabel } from "./state";
 import { applyOutboxToView } from "./sync";
 import type { Project, Task } from "./types";
@@ -429,6 +430,7 @@ export function render(): void {
     : null;
   if (app.filterState.projectId && !activeProj) {
     app.filterState.projectId = null;
+    replaceNavState();
   }
 
   const taskMatches = (t: Task): boolean => {
@@ -927,11 +929,13 @@ export function toggleFilterBar(): void {
     app.filterState.open = false;
     syncTabHighlights();
     render();
+    replaceNavState();
     return;
   }
   app.filterState.open = true;
   syncTabHighlights();
   render();
+  replaceNavState();
   const inp = maybeInputEl("filter-input");
   if (inp)
     setTimeout(() => {
@@ -946,6 +950,7 @@ export function onFilterInput(val: string): void {
   app.filterState.query = val;
   app.filterState.open = true;
   syncTabHighlights();
+  replaceNavState();
   if (filterRenderRaf === null) {
     filterRenderRaf = requestAnimationFrame(() => {
       filterRenderRaf = null;
@@ -964,23 +969,28 @@ export function handleFilterInputKeydown(e: KeyboardEvent): void {
       app.filterState.tags.pop();
       syncTabHighlights();
       render();
+      pushNavState();
     } else if (app.filterState.projectId) {
       app.filterState.projectId = null;
       syncTabHighlights();
       render();
+      pushNavState();
     } else if (app.filterState.includeDone) {
       app.filterState.includeDone = false;
       syncTabHighlights();
       render();
+      pushNavState();
     } else if (app.filterState.blockedOnly) {
       app.filterState.blockedOnly = false;
       syncTabHighlights();
       render();
+      pushNavState();
     } else if (app.filterState.upcoming) {
       app.filterState.upcoming = false;
       app.filterState.showLater = false;
       syncTabHighlights();
       render();
+      pushNavState();
     }
   }
 }
@@ -996,6 +1006,7 @@ export function toggleFilterBlocked(): void {
   }
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 export function toggleFilterDone(): void {
@@ -1009,6 +1020,7 @@ export function toggleFilterDone(): void {
   }
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 export function toggleFilterUpcoming(): void {
@@ -1023,6 +1035,7 @@ export function toggleFilterUpcoming(): void {
   }
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 export function removeUpcomingFilter(): void {
@@ -1031,11 +1044,13 @@ export function removeUpcomingFilter(): void {
   if (!hasActiveFilter()) app.filterState.open = false;
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 export function toggleFilterShowLater(): void {
   app.filterState.showLater = !app.filterState.showLater;
   render();
+  replaceNavState();
 }
 
 export function removeProjectFilter(): void {
@@ -1043,6 +1058,7 @@ export function removeProjectFilter(): void {
   if (!hasActiveFilter()) app.filterState.open = false;
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 export function removeTagFilter(slug: string): void {
@@ -1050,6 +1066,7 @@ export function removeTagFilter(slug: string): void {
   if (!hasActiveFilter()) app.filterState.open = false;
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 export function clearAllFilters(): void {
@@ -1058,6 +1075,7 @@ export function clearAllFilters(): void {
   if (inp) inp.value = "";
   syncTabHighlights();
   render();
+  pushNavState();
 }
 
 /**
@@ -1233,6 +1251,7 @@ export function openProjectTasks(projectId: string): void {
   if (inp) inp.value = "";
   syncTabHighlights();
   render();
+  pushNavState();
   const sa = maybeById("scroll-area");
   if (sa) sa.scrollTop = 0;
 }
@@ -1247,4 +1266,5 @@ export function toggleShowCompletedProjects(): void {
 export function toggleFilterIncludeDone(checked: boolean): void {
   app.filterState.includeDone = Boolean(checked);
   render();
+  replaceNavState();
 }
