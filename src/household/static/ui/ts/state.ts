@@ -388,6 +388,7 @@ function loadStateCache(): StateCache {
     blockedTasks: derived.blockedTasks,
     completedTasks: derived.completedTasks,
     presence: Array.isArray(raw.presence) ? raw.presence : [],
+    gmailAuthErrors: Array.isArray(raw.gmailAuthErrors) ? raw.gmailAuthErrors : [],
     lastSyncedAt: typeof raw.lastSyncedAt === "string" ? raw.lastSyncedAt : null,
   };
 }
@@ -400,6 +401,7 @@ export function saveCache(): void {
         projects: app.stateCache.projects,
         allTasks: app.stateCache.allTasks,
         presence: app.stateCache.presence,
+        gmailAuthErrors: app.stateCache.gmailAuthErrors,
         lastSyncedAt: app.stateCache.lastSyncedAt,
       })
     );

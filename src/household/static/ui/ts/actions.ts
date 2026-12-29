@@ -50,6 +50,7 @@ import type {
   ActivityEntry,
   ApiError,
   CompleteTaskResult,
+  GmailAuthErrorInfo,
   NotificationEntry,
   PresenceEntry,
   Project,
@@ -62,10 +63,13 @@ let refreshSeq = 0;
 export async function refresh(): Promise<void> {
   const seq = ++refreshSeq;
   try {
-    const [projects, allTasks, presenceRows] = await Promise.all([
+    const [projects, allTasks, presenceRows, gmailHealth] = await Promise.all([
       api<Project[]>("/api/projects"),
       api<Task[]>("/api/tasks"),
       api<PresenceEntry[]>("/api/presence").catch(() => null),
+      isFeatureEnabled("gmail")
+        ? api<{ errors?: GmailAuthErrorInfo[] }>("/api/gmail/health").catch(() => null)
+        : Promise.resolve({ errors: [] }),
     ]);
     if (seq !== refreshSeq) return;
     const { nextActions, blockedTasks, completedTasks } = deriveTaskLists(allTasks);
@@ -76,6 +80,10 @@ export async function refresh(): Promise<void> {
       blockedTasks,
       completedTasks,
       presence: presenceRows !== null ? presenceRows : app.stateCache.presence || [],
+      gmailAuthErrors:
+        gmailHealth !== null && Array.isArray(gmailHealth.errors)
+          ? gmailHealth.errors
+          : app.stateCache.gmailAuthErrors || [],
       lastSyncedAt: new Date().toISOString(),
     };
     saveCache();

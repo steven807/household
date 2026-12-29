@@ -40,6 +40,7 @@ import {
   getViewerPresence,
   hasActiveFilter,
   placeLabel,
+  toast,
 } from "./state";
 import { applyOutboxToView } from "./sync";
 import type { Project, Task } from "./types";
@@ -108,7 +109,84 @@ interface UpcomingEntry {
   due: DueInfo;
 }
 
+let gmailAuthDetailsOpen = false;
+
+export function toggleGmailAuthDetails(): void {
+  gmailAuthDetailsOpen = !gmailAuthDetailsOpen;
+  renderGmailAuthBanner();
+}
+
+export async function copyGmailAuthCmd(cmd: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(cmd);
+    toast("Copied reconnect command");
+  } catch {
+    toast(cmd);
+  }
+}
+
+export function renderGmailAuthBanner(): void {
+  const banner = maybeById("gmail-auth-banner");
+  const errors = app.stateCache.gmailAuthErrors || [];
+  if (banner) {
+    if (!errors.length) {
+      banner.style.display = "none";
+      banner.innerHTML = "";
+    } else {
+      const names = errors.map((e) => e.member).join(", ");
+      const blockedCount = errors.reduce((max, e) => Math.max(max, e.blocked_count || 0), 0);
+      const impact =
+        blockedCount > 0
+          ? `${blockedCount} email-blocked task${blockedCount === 1 ? "" : "s"} can't auto-unblock until reconnected.`
+          : "Email blocker checks can't run until reconnected.";
+      const detailRows = errors
+        .map((e) => {
+          const cmd = e.member && e.member !== "Household" ? `hh gmail auth --member ${e.member}` : "hh gmail auth";
+          const safeCmdAttr = escapeHtml(cmd).replace(/'/g, "&#39;");
+          return `<div class="gmail-auth-cmd-row">
+            <span style="font-weight:600;">${escapeHtml(e.member)}:</span>
+            <code class="gmail-auth-cmd">${escapeHtml(cmd)}</code>
+            <button type="button" class="mini-btn" style="padding:3px 8px;font-size:11px;" data-action="copy-gmail-auth-cmd" data-cmd="${safeCmdAttr}">Copy</button>
+          </div>`;
+        })
+        .join("");
+      banner.innerHTML = `<div class="gmail-auth-banner-inner">
+        <div class="gmail-auth-banner-row">
+          <span><strong>Gmail disconnected (${escapeHtml(names)})</strong> — ${escapeHtml(impact)}</span>
+          <button type="button" class="mini-btn" style="padding:4px 9px;font-size:11px;white-space:nowrap;" data-action="toggle-gmail-auth-details">${gmailAuthDetailsOpen ? "Hide" : "How to fix"}</button>
+        </div>
+        ${
+          gmailAuthDetailsOpen
+            ? `<div class="gmail-auth-details">
+                <div>Re-authorize on the Household server:</div>
+                ${detailRows}
+              </div>`
+            : ""
+        }
+      </div>`;
+      banner.style.display = "block";
+    }
+  }
+  const inlineWarn = maybeById("b-email-auth-warn");
+  if (inlineWarn) {
+    const activeErr =
+      errors.find((e) => e.member.toLowerCase() === app.activeUser.toLowerCase()) || errors[0] || null;
+    if (!activeErr) {
+      inlineWarn.style.display = "none";
+      inlineWarn.textContent = "";
+    } else {
+      const cmd =
+        activeErr.member && activeErr.member !== "Household"
+          ? `hh gmail auth --member ${activeErr.member}`
+          : "hh gmail auth";
+      inlineWarn.innerHTML = `<strong>Gmail disconnected for ${escapeHtml(activeErr.member)}.</strong> Testing and auto-unblocking won't work until re-authorized with <code>${escapeHtml(cmd)}</code>.`;
+      inlineWarn.style.display = "block";
+    }
+  }
+}
+
 export function render(): void {
+  renderGmailAuthBanner();
   const content = byId("content");
   const { projList, nextList, blockedList, doneList } = applyOutboxToView(
     app.stateCache.projects || [],

@@ -36,12 +36,14 @@ import {
 import { maybeInputEl } from "./dom";
 import { openDownstreamFromCard, openTagView, quickWaiveBlocker, toggleTagFilter } from "./format";
 import {
+  copyGmailAuthCmd,
   openProjectTasks,
   removeProjectFilter,
   removeScopeFilter,
   removeTagFilter,
   setScopeFilter,
   toggleFilterShowLater,
+  toggleGmailAuthDetails,
   toggleShowCompletedProjects,
 } from "./render";
 import { runToastAction } from "./state";
@@ -179,6 +181,12 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "select-blocker-task":
       selectBlockerTask(el.dataset.id || "", el.dataset.title || "");
+      return;
+    case "toggle-gmail-auth-details":
+      toggleGmailAuthDetails();
+      return;
+    case "copy-gmail-auth-cmd":
+      void copyGmailAuthCmd(el.dataset.cmd || "");
       return;
     default:
       return;

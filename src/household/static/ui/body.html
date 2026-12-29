@@ -18,6 +18,8 @@
     </div>
   </div>
 
+  <div id="gmail-auth-banner" class="gmail-auth-banner" role="alert" style="display:none;"></div>
+
   <div id="scroll-area" class="scroll-area">
     <div class="scroll-inner">
       <div id="ptr-indicator" class="ptr-indicator">Pull down to refresh</div>
@@ -629,6 +631,7 @@
               </div>
             </div>
             <div id="b-email-wrap" style="display:none;margin-bottom:12px;">
+              <div id="b-email-auth-warn" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);font-size:12px;line-height:1.4;"></div>
               <button id="b-email-ask-agent-btn" type="button" class="mini-btn" style="width:100%;padding:9px;margin-bottom:8px;background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text);" onclick="askOpenClawForEmailBlocker()">Ask Agent to set up email blocker…</button>
               <div class="field" style="margin-bottom:6px;">
                 <input id="b-email-desc" type="text" placeholder="Waiting for email (e.g. Reply from adjuster)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" />

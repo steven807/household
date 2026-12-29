@@ -120,6 +120,7 @@ import {
 } from "./format";
 import {
   clearAllFilters,
+  copyGmailAuthCmd,
   handleFilterInputKeydown,
   onFilterInput,
   openProjectTasks,
@@ -132,6 +133,7 @@ import {
   toggleFilterIncludeDone,
   toggleFilterShowLater,
   toggleFilterUpcoming,
+  toggleGmailAuthDetails,
   toggleShowCompletedProjects,
 } from "./render";
 import { clearChatDisplay, closeChatSheet, openChatSheet, runToastAction } from "./state";
@@ -249,6 +251,8 @@ const WINDOW_HANDLERS = {
   syncAndRefresh,
   reloadApp,
   runToastAction,
+  toggleGmailAuthDetails,
+  copyGmailAuthCmd,
 
   // Preferences, activity, trash, alerts
   openPrefsModal,

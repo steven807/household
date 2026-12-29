@@ -639,6 +639,23 @@ export function resetBlockerInputs(): void {
     testBox.style.display = "none";
     testBox.innerHTML = "";
   }
+  const errBox = maybeById("b-email-auth-warn");
+  if (errBox) {
+    const errors = app.stateCache.gmailAuthErrors || [];
+    const activeErr =
+      errors.find((e) => e.member.toLowerCase() === app.activeUser.toLowerCase()) || errors[0] || null;
+    if (!activeErr) {
+      errBox.style.display = "none";
+      errBox.textContent = "";
+    } else {
+      const cmd =
+        activeErr.member && activeErr.member !== "Household"
+          ? `hh gmail auth --member ${activeErr.member}`
+          : "hh gmail auth";
+      errBox.innerHTML = `<strong>Gmail disconnected for ${escapeHtml(activeErr.member)}.</strong> Testing and auto-unblocking won't work until re-authorized with <code>${escapeHtml(cmd)}</code>.`;
+      errBox.style.display = "block";
+    }
+  }
 }
 
 export function insertEmailQueryOperator(op: string): void {
@@ -695,6 +712,18 @@ export async function testEmailBlockerQuery(explicitQuery: string | null = null)
       box.innerHTML = `<span style="color:var(--danger);">Test failed: ${escapeHtml(err.message)}</span>`;
     } else {
       toast(`Test failed: ${err.message}`);
+    }
+  } finally {
+    if (isFeatureEnabled("gmail")) {
+      api<{ errors?: import("./types").GmailAuthErrorInfo[] }>("/api/gmail/health")
+        .then((health) => {
+          if (health && Array.isArray(health.errors)) {
+            app.stateCache.gmailAuthErrors = health.errors;
+            saveCache();
+            render();
+          }
+        })
+        .catch(() => {});
     }
   }
 }

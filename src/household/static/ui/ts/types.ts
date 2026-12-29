@@ -196,6 +196,13 @@ export interface FilterState {
   scope: string | null;
 }
 
+export interface GmailAuthErrorInfo {
+  member: string;
+  error: string;
+  since: string;
+  blocked_count: number;
+}
+
 export interface StateCache {
   projects: Project[];
   allTasks: Task[];
@@ -203,6 +210,7 @@ export interface StateCache {
   blockedTasks: Task[];
   completedTasks: Task[];
   presence?: PresenceEntry[];
+  gmailAuthErrors?: GmailAuthErrorInfo[];
   lastSyncedAt: string | null;
 }
 

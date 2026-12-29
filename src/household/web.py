@@ -1348,6 +1348,85 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    def _gmail_auth_entity_id(member: str | None) -> str:
+        return f"gmail_auth:{member.lower()}" if member else "gmail_auth"
+
+    def _latest_gmail_auth_row(member: str | None) -> tuple[str, str, str] | None:
+        from household.db import connect
+
+        entity_id = _gmail_auth_entity_id(member)
+        with connect(get_engine().db_path) as conn:
+            row = conn.execute(
+                "SELECT action, details, created_at FROM activity_log "
+                "WHERE entity_type = 'system' AND entity_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (entity_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return str(row["action"]), str(row["details"] or "{}"), str(row["created_at"] or "")
+
+    def _record_gmail_auth_status(member: str | None, *, ok: bool, error: str | None = None) -> None:
+        from household.db import connect
+
+        last = _latest_gmail_auth_row(member)
+        last_action = last[0] if last else None
+        if ok:
+            if last_action != "auth_alert_sent":
+                return
+            action = "auth_recovered"
+            details: dict[str, Any] = {"source": "test-query"}
+        else:
+            if last_action == "auth_alert_sent":
+                return
+            action = "auth_alert_sent"
+            details = {"error": error or "Gmail OAuth failed", "source": "test-query"}
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with connect(get_engine().db_path) as conn:
+            conn.execute(
+                "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+                "VALUES ('system', ?, ?, 'gmail-web', ?, ?)",
+                (_gmail_auth_entity_id(member), action, json.dumps(details, sort_keys=True), now_iso),
+            )
+
+    @app.get("/api/gmail/health")
+    def api_gmail_health() -> dict[str, Any]:
+        """Return persistent Gmail OAuth failure alerts derived from activity_log (no Gmail API calls)."""
+        from household.config import get_members
+
+        members = get_members()
+        errors: list[dict[str, Any]] = []
+        blocked_count = 0
+        for task in get_engine().list_tasks():
+            if task.get("status") not in ("todo", "in_progress", "on_hold"):
+                continue
+            blockers = task.get("blockers") or []
+            if any(b.get("dep_type") == "email" and b.get("status") == "pending" for b in blockers):
+                blocked_count += 1
+        seen_members: set[str] = set()
+        candidates: list[str | None] = list(members) if members else [None]
+        for member in candidates:
+            key = (member or "").lower()
+            if key in seen_members:
+                continue
+            seen_members.add(key)
+            last = _latest_gmail_auth_row(member)
+            if not last or last[0] != "auth_alert_sent":
+                continue
+            try:
+                details = json.loads(last[1])
+            except Exception:
+                details = {}
+            errors.append(
+                {
+                    "member": member or "Household",
+                    "error": str(details.get("error") or "Gmail OAuth token expired or revoked."),
+                    "since": last[2],
+                    "blocked_count": blocked_count,
+                }
+            )
+        return {"errors": errors}
+
     @app.get("/api/gmail/test-query")
     def api_gmail_test_query(
         q: str = Query(..., min_length=1),
@@ -1355,10 +1434,13 @@ def create_app(
         member: str | None = Query(default=None),
     ) -> dict[str, Any]:
         """Run a strictly read-only Gmail search preview for testing email blocker queries."""
+        resolved_member: str | None = member
         try:
             client = ReadOnlyGmailClient(member=member)
+            resolved_member = client.member or member
             effective_q = build_effective_query(q, client.policy)
             matches = client.search_messages(q, max_results=max_results, include_body=False)
+            _record_gmail_auth_status(resolved_member, ok=True)
             return {
                 "query": q,
                 "effective_query": effective_q,
@@ -1376,7 +1458,10 @@ def create_app(
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except (GmailAuthError, FileNotFoundError) as exc:
+        except GmailAuthError as exc:
+            _record_gmail_auth_status(resolved_member, ok=False, error=str(exc))
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Gmail query failed: {exc}") from exc
