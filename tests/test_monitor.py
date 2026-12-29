@@ -408,6 +408,72 @@ def test_due_soon_suppressed_when_morning_briefing_enabled(tmp_path: Path) -> No
     assert by_id[t_shared_due["id"]]["scope"] == "Bob"
 
 
+def test_ongoing_daily_tasks_excluded_from_morning_briefing_and_due_soon(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "daily_filter.db")
+    engine.set_timezone("America/Los_Angeles", scope="Alice", set_default_if_unset=True)
+    engine.set_timezone("America/Los_Angeles", scope="Bob")
+    engine.set_digest_settings("Alice", enabled=True, time="08:00")
+    engine.set_digest_settings("Bob", enabled=False, time="08:00")
+    notifier = _FakeNotifier()
+
+    daily_rule = {"frequency": "daily", "interval": 1, "mode": "schedule", "lead_days": 0}
+    temp_daily_rule = {
+        "frequency": "daily",
+        "interval": 1,
+        "mode": "schedule",
+        "lead_days": 0,
+        "ends_on": "2026-12-15",
+    }
+    every_two_days_rule = {"frequency": "daily", "interval": 2, "mode": "schedule", "lead_days": 0}
+
+    # Excluded: ongoing daily, due today, medium priority
+    engine.create_task("Floss", scope="Alice", priority="medium", due_at="2026-12-08", recurrence=daily_rule)
+    # Excluded: ongoing daily, due tomorrow, medium priority
+    engine.create_task("Make bed", scope="Alice", priority="medium", due_at="2026-12-09", recurrence=daily_rule)
+    # Excluded: ongoing daily, deferred until today, medium priority
+    engine.create_task("Check mail", scope="Alice", priority="medium", defer_until="2026-12-08", recurrence=daily_rule)
+    # Included: ongoing daily, OVERDUE
+    engine.create_task("Take vitamins", scope="Alice", priority="medium", due_at="2026-12-07", recurrence=daily_rule)
+    # Included: ongoing daily, HIGH priority
+    engine.create_task("Dog insulin", scope="Alice", priority="high", due_at="2026-12-08", recurrence=daily_rule)
+    # Included: temporary daily (has ends_on)
+    engine.create_task("Take antibiotics", scope="Alice", priority="medium", due_at="2026-12-08", recurrence=temp_daily_rule)
+    # Included: interval > 1 (every 2 days)
+    engine.create_task("Water plants", scope="Alice", priority="medium", due_at="2026-12-08", recurrence=every_two_days_rule)
+
+    # Bob has Morning Briefing OFF: check automatic 24h due_soon suppression too
+    t_bob_daily = engine.create_task("Bob floss", scope="Bob", priority="medium", due_at="2026-12-08", recurrence=daily_rule)
+    t_bob_high = engine.create_task("Bob meds", scope="Bob", priority="high", due_at="2026-12-08", recurrence=daily_rule)
+    t_bob_overdue = engine.create_task("Bob stretch", scope="Bob", priority="medium", due_at="2026-12-07", recurrence=daily_rule)
+
+    as_of = datetime(2026, 12, 8, 16, 5, tzinfo=timezone.utc)  # 08:05 PST
+    briefing = build_morning_briefing(engine, "Alice", as_of=as_of, max_items=10)
+    assert briefing["total"] == 4
+    due_titles = [item["title"] for item in briefing["sections"]["due_today"]]
+    assert "Take vitamins" in due_titles
+    assert "Dog insulin" in due_titles
+    assert "Take antibiotics" in due_titles
+    assert "Water plants" in due_titles
+    assert "Floss" not in briefing["body"]
+    assert "Make bed" not in briefing["body"]
+    assert "Check mail" not in briefing["body"]
+    assert briefing["sections"]["new_today"] == []
+    assert briefing["sections"]["due_tomorrow"] == []
+
+    # Quiet day when ONLY ongoing daily tasks are due
+    quiet_engine = HouseholdEngine(db_path=tmp_path / "daily_quiet.db")
+    quiet_engine.set_timezone("America/Los_Angeles", scope="Alice", set_default_if_unset=True)
+    quiet_engine.create_task("Floss", scope="Alice", priority="medium", due_at="2026-12-08", recurrence=daily_rule)
+    quiet_briefing = build_morning_briefing(quiet_engine, "Alice", as_of=as_of)
+    assert quiet_briefing["total"] == 0
+
+    rem = check_task_reminders(engine, notifier=notifier, as_of=as_of)  # type: ignore[arg-type]
+    triggered_ids = {item["task_id"] for item in rem["triggered"]}
+    assert t_bob_daily["id"] not in triggered_ids
+    assert t_bob_high["id"] in triggered_ids
+    assert t_bob_overdue["id"] in triggered_ids
+
+
 def test_per_member_gmail_token_paths_and_privacy_isolation(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

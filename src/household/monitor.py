@@ -398,6 +398,23 @@ def run_default_email_monitor(*, dry_run: bool = False, notify: bool = True) -> 
     return check_email_blockers(engine, gmail, notifier=notifier, dry_run=dry_run)
 
 
+def _is_ongoing_daily_task(task: Mapping[str, Any]) -> bool:
+    """Return True if a task repeats every day indefinitely (no ends_on)."""
+    rec = task.get("recurrence")
+    if not isinstance(rec, dict):
+        return False
+    return (
+        rec.get("frequency") == "daily"
+        and rec.get("interval", 1) == 1
+        and not rec.get("ends_on")
+    )
+
+
+def _is_explicit_high_priority(task: Mapping[str, Any]) -> bool:
+    """Return True if a task is high priority independent of due-soon escalation."""
+    return task.get("effective_priority") == "high" and not task.get("due_escalated")
+
+
 def check_task_reminders(
     engine: HouseholdEngine,
     *,
@@ -453,6 +470,12 @@ def check_task_reminders(
                 and not reminded_at
                 and due_dt <= now + timedelta(days=1)
             ):
+                if (
+                    _is_ongoing_daily_task(task)
+                    and not _is_explicit_high_priority(task)
+                    and due_dt >= now
+                ):
+                    continue
                 # Morning briefing covers due-today & due-tomorrow; only send separate
                 # 24h due_soon alerts to member(s) who have Morning Briefing turned off.
                 members = get_members()
@@ -556,7 +579,9 @@ def build_morning_briefing(
       4. Due Tomorrow (24h heads-up)
 
     Explicit `remind_at` tasks scheduled for another time are intentionally omitted
-    here unless they also qualify under one of the buckets above.
+    here unless they also qualify under one of the buckets above. Ongoing daily
+    repeating tasks (`frequency == "daily"`, `interval == 1`, no `ends_on`) are also
+    omitted unless they are overdue or high-priority.
     """
     now = as_of or utc_now()
     tz = ZoneInfo(engine.get_timezone(scope))
@@ -590,23 +615,34 @@ def build_morning_briefing(
                         unlocked_today = True
                         break
 
+        is_ongoing_daily = _is_ongoing_daily_task(task)
+        is_explicit_high = _is_explicit_high_priority(task)
         if due_d is not None and due_d <= local_today:
+            is_overdue = due_d < local_today
+            if is_ongoing_daily and not is_overdue and not is_explicit_high:
+                continue
             seen.add(tid)
             due_today.append(
                 {
                     "id": tid,
                     "title": task["title"],
-                    "overdue": due_d < local_today,
+                    "overdue": is_overdue,
                     "due_at": task.get("due_at"),
                 }
             )
         elif unlocked_today:
+            if is_ongoing_daily and not is_explicit_high:
+                continue
             seen.add(tid)
             new_today.append({"id": tid, "title": task["title"]})
         elif task.get("effective_priority") == "high":
+            if is_ongoing_daily and not is_explicit_high:
+                continue
             seen.add(tid)
             high_priority.append({"id": tid, "title": task["title"]})
         elif due_d == local_tomorrow:
+            if is_ongoing_daily:
+                continue
             seen.add(tid)
             due_tomorrow.append(
                 {"id": tid, "title": task["title"], "due_at": task.get("due_at")}
