@@ -1008,6 +1008,10 @@ export async function completeTask(taskId: string, btnEl: HTMLElement | null = n
       : { actionLabel: "Undo", duration: 4500, onAction: () => reopenTask(taskId) };
     if (res.already_rolled) {
       toast(nxt && nxt.due_at ? `Already completed (next: ${nxt.due_at})` : "Already completed");
+    } else if (res.rearmed_email_count && unblocked) {
+      toast(`Re-armed — waiting for next email · Unblocked ${unblocked}`, undoOpts);
+    } else if (res.rearmed_email_count) {
+      toast("Re-armed — waiting for next email", undoOpts);
     } else if (nxt && unblocked) {
       toast(`Done! Next: ${nxt.due_at} · Unblocked ${unblocked}`, undoOpts);
     } else if (nxt) {

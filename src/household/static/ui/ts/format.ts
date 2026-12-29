@@ -474,7 +474,13 @@ export function blockerTypeIcon(depType: string | null | undefined): string {
 }
 
 export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
-  if (!b || b.dep_type !== "task") return "";
+  if (!b) return "";
+  if (b.dep_type === "email") {
+    return b.metadata && b.metadata.rearm_on_complete
+      ? `<span class="badge badge-neutral" style="margin-left:5px;" title="Re-arms when task is completed">↻ re-arms</span>`
+      : "";
+  }
+  if (b.dep_type !== "task") return "";
   const notes: string[] = [];
   if (b.target_status === "cancelled") {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">cancelled</span>`);
@@ -487,6 +493,15 @@ export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
     notes.push(`<span class="badge badge-neutral" style="margin-left:5px;">project on hold</span>`);
   }
   return notes.join("");
+}
+
+export function rearmEmailBadge(t: Task | null | undefined): string {
+  if (!t || !Array.isArray(t.dependencies)) return "";
+  const hasRearm = t.dependencies.some(
+    (d) => d.dep_type === "email" && d.metadata && d.metadata.rearm_on_complete
+  );
+  if (!hasRearm) return "";
+  return `<span class="badge badge-neutral" title="Completing re-arms the email blocker instead of marking done">↻ On email</span>`;
 }
 
 export function blockerLabelHtml(b: Dependency, stopPropagation = false): string {

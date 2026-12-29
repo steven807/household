@@ -123,6 +123,7 @@ export interface CompleteTaskResult {
   newly_unblocked: Task[];
   next_occurrence: Task | null;
   rolled_in_place: boolean;
+  rearmed_email_count?: number;
   already_completed?: boolean;
   already_rolled?: boolean;
 }
@@ -233,6 +234,7 @@ export interface PendingBlockerPayload {
   target_task_id?: string;
   unlock_at?: string;
   source_query?: string;
+  metadata?: Record<string, unknown>;
   title?: string;
   project_id?: string | null;
   scope?: string;

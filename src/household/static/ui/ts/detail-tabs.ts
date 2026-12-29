@@ -634,6 +634,8 @@ export function resetBlockerInputs(): void {
   inputEl("b-date").value = "";
   inputEl("b-email-desc").value = "";
   inputEl("b-email-query").value = "";
+  const rearmCb = maybeInputEl("b-email-rearm");
+  if (rearmCb) rearmCb.checked = false;
   const testBox = maybeById("b-email-test-result");
   if (testBox) {
     testBox.style.display = "none";
@@ -748,6 +750,34 @@ export async function editEmailBlockerQuery(depId: string): Promise<void> {
   }
 }
 
+export async function toggleEmailBlockerRearm(depId: string): Promise<void> {
+  const b = detailState.blockers.find((x) => x.id === depId);
+  if (!b) return;
+  const current = !!(b.metadata && b.metadata.rearm_on_complete);
+  const next = !current;
+  try {
+    const updated = await api<{ metadata?: Record<string, unknown> }>(
+      `/api/dependencies/${encodeURIComponent(depId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(
+          buildDependencyUpdatePayload({
+            metadata: { rearm_on_complete: next },
+            actor: app.activeUser,
+          })
+        ),
+      }
+    );
+    b.metadata = updated.metadata || { ...(b.metadata || {}), rearm_on_complete: next };
+    renderDetailBlockersRows();
+    refresh();
+    toast(next ? "Blocker will re-arm on complete" : "Blocker re-arm turned off");
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Error updating blocker: ${err.message}`);
+  }
+}
+
 export function toggleDownstreamPanel(forceOpen: boolean | null = null): void {
   const panel = maybeById("d-downstream-panel");
   if (!panel) return;
@@ -771,9 +801,11 @@ export function renderDetailBlockersRows(): void {
       const queryLine = isEmail
         ? `<div style="margin-top:3px;font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">Query: ${b.source_query ? escapeHtml(b.source_query) : "(none)"}</div>`
         : "";
+      const isRearm = !!(isEmail && b.metadata && b.metadata.rearm_on_complete);
       const emailBtns =
         isEmail && b.id
-          ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="edit-email-blocker-query" data-id="${escapeHtml(b.id)}">Edit</button>` +
+          ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;${isRearm ? "border-color:var(--accent-border);color:var(--accent-text);" : ""}" data-action="toggle-email-blocker-rearm" data-id="${escapeHtml(b.id)}" title="${isRearm ? "Disable re-arm on complete" : "Enable re-arm on complete"}">↻</button>` +
+            `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="edit-email-blocker-query" data-id="${escapeHtml(b.id)}">Edit</button>` +
             (b.source_query
               ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;" data-action="test-email-blocker-query" data-query="${escapeHtml(b.source_query)}">Test</button>`
               : "")
@@ -1026,6 +1058,7 @@ export function buildPendingBlockerPayload(): PendingBlockerPayload | null {
     unlockAt: depType === "date" ? inputEl("b-date").value : null,
     description: depType === "email" ? inputEl("b-email-desc").value : undefined,
     sourceQuery: depType === "email" ? inputEl("b-email-query").value : undefined,
+    rearmOnComplete: depType === "email" ? !!maybeInputEl("b-email-rearm")?.checked : undefined,
     actor: app.activeUser,
   });
   return payload as PendingBlockerPayload | null;
@@ -1216,6 +1249,8 @@ export async function submitAddBlocker(): Promise<void> {
       task_id: taskId,
       dep_type: payload.dep_type,
       description: (created && created.description) || label,
+      source_query: (created && created.source_query) || payload.source_query || "",
+      metadata: (created && created.metadata) || payload.metadata || {},
       status: "pending",
     });
     resetBlockerInputs();

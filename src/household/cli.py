@@ -323,6 +323,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep_add.add_argument("--until", dest="unlock_at")
     p_dep_add.add_argument("--description", default="")
     p_dep_add.add_argument("--query", dest="source_query", default="")
+    p_dep_add.add_argument(
+        "--rearm-on-complete",
+        action="store_true",
+        help="For email blockers: re-arm blocker (and reset after: cutoff) on task completion instead of marking done",
+    )
     p_dep_add.add_argument("--meta", action="append")
 
     p_dep_res = dep_sub.add_parser("resolve", help="Mark a dependency satisfied or waived")
@@ -338,6 +343,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep_upd.add_argument("--description")
     p_dep_upd.add_argument("--query", dest="source_query")
     p_dep_upd.add_argument("--until", dest="unlock_at")
+    p_dep_upd.add_argument(
+        "--rearm-on-complete",
+        dest="rearm_on_complete",
+        action="store_true",
+        default=None,
+        help="Enable re-arming this email blocker when its task is completed",
+    )
+    p_dep_upd.add_argument(
+        "--no-rearm-on-complete",
+        dest="rearm_on_complete",
+        action="store_false",
+        help="Disable re-arming this email blocker when its task is completed",
+    )
 
     # hh export
     p_exp = sub.add_parser("export", help="Export projects and Next Actions to Markdown")
@@ -1206,6 +1224,10 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.command == "dep":
             if args.subcommand == "add":
+                dep_meta = _parse_kv_metadata(args.meta)
+                if args.rearm_on_complete:
+                    dep_meta = dict(dep_meta or {})
+                    dep_meta["rearm_on_complete"] = True
                 res = engine.add_dependency(
                     args.task_id,
                     args.dep_type,
@@ -1213,7 +1235,7 @@ def main(argv: list[str] | None = None) -> int:
                     unlock_at=args.unlock_at,
                     description=args.description,
                     source_query=args.source_query,
-                    metadata=_parse_kv_metadata(args.meta),
+                    metadata=dep_meta,
                     actor=args.actor,
                 )
             elif args.subcommand == "resolve":
@@ -1226,11 +1248,17 @@ def main(argv: list[str] | None = None) -> int:
             elif args.subcommand == "pending":
                 res = engine.list_pending_external_dependencies(dep_type=args.dep_type)
             elif args.subcommand == "update":
+                upd_meta = (
+                    {"rearm_on_complete": bool(args.rearm_on_complete)}
+                    if args.rearm_on_complete is not None
+                    else None
+                )
                 res = engine.update_dependency(
                     args.dependency_id,
                     description=args.description,
                     source_query=args.source_query,
                     unlock_at=args.unlock_at,
+                    metadata=upd_meta,
                     actor=args.actor,
                 )
             _print_output(res, as_json=args.json)

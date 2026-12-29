@@ -1850,6 +1850,52 @@ class HouseholdEngine:
             next_due: str | None = None
             next_defer: str | None = None
             ends_on_raw: str | None = None
+            rearmed_email_snapshots: list[dict[str, Any]] = []
+
+            if existing["status"] != "done":
+                email_dep_rows = conn.execute(
+                    "SELECT id, status, satisfied_at, satisfied_by, metadata FROM dependencies "
+                    "WHERE task_id = ? AND dep_type = 'email'",
+                    (task_id,),
+                ).fetchall()
+                for edr in email_dep_rows:
+                    edr_meta = _loads_json(edr["metadata"])
+                    if edr_meta.get("rearm_on_complete"):
+                        rearmed_email_snapshots.append(
+                            {
+                                "id": edr["id"],
+                                "status": edr["status"],
+                                "satisfied_at": edr["satisfied_at"],
+                                "satisfied_by": edr["satisfied_by"],
+                                "prev_rearmed_at": edr_meta.get("rearmed_at"),
+                                "metadata": edr_meta,
+                            }
+                        )
+
+            def _rearm_email_deps(target_meta: dict[str, Any]) -> list[str]:
+                rearmed_ids: list[str] = []
+                saved_snaps: list[dict[str, Any]] = []
+                for snap in rearmed_email_snapshots:
+                    new_dep_meta = dict(snap["metadata"])
+                    new_dep_meta["rearmed_at"] = now_iso
+                    conn.execute(
+                        "UPDATE dependencies SET status = 'pending', satisfied_at = NULL, "
+                        "satisfied_by = '', metadata = ? WHERE id = ?",
+                        (_dumps_json(new_dep_meta), snap["id"]),
+                    )
+                    rearmed_ids.append(snap["id"])
+                    saved_snaps.append(
+                        {
+                            "id": snap["id"],
+                            "status": snap["status"],
+                            "satisfied_at": snap["satisfied_at"],
+                            "satisfied_by": snap["satisfied_by"],
+                            "prev_rearmed_at": snap["prev_rearmed_at"],
+                        }
+                    )
+                if saved_snaps:
+                    target_meta["last_roll"]["rearmed_email_deps"] = saved_snaps
+                return rearmed_ids
 
             if rec is not None and existing["status"] != "done":
                 task_tz = self._resolve_tz_in_conn(conn, existing["scope"])
@@ -1865,6 +1911,7 @@ class HouseholdEngine:
                 ):
                     recurrence_ended = True
 
+            rearmed_dep_ids: list[str] = []
             if rec is not None and existing["status"] != "done" and not recurrence_ended:
                 assert next_due is not None
                 task_tz = self._resolve_tz_in_conn(conn, existing["scope"])
@@ -1925,12 +1972,63 @@ class HouseholdEngine:
                             "%Y-%m-%dT%H:%M:%SZ"
                         )
 
+                rearmed_dep_ids = _rearm_email_deps(next_meta)
                 conn.execute(
                     "UPDATE tasks SET status = 'todo', due_at = ?, defer_until = ?, metadata = ?, "
                     "completed_at = NULL, updated_at = ? WHERE id = ?",
                     (next_due, next_defer, _dumps_json(next_meta), now_iso, task_id),
                 )
                 # Satisfy any pending downstream task-dependencies waiting on this occurrence
+                conn.execute(
+                    "UPDATE dependencies SET status = 'satisfied', satisfied_at = ?, satisfied_by = ? "
+                    "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
+                    (now_iso, f"task:{task_id}", task_id),
+                )
+                roll_details: dict[str, Any] = {
+                    "rolled_in_place": True,
+                    "previous_due_at": existing["due_at"],
+                    "next_due_at": next_due,
+                    "next_defer_until": next_defer,
+                }
+                if rearmed_dep_ids:
+                    roll_details["rearmed_email_dependency_ids"] = rearmed_dep_ids
+                self._log(
+                    conn,
+                    "task",
+                    task_id,
+                    "completed",
+                    actor=actor,
+                    details=roll_details,
+                )
+                rolled_in_place = True
+            elif existing["status"] != "done" and rearmed_email_snapshots:
+                next_meta = dict(existing_meta)
+                next_meta["last_roll"] = {
+                    "due_at": existing["due_at"],
+                    "defer_until": existing["defer_until"],
+                    "remind_at": existing_meta.get("remind_at"),
+                    "reminded_at": existing_meta.get("reminded_at"),
+                    "due_reminded_at": existing_meta.get("due_reminded_at"),
+                    "last_completed_at": existing_meta.get("last_completed_at"),
+                    "checklist": existing_meta.get("checklist"),
+                }
+                next_meta["last_completed_at"] = now_iso
+                next_meta.pop("reminded_at", None)
+                next_meta.pop("due_reminded_at", None)
+                if isinstance(next_meta.get("checklist"), list):
+                    next_meta["checklist"] = normalize_checklist(
+                        [
+                            {"id": i.get("id"), "text": str(i.get("text", "")), "done": False}
+                            for i in next_meta["checklist"]
+                            if isinstance(i, dict) and str(i.get("text", "")).strip()
+                        ]
+                    )
+                rearmed_dep_ids = _rearm_email_deps(next_meta)
+                conn.execute(
+                    "UPDATE tasks SET status = 'todo', metadata = ?, "
+                    "completed_at = NULL, updated_at = ? WHERE id = ?",
+                    (_dumps_json(next_meta), now_iso, task_id),
+                )
                 conn.execute(
                     "UPDATE dependencies SET status = 'satisfied', satisfied_at = ?, satisfied_by = ? "
                     "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
@@ -1944,9 +2042,7 @@ class HouseholdEngine:
                     actor=actor,
                     details={
                         "rolled_in_place": True,
-                        "previous_due_at": existing["due_at"],
-                        "next_due_at": next_due,
-                        "next_defer_until": next_defer,
+                        "rearmed_email_dependency_ids": rearmed_dep_ids,
                     },
                 )
                 rolled_in_place = True
@@ -1976,12 +2072,15 @@ class HouseholdEngine:
                     newly_unblocked.append(t)
 
         updated_task = self.get_task(task_id, as_of=now)
-        return {
+        res_payload: CompleteTaskResult = {
             "task": updated_task,
             "newly_unblocked": newly_unblocked,
-            "next_occurrence": updated_task if rolled_in_place else None,
+            "next_occurrence": updated_task if rolled_in_place and not rearmed_dep_ids else None,
             "rolled_in_place": rolled_in_place,
         }
+        if rearmed_dep_ids:
+            res_payload["rearmed_email_count"] = len(rearmed_dep_ids)
+        return res_payload
 
     def delete_task(
         self,
@@ -2237,6 +2336,33 @@ class HouseholdEngine:
                     ),
                 )
                 rolled_back = True
+                saved_email_snaps = last_roll.get("rearmed_email_deps")
+                if isinstance(saved_email_snaps, list):
+                    for snap in saved_email_snaps:
+                        if not isinstance(snap, dict) or not snap.get("id"):
+                            continue
+                        ed_row = conn.execute(
+                            "SELECT metadata FROM dependencies WHERE id = ?",
+                            (snap["id"],),
+                        ).fetchone()
+                        if not ed_row:
+                            continue
+                        ed_meta = _loads_json(ed_row["metadata"])
+                        if snap.get("prev_rearmed_at"):
+                            ed_meta["rearmed_at"] = snap["prev_rearmed_at"]
+                        else:
+                            ed_meta.pop("rearmed_at", None)
+                        conn.execute(
+                            "UPDATE dependencies SET status = ?, satisfied_at = ?, "
+                            "satisfied_by = ?, metadata = ? WHERE id = ?",
+                            (
+                                snap.get("status", "satisfied"),
+                                snap.get("satisfied_at"),
+                                snap.get("satisfied_by") or "",
+                                _dumps_json(ed_meta),
+                                snap["id"],
+                            ),
+                        )
             else:
                 conn.execute(
                     "UPDATE tasks SET status = 'todo', completed_at = NULL, updated_at = ? WHERE id = ?",
@@ -2418,9 +2544,10 @@ class HouseholdEngine:
         description: str | None = None,
         source_query: str | None = None,
         unlock_at: str | None = None,
+        metadata: dict[str, Any] | None = None,
         actor: str = "Shared",
     ) -> DependencyDict:
-        """Update a dependency's description, source_query, or unlock_at in-place (preserving created_at)."""
+        """Update a dependency's description, source_query, unlock_at, or metadata in-place (preserving created_at)."""
         with self._conn() as conn:
             existing = conn.execute(
                 "SELECT * FROM dependencies WHERE id = ?", (dependency_id,)
@@ -2437,6 +2564,10 @@ class HouseholdEngine:
                 if existing["dep_type"] == "date" and parse_iso(unlock_at) is None:
                     raise ValueError(f"Invalid unlock_at date: {unlock_at}")
                 updates["unlock_at"] = unlock_at.strip()
+            if metadata is not None:
+                merged_meta = _loads_json(existing["metadata"])
+                merged_meta.update(metadata)
+                updates["metadata"] = _dumps_json(merged_meta)
 
             if updates:
                 set_sql = ", ".join(f"{k} = ?" for k in updates)

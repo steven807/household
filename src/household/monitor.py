@@ -250,7 +250,7 @@ def check_email_blockers(
         match_existing = bool(meta.get("match_existing", False))
         query = source_query
         if not match_existing and "after:" not in query.lower():
-            after_clause = _after_epoch_clause(dep.get("created_at"))
+            after_clause = _after_epoch_clause(meta.get("rearmed_at") or dep.get("created_at"))
             if after_clause:
                 query = f"({source_query}) {after_clause}"
 

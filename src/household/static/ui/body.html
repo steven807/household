@@ -650,6 +650,13 @@
               <div style="margin-top:4px;font-size:11px;color:var(--muted);line-height:1.35;">
                 Same syntax as Gmail search · separate terms with spaces (AND) or <code>OR</code>.
               </div>
+              <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--text);cursor:pointer;">
+                <input id="b-email-rearm" type="checkbox" style="width:16px;height:16px;accent-color:var(--accent);" />
+                <span>Re-arm when task is completed</span>
+              </label>
+              <div style="margin-top:2px;margin-left:24px;font-size:11px;color:var(--muted);line-height:1.35;">
+                Instead of marking done, completing resets this blocker to wait for the next email.
+              </div>
             </div>
             <div id="b-email-test-result" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);font-size:12px;color:var(--muted);line-height:1.4;"></div>
             <div id="d-blockers-list" style="margin-bottom:8px;"></div>

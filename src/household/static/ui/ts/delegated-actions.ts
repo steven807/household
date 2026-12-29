@@ -32,6 +32,7 @@ import {
   startEditChecklistItem,
   testEmailBlockerQuery,
   toggleChecklistItem,
+  toggleEmailBlockerRearm,
 } from "./detail-tabs";
 import { maybeInputEl } from "./dom";
 import { openDownstreamFromCard, openTagView, quickWaiveBlocker, toggleTagFilter } from "./format";
@@ -159,6 +160,9 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "remove-checklist-item":
       removeChecklistItem(numAttr(el, "idx"));
+      return;
+    case "toggle-email-blocker-rearm":
+      toggleEmailBlockerRearm(el.dataset.id || "");
       return;
     case "edit-email-blocker-query":
       editEmailBlockerQuery(el.dataset.id || "");

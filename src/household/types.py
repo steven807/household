@@ -125,6 +125,7 @@ class CompleteTaskResult(TypedDict):
     newly_unblocked: list[TaskDict]
     next_occurrence: TaskDict | None
     rolled_in_place: bool
+    rearmed_email_count: NotRequired[int]
     already_completed: NotRequired[bool]
     already_rolled: NotRequired[bool]
 

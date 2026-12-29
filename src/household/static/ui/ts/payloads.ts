@@ -80,6 +80,7 @@ export interface DependencyCreateInput {
   unlockAt?: string | null;
   description?: string;
   sourceQuery?: string;
+  rearmOnComplete?: boolean;
   actor: string;
 }
 
@@ -87,6 +88,7 @@ export interface DependencyUpdateInput {
   description?: string;
   sourceQuery?: string;
   unlockAt?: string;
+  metadata?: Record<string, unknown>;
   actor: string;
 }
 
@@ -238,6 +240,9 @@ export function buildDependencyCreatePayload(
     if (!desc && !q) return null;
     payload.description = desc || `Waiting on email (${q})`;
     payload.source_query = q;
+    if (input.rearmOnComplete) {
+      payload.metadata = { rearm_on_complete: true };
+    }
     return payload;
   }
   return null;
@@ -248,6 +253,7 @@ export function buildDependencyUpdatePayload(input: DependencyUpdateInput): Reco
   if (input.description !== undefined) payload.description = input.description;
   if (input.sourceQuery !== undefined) payload.source_query = input.sourceQuery;
   if (input.unlockAt !== undefined) payload.unlock_at = input.unlockAt;
+  if (input.metadata !== undefined) payload.metadata = input.metadata;
   return payload;
 }
 

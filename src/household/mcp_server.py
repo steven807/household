@@ -430,14 +430,16 @@ def update_dependency(
     description: str | None = None,
     source_query: str | None = None,
     unlock_at: str | None = None,
+    metadata: dict[str, Any] | None = None,
     actor: str = "Shared",
 ) -> DependencyDict:
-    """Update an existing dependency's description, Gmail source_query, or unlock_at date in-place (preserving created_at)."""
+    """Update an existing dependency's description, Gmail source_query, unlock_at date, or metadata in-place (preserving created_at)."""
     return _engine().update_dependency(
         dependency_id,
         description=description,
         source_query=source_query,
         unlock_at=unlock_at,
+        metadata=metadata,
         actor=actor,
     )
 

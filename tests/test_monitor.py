@@ -854,6 +854,87 @@ def test_scheduler_survives_gmail_discovery_error_and_retries_backup() -> None:
     assert backup_calls == 2
 
 
+def test_rearming_email_blocker_rolls_in_place_resets_watermark_and_undoes(tmp_path: Path) -> None:
+    engine = HouseholdEngine(db_path=tmp_path / "bga.db")
+    task = engine.create_task("Take turn on BGA", scope="Alice", priority="high")
+    dep = engine.add_dependency(
+        task["id"],
+        "email",
+        description="Waiting for BGA turn notification",
+        source_query="from:boardgamearena.com",
+        metadata={"rearm_on_complete": True},
+        actor="Alice",
+    )
+    assert dep["id"] is not None
+    dep_id = dep["id"]
+    orig_created_at = dep["created_at"]
+
+    # Initially blocked
+    t_init = engine.get_task(task["id"])
+    assert t_init is not None and t_init["is_actionable"] is False
+
+    # First email arrives -> unblocks task
+    gmail = _FakeGmail(
+        {
+            "boardgamearena.com": [
+                {
+                    "id": "m1",
+                    "thread_id": "th1",
+                    "subject": "It's your turn!",
+                    "from": "noreply@boardgamearena.com",
+                    "date": "2026-12-29",
+                }
+            ]
+        }
+    )
+    t1 = datetime(2026, 12, 29, 17, 0, 0, tzinfo=timezone.utc)
+    res1 = check_email_blockers(engine, gmail, as_of=t1)
+    assert len(res1["cleared"]) == 1
+    t_unblocked = engine.get_task(task["id"])
+    assert t_unblocked is not None and t_unblocked["is_actionable"] is True
+
+    # Complete task -> rolls in-place, re-arms email blocker, resets watermark to t2
+    t2 = datetime(2026, 12, 29, 17, 30, 0, tzinfo=timezone.utc)
+    comp = engine.complete_task(task["id"], as_of=t2, actor="Alice")
+    assert comp["rolled_in_place"] is True
+    assert comp["rearmed_email_count"] == 1
+    assert comp["next_occurrence"] is None
+    assert comp["task"] is not None
+    assert comp["task"]["status"] == "todo"
+    assert comp["task"]["is_actionable"] is False
+    assert comp["task"]["can_undo_roll"] is True
+
+    rearmed_dep = comp["task"]["dependencies"][0]
+    assert rearmed_dep["status"] == "pending"
+    assert rearmed_dep["metadata"]["rearm_on_complete"] is True
+    assert rearmed_dep["metadata"]["rearmed_at"] == "2026-12-29T17:30:00Z"
+
+    # Next email check uses after:<t2_epoch> rather than created_at
+    gmail.seen_queries.clear()
+    gmail.responses = {}
+    check_email_blockers(engine, gmail, as_of=t2 + timedelta(minutes=5))
+    expected_epoch = int(t2.timestamp())
+    assert len(gmail.seen_queries) == 1
+    assert f"after:{expected_epoch}" in gmail.seen_queries[0]
+
+    # Undo rolls back task & restores satisfied dependency
+    reopened = engine.reopen_task(task["id"], actor="Alice")
+    assert reopened["rolled_back"] is True
+    restored_task = reopened["task"]
+    assert restored_task["is_actionable"] is True
+    assert restored_task["dependencies"][0]["status"] == "satisfied"
+    assert "rearmed_at" not in restored_task["dependencies"][0]["metadata"]
+
+    # update_dependency toggles metadata in-place without losing created_at
+    updated_dep = engine.update_dependency(
+        dep_id,
+        metadata={"rearm_on_complete": False},
+        actor="Alice",
+    )
+    assert updated_dep["created_at"] == orig_created_at
+    assert updated_dep["metadata"]["rearm_on_complete"] is False
+
+
 
 
 

@@ -238,6 +238,7 @@ class DependencyUpdate(BaseModel):
     description: str | None = None
     source_query: str | None = None
     unlock_at: str | None = None
+    metadata: dict[str, Any] | None = None
     actor: str = "Shared"
 
 
@@ -1341,6 +1342,7 @@ def create_app(
                 description=body.description,
                 source_query=body.source_query,
                 unlock_at=body.unlock_at,
+                metadata=body.metadata,
                 actor=body.actor,
             )
         except KeyError as exc:

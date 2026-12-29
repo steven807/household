@@ -19,6 +19,7 @@ import {
   normalizeTagSlug,
   notesPreviewLine,
   otherScopeBadge,
+  rearmEmailBadge,
   reminderBadge,
   repeatBadge,
   sharedTitleIcon,
@@ -350,6 +351,7 @@ export function render(): void {
             ${checklistBadge(t.metadata)}
             ${reminderBadge(t.remind_at, t.reminded_at)}
             ${repeatBadge(t.recurrence)}
+            ${rearmEmailBadge(t)}
             ${t.metadata && t.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
             ${tagBadgesHtml(t)}
             ${t._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
