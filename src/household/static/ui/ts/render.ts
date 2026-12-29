@@ -19,7 +19,6 @@ import {
   normalizeTagSlug,
   notesPreviewLine,
   otherScopeBadge,
-  priorityBadge,
   reminderBadge,
   repeatBadge,
   sharedTitleIcon,
@@ -282,7 +281,6 @@ export function render(): void {
             <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${dueBadge(t.due_at, false, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
-              ${priorityBadge(t.effective_priority, t.due_escalated)}
               ${placeBadge(t.effective_place)}
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
@@ -320,7 +318,6 @@ export function render(): void {
             ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
               <span class="badge badge-neutral">On hold</span>
-              ${priorityBadge(t.effective_priority, t.due_escalated)}
               ${placeBadge(t.effective_place)}
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
@@ -345,7 +342,6 @@ export function render(): void {
           <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${dueBadge(t.due_at, false, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
           ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
           <div class="meta-row">
-            ${priorityBadge(t.effective_priority, t.due_escalated)}
             ${placeBadge(t.effective_place)}
             ${otherScopeBadge(t.scope)}
             ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
@@ -681,7 +677,6 @@ export function render(): void {
                     ${pDesc ? `<div class="card-desc">${highlightSearchText(pDesc, activeSearchTerms)}</div>` : ""}
                     <div class="meta-row">
                       <span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">${isList ? "List" : "Project"}</span>
-                      ${priorityBadge(p.priority)}
                       ${otherScopeBadge(p.scope)}
                     </div>
                   </div>
@@ -853,7 +848,6 @@ export function render(): void {
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${p.status === "completed" ? `<span class="badge badge-neutral">Completed</span>` : p.status === "archived" ? `<span class="badge badge-neutral">Archived</span>` : ""}
-              ${isList && p.priority === "medium" ? "" : priorityBadge(p.priority)}
               ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
               <span class="badge ${countBadgeClass}">${escapeHtml(countParts.join(" · "))}</span>
