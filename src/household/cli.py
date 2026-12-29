@@ -1260,6 +1260,22 @@ def main(argv: list[str] | None = None) -> int:
             client = ReadOnlyGmailClient(member=args.member)
             if args.subcommand == "auth":
                 token_path = client.authorize_interactive()
+                try:
+                    from datetime import datetime, timezone
+                    from household.monitor import _last_gmail_auth_event, _log_gmail_auth_event
+
+                    eng = HouseholdEngine(db_path=args.db)
+                    last = _last_gmail_auth_event(eng, member=client.member)
+                    if last is not None and last[0] == "auth_alert_sent":
+                        _log_gmail_auth_event(
+                            eng,
+                            "auth_recovered",
+                            now_iso=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            member=client.member,
+                            details={"source": "hh gmail auth"},
+                        )
+                except Exception:
+                    pass
                 who = f" for {client.member}" if client.member else ""
                 print(f"Saved read-only Gmail token{who} to {token_path}")
                 return 0
