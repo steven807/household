@@ -544,7 +544,7 @@
     .badge-shared { background: var(--shared-bg); color: var(--shared); }
     .badge-neutral { background: var(--low-bg); color: var(--muted); }
     .badge-due { background: var(--danger-bg); color: var(--danger); font-weight: 600; }
-    .badge-due-overdue { background: var(--danger-bg); color: var(--danger); font-weight: 700; }
+    .badge-due-overdue { background: var(--danger); color: #fff; font-weight: 700; }
     .badge-due-today { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); font-weight: 700; }
     .badge-due-soon { background: var(--warn-bg); color: var(--warn-text); font-weight: 600; }
     .badge-due-later { background: var(--low-bg); color: var(--muted); }

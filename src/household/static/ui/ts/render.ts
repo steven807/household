@@ -279,7 +279,7 @@ export function render(): void {
       return `
         <div class="card ${cardPriorityClass(t.effective_priority)}">
           <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
-            <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${dueBadge(t.due_at, false, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             ${matchSnippet ? `<div class="card-desc">${highlightSearchText(matchSnippet, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
               ${priorityBadge(t.effective_priority, t.due_escalated)}
@@ -316,7 +316,7 @@ export function render(): void {
       return `
         <div class="card ${cardPriorityClass(t.effective_priority)}">
           <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
-            <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+            <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${dueBadge(t.due_at, false, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
             ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
             <div class="meta-row">
               <span class="badge badge-neutral">On hold</span>
@@ -342,7 +342,7 @@ export function render(): void {
     return `
       <div class="card ${cardPriorityClass(t.effective_priority)}">
         <div class="card-body" data-action="open-detail" data-kind="task" data-id="${escapeHtml(t.id)}">
-          <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
+          <div class="card-title">${titleHtml}${idTag(t.id)}${sharedTitleIcon(t.scope)}${checklistBadge(t.metadata, "compact-only")}${dueBadge(t.due_at, false, "compact-only")}${unblocksBadge(t.unblocks_count, t.id)}</div>
           ${descText ? `<div class="card-desc">${highlightSearchText(descText, activeSearchTerms)}</div>` : ""}
           <div class="meta-row">
             ${priorityBadge(t.effective_priority, t.due_escalated)}
