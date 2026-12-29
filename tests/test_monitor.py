@@ -29,6 +29,7 @@ class _FakeGmail:
     def __init__(self, responses: dict[str, list[dict[str, Any]]]) -> None:
         self.responses = responses
         self.seen_queries: list[str] = []
+        self.seen_apply_excludes: list[bool] = []
 
     def search_messages(
         self,
@@ -36,8 +37,10 @@ class _FakeGmail:
         *,
         max_results: int = 10,
         include_body: bool = False,
+        apply_excludes: bool = True,
     ) -> list[dict[str, Any]]:
         self.seen_queries.append(query)
+        self.seen_apply_excludes.append(apply_excludes)
         for key, msgs in self.responses.items():
             if key in query:
                 return msgs[:max_results]
@@ -72,6 +75,15 @@ def test_readonly_scope_and_query_policy() -> None:
     assert (
         build_effective_query("label:legal-trust", policy)
         == "(label:legal-trust) -(category:promotions)"
+    )
+    # Explicit email blockers can opt out of policy exclude_queries
+    assert (
+        build_effective_query(
+            "from:boardgamearena.com",
+            GmailPolicy(base_query="in:inbox", exclude_queries=["from:boardgamearena.com"]),
+            apply_excludes=False,
+        )
+        == "in:inbox (from:boardgamearena.com)"
     )
 
 
@@ -195,6 +207,7 @@ class _AuthFailingGmail:
         *,
         max_results: int = 10,
         include_body: bool = False,
+        apply_excludes: bool = True,
     ) -> list[dict[str, Any]]:
         self.verify_auth()
         return []
@@ -594,7 +607,12 @@ def test_inbox_scan_prefilter_dedup_dry_run_and_idempotency(tmp_path: Path) -> N
 
     class _InboxGmail:
         def search_messages(
-            self, query: str, *, max_results: int = 10, include_body: bool = False
+            self,
+            query: str,
+            *,
+            max_results: int = 10,
+            include_body: bool = False,
+            apply_excludes: bool = True,
         ) -> list[dict[str, Any]]:
             return [
                 {
@@ -889,6 +907,7 @@ def test_rearming_email_blocker_rolls_in_place_resets_watermark_and_undoes(tmp_p
     )
     t1 = datetime(2026, 12, 29, 17, 0, 0, tzinfo=timezone.utc)
     res1 = check_email_blockers(engine, gmail, as_of=t1)
+    assert gmail.seen_apply_excludes == [False]
     assert len(res1["cleared"]) == 1
     t_unblocked = engine.get_task(task["id"])
     assert t_unblocked is not None and t_unblocked["is_actionable"] is True

@@ -304,7 +304,12 @@ def clean_email_body(text: str, *, max_chars: int = 2000) -> str:
 _SCOPE_OPERATOR_RE = re.compile(r"(?:^|\s)-?(?:in|label):\S", re.IGNORECASE)
 
 
-def build_effective_query(user_query: str, policy: GmailPolicy) -> str:
+def build_effective_query(
+    user_query: str,
+    policy: GmailPolicy,
+    *,
+    apply_excludes: bool = True,
+) -> str:
     """Combine a user/blocker query with policy guardrails."""
     parts: list[str] = []
     q = user_query.strip()
@@ -313,10 +318,11 @@ def build_effective_query(user_query: str, policy: GmailPolicy) -> str:
         parts.append(policy.base_query)
     if q:
         parts.append(f"({q})")
-    for excl in policy.exclude_queries:
-        excl_clean = excl.strip()
-        if excl_clean:
-            parts.append(f"-({excl_clean})")
+    if apply_excludes:
+        for excl in policy.exclude_queries:
+            excl_clean = excl.strip()
+            if excl_clean:
+                parts.append(f"-({excl_clean})")
     return " ".join(parts).strip()
 
 
@@ -443,9 +449,12 @@ class ReadOnlyGmailClient:
         *,
         max_results: int = 10,
         include_body: bool = False,
+        apply_excludes: bool = True,
     ) -> list[dict[str, Any]]:
         """Search Gmail read-only and return message summaries."""
-        effective_q = build_effective_query(query, self.policy)
+        effective_q = build_effective_query(
+            query, self.policy, apply_excludes=apply_excludes
+        )
         limit = max(1, min(max_results, self.policy.max_results))
         service = self._get_service()
 

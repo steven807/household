@@ -51,6 +51,7 @@ class GmailSearcher(Protocol):
         *,
         max_results: int = 10,
         include_body: bool = False,
+        apply_excludes: bool = True,
     ) -> list[dict[str, Any]]: ...
 
 
@@ -260,7 +261,7 @@ def check_email_blockers(
             if member_key in failed_members:
                 continue
             try:
-                matches = client.search_messages(query, max_results=3)
+                matches = client.search_messages(query, max_results=3, apply_excludes=False)
             except GmailAuthError as exc:
                 err_str = str(exc)
                 if auth_error is None:

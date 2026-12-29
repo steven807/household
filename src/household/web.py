@@ -1440,8 +1440,10 @@ def create_app(
         try:
             client = ReadOnlyGmailClient(member=member)
             resolved_member = client.member or member
-            effective_q = build_effective_query(q, client.policy)
-            matches = client.search_messages(q, max_results=max_results, include_body=False)
+            effective_q = build_effective_query(q, client.policy, apply_excludes=False)
+            matches = client.search_messages(
+                q, max_results=max_results, include_body=False, apply_excludes=False
+            )
             _record_gmail_auth_status(resolved_member, ok=True)
             return {
                 "query": q,

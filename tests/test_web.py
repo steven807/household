@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -361,17 +362,30 @@ def test_update_dependency_and_gmail_test_query_endpoints(
     assert r_upd.json()["source_query"] == "eSign OR (Acme eDelivery)"
 
     # Test read-only Gmail query preview endpoint with mocked search_messages
+    seen_apply_excludes: list[bool] = []
+
+    def _fake_search(
+        self: Any,
+        q: str,
+        max_results: int = 3,
+        include_body: bool = False,
+        apply_excludes: bool = True,
+    ) -> list[dict[str, Any]]:
+        seen_apply_excludes.append(apply_excludes)
+        return [
+            {"id": "m1", "subject": "eSign eDelivery Ready", "from": "noreply@acme.example.com", "date": "Mon"}
+        ]
+
     monkeypatch.setattr(  # type: ignore[attr-defined]
         "household.web.ReadOnlyGmailClient.search_messages",
-        lambda self, q, max_results=3, include_body=False: [
-            {"id": "m1", "subject": "eSign eDelivery Ready", "from": "noreply@acme.example.com", "date": "Mon"}
-        ],
+        _fake_search,
     )
     r_test = client.get("/api/gmail/test-query?q=eSign+OR+Acme")
     assert r_test.status_code == 200
     body = r_test.json()
     assert body["count"] == 1
     assert body["matches"][0]["subject"] == "eSign eDelivery Ready"
+    assert seen_apply_excludes == [False]
 
 
 def test_activity_log_endpoint_and_filters(tmp_path: Path) -> None:
