@@ -73,6 +73,7 @@ import {
   setDetailScopeTouched,
   submitDetailForm,
   syncUnifiedKind,
+  toggleCompleteFromDetail,
   toggleNotesEdit,
   undoLastRepeatCompletion,
 } from "./detail-modal";
@@ -176,6 +177,7 @@ const WINDOW_HANDLERS = {
   closeDetailModal,
   submitDetailForm,
   syncUnifiedKind,
+  toggleCompleteFromDetail,
   onDetailProjectChange,
   onDetailProjectTypeChange,
   setDetailDeferQuick,

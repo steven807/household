@@ -986,6 +986,14 @@
       }
     }
 
+    .detail-check-btn {
+      margin-top: 2px;
+    }
+
+    body.compact .detail-check-btn {
+      margin-top: 4px;
+    }
+
     .detail-title-input {
       display: block;
       width: 100%;
