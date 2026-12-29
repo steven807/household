@@ -772,6 +772,33 @@
       color: var(--muted);
     }
 
+    .email-query-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+
+    .email-chip {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      cursor: pointer;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .email-chip:hover {
+        border-color: var(--accent-border);
+        color: var(--accent-text);
+        background: var(--accent-soft);
+      }
+    }
+
     .check-btn {
       width: 36px;
       height: 36px;

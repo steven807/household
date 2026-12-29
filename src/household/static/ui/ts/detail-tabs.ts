@@ -641,6 +641,22 @@ export function resetBlockerInputs(): void {
   }
 }
 
+export function insertEmailQueryOperator(op: string): void {
+  const inp = maybeInputEl("b-email-query");
+  if (!inp) return;
+  const cur = inp.value;
+  const needsSpace = cur.length > 0 && !/\s$/.test(cur);
+  const insert = (needsSpace ? " " : "") + op;
+  const pos = cur.length + insert.length;
+  inp.value = cur + insert;
+  inp.focus();
+  if (op === '""') {
+    inp.setSelectionRange(pos - 1, pos - 1);
+  } else {
+    inp.setSelectionRange(pos, pos);
+  }
+}
+
 export async function testEmailBlockerQuery(explicitQuery: string | null = null): Promise<void> {
   const q = (explicitQuery !== null ? explicitQuery : inputEl("b-email-query").value).trim();
   const box = maybeById("b-email-test-result");

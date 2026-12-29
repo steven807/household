@@ -39,7 +39,7 @@ from household.auth import (
 )
 from household.config import bootstrap_config_from_env, get_household_config, get_members, resolve_member
 from household.engine import ConflictError, HouseholdEngine
-from household.gmail_client import ReadOnlyGmailClient, build_effective_query
+from household.gmail_client import GmailAuthError, ReadOnlyGmailClient, build_effective_query
 from household.skill import (
     build_http_skill_data,
     render_http_skill_markdown,
@@ -1376,8 +1376,10 @@ def create_app(
             }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (GmailAuthError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail="Gmail query failed") from exc
+            raise HTTPException(status_code=502, detail=f"Gmail query failed: {exc}") from exc
 
     # --- OpenClaw Natural Language Endpoint ---
 
