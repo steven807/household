@@ -129,6 +129,8 @@ function syncListItemChrome(isListItem: boolean): void {
 }
 
 let initialDraftSig = "";
+let detailInitialDoneState = false;
+let detailPendingDoneState = false;
 
 function computeDetailDraftSig(): string {
   const target = detailState.target;
@@ -154,6 +156,7 @@ function computeDetailDraftSig(): string {
   const dStatusEl = document.getElementById("d-status") as HTMLSelectElement | null;
   const taskState: Record<string, unknown> = {
     ...base,
+    done: detailPendingDoneState,
     scope: selectEl("d-scope").value,
     priority: selectEl("d-priority").value,
     status: dStatusEl ? dStatusEl.value : "todo",
@@ -196,14 +199,14 @@ export function syncDetailSaveButtonLabel(): void {
   }
 }
 
-function syncDetailCompleteButton(taskItem: Task | null, hide = false): void {
+function renderDetailCompleteButton(show: boolean): void {
   const btn = maybeButtonEl("d-complete-btn");
   if (!btn) return;
-  if (hide || !taskItem) {
+  if (!show) {
     btn.style.display = "none";
     return;
   }
-  const isDone = taskItem.status === "done";
+  const isDone = detailPendingDoneState;
   btn.style.display = "inline-flex";
   btn.classList.toggle("is-done", isDone);
   btn.setAttribute("aria-pressed", isDone ? "true" : "false");
@@ -215,28 +218,11 @@ function syncDetailCompleteButton(taskItem: Task | null, hide = false): void {
 export function toggleCompleteFromDetail(): void {
   const target = detailState.target;
   if (!target || target.mode !== "edit" || target.kind !== "task" || !target.id || target.isQueuedCreate) return;
-  const taskId = target.id;
-  const existing =
-    (app.stateCache.allTasks || []).find((t) => t.id === taskId) ||
-    (app.stateCache.completedTasks || []).find((t) => t.id === taskId) ||
-    (app.stateCache.nextActions || []).find((t) => t.id === taskId) ||
-    (app.stateCache.blockedTasks || []).find((t) => t.id === taskId);
-  const isDone = Boolean(existing && existing.status === "done");
-  if (isDetailDirty()) {
-    openDirtyExternalActionConfirm(isDone ? "reopen_task" : "complete_task");
-    return;
-  }
-  closeDetailModal(true);
-  if (isDone) {
-    void reopenTask(taskId);
-  } else {
-    void completeTask(taskId);
-  }
+  detailPendingDoneState = !detailPendingDoneState;
+  renderDetailCompleteButton(true);
 }
 
-export function openDirtyExternalActionConfirm(
-  action: "ask_agent" | "explode_checklist" | "complete_task" | "reopen_task"
-): void {
+export function openDirtyExternalActionConfirm(action: "ask_agent" | "explode_checklist"): void {
   const target = detailState.target;
   if (!target || !target.id) return;
   detailState.pendingConfirmAction = {
@@ -247,13 +233,10 @@ export function openDirtyExternalActionConfirm(
   const confirmTitle = byId("confirm-title");
   confirmTitle.textContent = "Unsaved changes";
   confirmTitle.style.color = "var(--text)";
-  const messages: Record<typeof action, string> = {
-    ask_agent: "Save your edits before opening the Agent, or discard them and continue?",
-    explode_checklist: "Save your edits before turning this checklist into a project, or discard them and continue?",
-    complete_task: "Save your edits before marking this task done, or discard them and continue?",
-    reopen_task: "Save your edits before reopening this task, or discard them and continue?",
-  };
-  byId("confirm-message").textContent = messages[action];
+  byId("confirm-message").textContent =
+    action === "ask_agent"
+      ? "Save your edits before opening the Agent, or discard them and continue?"
+      : "Save your edits before turning this checklist into a project, or discard them and continue?";
   byId("confirm-cascade-wrap").style.display = "none";
   const cancelBtn = maybeButtonEl("confirm-cancel-btn");
   if (cancelBtn) cancelBtn.textContent = "Cancel";
@@ -543,7 +526,9 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   byId("d-kind-wrap").style.display = "block";
   selectEl("d-kind").value = uiKind;
   byId("d-delete-btn").style.display = "none";
-  syncDetailCompleteButton(null, true);
+  detailInitialDoneState = false;
+  detailPendingDoneState = false;
+  renderDetailCompleteButton(false);
   const dpTasksBtn = maybeById("dp-tasks-btn");
   if (dpTasksBtn) dpTasksBtn.style.display = "none";
   byId("detail-heading").textContent = "Add";
@@ -674,7 +659,10 @@ export function openDetailModal(
   const dpTasksBtn = maybeById("dp-tasks-btn");
   if (kind === "task") {
     const taskItem = item as Task;
-    syncDetailCompleteButton(taskItem, isQueuedCreate);
+    const isDone = taskItem.status === "done";
+    detailInitialDoneState = isDone;
+    detailPendingDoneState = isDone;
+    renderDetailCompleteButton(!isQueuedCreate);
     if (dpTasksBtn) dpTasksBtn.style.display = "none";
     taskQuickProps.style.display = "block";
     projMetaFields.style.display = "none";
@@ -750,7 +738,9 @@ export function openDetailModal(
     }
   } else {
     const projItem = item as Project;
-    syncDetailCompleteButton(null, true);
+    detailInitialDoneState = false;
+    detailPendingDoneState = false;
+    renderDetailCompleteButton(false);
     taskQuickProps.style.display = "none";
     projMetaFields.style.display = "grid";
     selectEl("dp-scope").value = projItem.scope || app.activeUser;
@@ -1132,13 +1122,6 @@ export function confirmSecondary(): void {
     launchAskOpenClawForEmailBlocker();
   } else if (action.externalAction === "explode_checklist") {
     openExplodeChecklistConfirm(true);
-  } else if ((action.externalAction === "complete_task" || action.externalAction === "reopen_task") && action.id) {
-    closeDetailModal(true);
-    if (action.externalAction === "reopen_task") {
-      void reopenTask(action.id);
-    } else {
-      void completeTask(action.id);
-    }
   }
 }
 
@@ -1159,13 +1142,6 @@ export async function confirmDelete(): Promise<void> {
       launchAskOpenClawForEmailBlocker();
     } else if (action.externalAction === "explode_checklist") {
       openExplodeChecklistConfirm(true);
-    } else if ((action.externalAction === "complete_task" || action.externalAction === "reopen_task") && action.id) {
-      closeDetailModal(true);
-      if (action.externalAction === "reopen_task") {
-        void reopenTask(action.id);
-      } else {
-        void completeTask(action.id);
-      }
     }
     return;
   }
@@ -1665,6 +1641,8 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       notes,
       actor: app.activeUser,
     });
+    const doneChanged = detailPendingDoneState !== detailInitialDoneState;
+    const desiredDone = detailPendingDoneState;
     // Ensure any in-flight checklist edits finish first so loadedUpdatedAt matches the server
     await flushPendingChecklistOps();
     if (app.isOffline) {
@@ -1674,6 +1652,13 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
           kind: "add_dependency",
           taskId: id,
           payload: draftBlocker as unknown as Record<string, unknown>,
+        });
+      }
+      if (doneChanged) {
+        enqueueAction({
+          kind: desiredDone ? "complete_task" : "reopen_task",
+          taskId: id,
+          payload: { actor: app.activeUser },
         });
       }
       toast("Saved offline — will sync when reconnected");
@@ -1698,13 +1683,22 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
           body: JSON.stringify(draftBlocker),
         });
       }
-      toast(draftBlocker ? "Task & blocker saved" : "Task saved");
       if (keepOpenOnSuccess) {
+        detailInitialDoneState = desiredDone;
         initialDraftSig = computeDetailDraftSig();
       } else {
         closeDetailModal(true);
       }
-      refresh();
+      if (doneChanged) {
+        if (desiredDone) {
+          await completeTask(id);
+        } else {
+          await reopenTask(id);
+        }
+      } else {
+        toast(draftBlocker ? "Task & blocker saved" : "Task saved");
+        refresh();
+      }
       return true;
     } catch (rawErr) {
       const err = rawErr as ApiError;

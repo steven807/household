@@ -311,7 +311,7 @@ export interface PendingConfirmAction {
     | "explode_checklist"
     | "discard_detail"
     | "dirty_external_action";
-  externalAction?: "ask_agent" | "explode_checklist" | "complete_task" | "reopen_task";
+  externalAction?: "ask_agent" | "explode_checklist";
   kind?: "task" | "project";
   id?: string;
   title?: string;
