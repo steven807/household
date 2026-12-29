@@ -18,6 +18,7 @@ import type {
   PlaceConfig,
   PresenceEntry,
   StateCache,
+  Task,
   ToastOptions,
 } from "./types";
 
@@ -95,15 +96,7 @@ export const app = {
   isAgentSyncing: false,
   agentStatus: "ok" as AgentStatus,
   agentLastError: "",
-  stateCache: loadJson<StateCache>(CACHE_KEY, {
-    projects: [],
-    allTasks: [],
-    nextActions: [],
-    blockedTasks: [],
-    completedTasks: [],
-    presence: [],
-    lastSyncedAt: null,
-  }),
+  stateCache: loadStateCache(),
   outbox: initialOutbox,
   agentOutbox: initialAgentOutbox,
   chatHistory: loadJson<Record<string, ChatMessage[]>>("hh_chat_v1", {}),
@@ -366,9 +359,50 @@ export async function clearChatDisplay(): Promise<void> {
   }
 }
 
+export function deriveTaskLists(allTasks: Task[]): {
+  nextActions: Task[];
+  blockedTasks: Task[];
+  completedTasks: Task[];
+} {
+  const nextActions = allTasks.filter((t) => t.is_actionable);
+  const blockedTasks = allTasks.filter(
+    (t) =>
+      (t.status === "todo" || t.status === "in_progress") &&
+      (t.project_id == null || t.project_status === "active") &&
+      (t.blockers || []).length > 0
+  );
+  const completedTasks = allTasks
+    .filter((t) => t.status === "done")
+    .sort((a, b) => (b.completed_at || b.updated_at || "").localeCompare(a.completed_at || a.updated_at || ""));
+  return { nextActions, blockedTasks, completedTasks };
+}
+
+function loadStateCache(): StateCache {
+  const raw = loadJson<Partial<StateCache>>(CACHE_KEY, {});
+  const allTasks = Array.isArray(raw.allTasks) ? raw.allTasks : [];
+  const derived = deriveTaskLists(allTasks);
+  return {
+    projects: Array.isArray(raw.projects) ? raw.projects : [],
+    allTasks,
+    nextActions: derived.nextActions,
+    blockedTasks: derived.blockedTasks,
+    completedTasks: derived.completedTasks,
+    presence: Array.isArray(raw.presence) ? raw.presence : [],
+    lastSyncedAt: typeof raw.lastSyncedAt === "string" ? raw.lastSyncedAt : null,
+  };
+}
+
 export function saveCache(): void {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(app.stateCache));
+    localStorage.setItem(
+      CACHE_KEY,
+      JSON.stringify({
+        projects: app.stateCache.projects,
+        allTasks: app.stateCache.allTasks,
+        presence: app.stateCache.presence,
+        lastSyncedAt: app.stateCache.lastSyncedAt,
+      })
+    );
   } catch {
     // ignore
   }

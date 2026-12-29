@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -430,6 +431,7 @@ def create_app(
             except ValueError:
                 pass
     app = FastAPI(title="Household Next Actions", version="0.1.0")
+    app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
     runner = openclaw_runner or default_openclaw_runner
     resetter = openclaw_resetter or default_openclaw_resetter
     rate_limiter = LoginRateLimiter()

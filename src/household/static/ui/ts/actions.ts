@@ -27,6 +27,7 @@ import {
   PLACE_SHOW_ALL_KEY,
   app,
   defaultFilterState,
+  deriveTaskLists,
   getConfiguredPlaces,
   getViewerPresence,
   isFeatureEnabled,
@@ -67,16 +68,7 @@ export async function refresh(): Promise<void> {
       api<PresenceEntry[]>("/api/presence").catch(() => null),
     ]);
     if (seq !== refreshSeq) return;
-    const nextActions = allTasks.filter((t) => t.is_actionable);
-    const blockedTasks = allTasks.filter(
-      (t) =>
-        (t.status === "todo" || t.status === "in_progress") &&
-        (t.project_id == null || t.project_status === "active") &&
-        (t.blockers || []).length > 0
-    );
-    const completedTasks = allTasks
-      .filter((t) => t.status === "done")
-      .sort((a, b) => (b.completed_at || b.updated_at || "").localeCompare(a.completed_at || a.updated_at || ""));
+    const { nextActions, blockedTasks, completedTasks } = deriveTaskLists(allTasks);
     app.stateCache = {
       projects,
       allTasks,
