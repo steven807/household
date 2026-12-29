@@ -652,6 +652,10 @@
                 <button id="d-due-same-btn" type="button" class="qp-link-btn" style="display:none;" onclick="copyDeferToDue()">Same as defer</button>
               </div>
               <input id="d-due" type="date" oninput="onDetailDueChange()" onchange="onDetailDueChange()" />
+              <label id="d-hide-until-due-wrap" class="qp-check-row" style="display:none;margin-top:6px;">
+                <input id="d-hide-until-due" type="checkbox" onchange="onToggleHideUntilDue(this.checked)" />
+                <span>Hide until due date</span>
+              </label>
             </div>
             <div id="d-remind-wrap" class="field">
               <label for="d-remind">Remind me at</label>
@@ -662,7 +666,7 @@
             </div>
             <div class="field">
               <label for="d-repeat-freq">Repeat</label>
-              <select id="d-repeat-freq" onchange="toggleRepeatBox('d'); updateDetailTabBadges()">
+              <select id="d-repeat-freq" onchange="toggleRepeatBox('d'); onDetailRepeatChange(); updateDetailTabBadges()">
                 <option value="none">None</option>
                 <option value="daily">Daily / every N days</option>
                 <option value="weekly">Weekly / every N weeks</option>
@@ -673,26 +677,27 @@
             <div id="d-repeat-box" class="repeat-box" style="display:none;">
               <div class="repeat-row">
                 <label for="d-repeat-interval">Every</label>
-                <input id="d-repeat-interval" type="number" min="1" value="1" style="max-width:74px;" />
+                <input id="d-repeat-interval" type="number" min="1" value="1" style="max-width:74px;" oninput="onDetailRepeatChange()" onchange="onDetailRepeatChange()" />
                 <span id="d-repeat-unit" style="font-size:13px;color:var(--muted);">month(s)</span>
               </div>
               <div class="repeat-row">
                 <label for="d-repeat-mode">Next date</label>
-                <select id="d-repeat-mode">
+                <select id="d-repeat-mode" onchange="onDetailRepeatChange()">
                   <option value="schedule">On schedule</option>
                   <option value="after_completion">After completion</option>
                 </select>
               </div>
               <div class="repeat-row">
                 <label for="d-repeat-lead">Show early</label>
-                <input id="d-repeat-lead" type="number" min="0" value="0" style="max-width:74px;" />
+                <input id="d-repeat-lead" type="number" min="0" value="0" style="max-width:74px;" oninput="onDetailRepeatChange()" onchange="onDetailRepeatChange()" />
                 <span style="font-size:13px;color:var(--muted);">day(s) before due</span>
               </div>
               <div class="repeat-row">
                 <label for="d-repeat-end">Ends on</label>
-                <input id="d-repeat-end" type="date" style="max-width:168px;" />
+                <input id="d-repeat-end" type="date" style="max-width:168px;" oninput="onDetailRepeatChange()" onchange="onDetailRepeatChange()" />
                 <span style="font-size:12px;color:var(--muted);">optional</span>
               </div>
+              <div id="d-repeat-preview" class="repeat-preview" style="display:none;"></div>
             </div>
             <div id="d-last-done-row" style="display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);">
               <span id="d-last-done-text"></span>

@@ -763,6 +763,15 @@
       background: var(--surface);
     }
 
+    .repeat-preview {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--muted);
+    }
+
     .check-btn {
       width: 36px;
       height: 36px;

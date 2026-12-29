@@ -131,6 +131,8 @@ function syncListItemChrome(isListItem: boolean): void {
 let initialDraftSig = "";
 let detailInitialDoneState = false;
 let detailPendingDoneState = false;
+let deferManuallyEdited = false;
+let lastAutoSyncedDefer = "";
 
 function computeDetailDraftSig(): string {
   const target = detailState.target;
@@ -262,18 +264,162 @@ function localYmdOffset(days: number): string {
   return `${y}-${m}-${day}`;
 }
 
+function parseLocalYmd(ymd: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "").trim());
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatDateToYmd(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const d = parseLocalYmd(ymd);
+  if (!d) return "";
+  d.setDate(d.getDate() + days);
+  return formatDateToYmd(d);
+}
+
+function addIntervalYmd(ymd: string, freq: string, interval: number): string {
+  const d = parseLocalYmd(ymd);
+  if (!d) return "";
+  const n = Math.max(1, interval || 1);
+  if (freq === "daily") {
+    d.setDate(d.getDate() + n);
+    return formatDateToYmd(d);
+  }
+  if (freq === "weekly") {
+    d.setDate(d.getDate() + n * 7);
+    return formatDateToYmd(d);
+  }
+  const origDay = d.getDate();
+  if (freq === "monthly") {
+    const totalMonths = d.getFullYear() * 12 + d.getMonth() + n;
+    const targetYear = Math.floor(totalMonths / 12);
+    const targetMonth = totalMonths % 12;
+    const maxDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+    return formatDateToYmd(new Date(targetYear, targetMonth, Math.min(origDay, maxDay)));
+  }
+  if (freq === "yearly") {
+    const targetYear = d.getFullYear() + n;
+    const targetMonth = d.getMonth();
+    const maxDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+    return formatDateToYmd(new Date(targetYear, targetMonth, Math.min(origDay, maxDay)));
+  }
+  return ymd;
+}
+
+function formatShortHumanDate(ymd: string): string {
+  const d = parseLocalYmd(ymd);
+  if (!d) return ymd;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function daysBetweenYmd(earlier: string, later: string): number {
+  const a = parseLocalYmd(earlier);
+  const b = parseLocalYmd(later);
+  if (!a || !b) return 0;
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+}
+
+function syncRepeatPreview(): void {
+  const previewEl = maybeById("d-repeat-preview");
+  if (!previewEl) return;
+  const freq = selectEl("d-repeat-freq").value;
+  if (!freq || freq === "none") {
+    previewEl.style.display = "none";
+    previewEl.textContent = "";
+    return;
+  }
+  const interval = Math.max(1, parseInt(inputEl("d-repeat-interval").value || "1", 10) || 1);
+  const mode = selectEl("d-repeat-mode").value || "schedule";
+  const leadDays = Math.max(0, parseInt(inputEl("d-repeat-lead").value || "0", 10) || 0);
+  const endEl = document.getElementById("d-repeat-end") as HTMLInputElement | null;
+  const endsOn = (endEl?.value || "").trim();
+  const due = maybeInputEl("d-due")?.value || "";
+  const defer = maybeInputEl("d-defer")?.value || "";
+  const today = localYmdOffset(0);
+
+  const freqUnitMap: Record<string, [string, string]> = {
+    daily: ["daily", "days"],
+    weekly: ["weekly", "weeks"],
+    monthly: ["monthly", "months"],
+    yearly: ["yearly", "years"],
+  };
+  const [singleLabel, pluralUnit] = freqUnitMap[freq] || [freq, `${freq}s`];
+  const freqText = interval === 1 ? singleLabel : `every ${interval} ${pluralUnit}`;
+
+  let visibilityPart = "Visible now";
+  if (defer && defer > today) {
+    if (due && defer < due) {
+      const early = daysBetweenYmd(defer, due);
+      visibilityPart = `Hidden until ${formatShortHumanDate(defer)} (${early}d early)`;
+    } else {
+      visibilityPart = `Hidden until ${formatShortHumanDate(defer)}`;
+    }
+  }
+
+  let repeatPart = `Repeats ${freqText}`;
+  if (!due) {
+    repeatPart = `Repeats ${freqText} · Set a due date to preview next repeat`;
+  } else {
+    const nextDue = addIntervalYmd(due, freq, interval);
+    if (endsOn && nextDue > endsOn) {
+      repeatPart = `Repeats ${freqText} (ends after ${formatShortHumanDate(due)})`;
+    } else if (mode === "after_completion") {
+      repeatPart = `Repeats ${freqText} after completion`;
+    } else if (defer && defer > today && leadDays === 0) {
+      repeatPart = `Repeats ${freqText} (next: ${formatShortHumanDate(nextDue)})`;
+    } else if (leadDays === 0) {
+      repeatPart = `Future repeats hidden until due date (next: ${formatShortHumanDate(nextDue)})`;
+    } else {
+      repeatPart = `Future repeats show ${leadDays}d early (next due: ${formatShortHumanDate(nextDue)})`;
+    }
+  }
+
+  previewEl.textContent = `${visibilityPart} · ${repeatPart}`;
+  previewEl.style.display = "block";
+}
+
+function maybeAutoSyncDeferFromRepeat(): void {
+  const dueEl = maybeInputEl("d-due");
+  const deferEl = maybeInputEl("d-defer");
+  if (!dueEl || !deferEl) return;
+  const freq = selectEl("d-repeat-freq").value;
+  if (!freq || freq === "none") return;
+  if (deferManuallyEdited) return;
+  if (deferEl.value && deferEl.value !== lastAutoSyncedDefer) return;
+  const due = dueEl.value;
+  if (!due) return;
+  const leadDays = Math.max(0, parseInt(inputEl("d-repeat-lead").value || "0", 10) || 0);
+  const candidate = addDaysYmd(due, -leadDays);
+  const nextDefer = candidate > localYmdOffset(0) ? candidate : "";
+  deferEl.value = nextDefer;
+  lastAutoSyncedDefer = nextDefer;
+}
+
 function syncHideUntilDueUI(): void {
   const dueEl = maybeInputEl("d-due");
   const deferEl = maybeInputEl("d-defer");
   const wrap = maybeById("d-also-due-wrap");
   const cb = maybeInputEl("d-also-due");
+  const hideWrap = maybeById("d-hide-until-due-wrap");
+  const hideCb = maybeInputEl("d-hide-until-due");
   const sameBtn = maybeById("d-due-same-btn");
   if (!dueEl || !deferEl) return;
   const due = dueEl.value;
   const defer = deferEl.value;
   if (wrap) wrap.style.display = defer ? "flex" : "none";
   if (cb) cb.checked = Boolean(defer && due === defer);
+  if (hideWrap) hideWrap.style.display = due ? "flex" : "none";
+  if (hideCb) hideCb.checked = Boolean(due && defer === due);
   if (sameBtn) sameBtn.style.display = defer && due !== defer ? "inline" : "none";
+  syncRepeatPreview();
 }
 
 export function setDetailDeferQuick(days: number): void {
@@ -285,6 +431,8 @@ export function setDetailDeferQuick(days: number): void {
   const wasSynced = Boolean(cb?.checked || (prevDefer && dueEl && dueEl.value === prevDefer));
   const nextDefer = localYmdOffset(days);
   deferEl.value = nextDefer;
+  deferManuallyEdited = true;
+  lastAutoSyncedDefer = "";
   if (wasSynced && dueEl) {
     dueEl.value = nextDefer;
   }
@@ -303,6 +451,8 @@ export function onDetailDeferChange(): void {
   const deferEl = maybeInputEl("d-defer");
   const cb = maybeInputEl("d-also-due");
   if (!dueEl || !deferEl) return;
+  deferManuallyEdited = true;
+  lastAutoSyncedDefer = "";
   if (cb?.checked) {
     dueEl.value = deferEl.value;
   }
@@ -324,7 +474,32 @@ export function onToggleAlsoDue(checked: boolean): void {
   updateDetailTabBadges();
 }
 
+export function onToggleHideUntilDue(checked: boolean): void {
+  const dueEl = maybeInputEl("d-due");
+  const deferEl = maybeInputEl("d-defer");
+  if (!dueEl || !deferEl) return;
+  const due = dueEl.value;
+  if (checked && due) {
+    deferEl.value = due;
+    deferManuallyEdited = false;
+    lastAutoSyncedDefer = due;
+  } else if (!checked && due && deferEl.value === due) {
+    deferEl.value = "";
+    deferManuallyEdited = true;
+    lastAutoSyncedDefer = "";
+  }
+  syncHideUntilDueUI();
+  updateDetailTabBadges();
+}
+
 export function onDetailDueChange(): void {
+  maybeAutoSyncDeferFromRepeat();
+  syncHideUntilDueUI();
+  updateDetailTabBadges();
+}
+
+export function onDetailRepeatChange(): void {
+  maybeAutoSyncDeferFromRepeat();
   syncHideUntilDueUI();
   updateDetailTabBadges();
 }
@@ -564,11 +739,13 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   syncListItemChrome(isListProject(inferredProjectId));
   inputEl("d-defer").value = "";
   inputEl("d-due").value = "";
-  syncHideUntilDueUI();
+  deferManuallyEdited = false;
+  lastAutoSyncedDefer = "";
   inputEl("d-remind").value = "";
   detailInitialRemindValue = "";
   syncRemindWarningUI();
   writeRepeatToForm("d", null);
+  syncHideUntilDueUI();
   const lastDoneRow = maybeById("d-last-done-row");
   if (lastDoneRow) lastDoneRow.style.display = "none";
   detailState.pendingBlockers = [];
@@ -681,12 +858,14 @@ export function openDetailModal(
     syncListItemChrome(isListTask);
     inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
     inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
-    syncHideUntilDueUI();
+    deferManuallyEdited = Boolean(taskItem.defer_until);
+    lastAutoSyncedDefer = "";
     const remindInputVal = isoToLocalInputValue(taskItem.remind_at);
     inputEl("d-remind").value = remindInputVal;
     detailInitialRemindValue = remindInputVal;
     syncRemindWarningUI();
     writeRepeatToForm("d", taskItem.recurrence);
+    syncHideUntilDueUI();
     const lastDoneRow = maybeById("d-last-done-row");
     const lastDoneText = maybeById("d-last-done-text");
     const undoRollBtn = maybeById("d-undo-roll-btn");
