@@ -386,6 +386,49 @@ export function repeatBadge(rec: Recurrence | null | undefined): string {
   return `<span class="badge badge-repeat">↻ ${escapeHtml(label)}</span>`;
 }
 
+export function dueDayDiff(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const ymd = String(raw).trim().slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return null;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dueDate = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Math.round((dueDate.getTime() - todayStart.getTime()) / 86_400_000);
+}
+
+export function dueBadge(raw: string | null | undefined, isDone = false): string {
+  if (!raw) return "";
+  const ymd = String(raw).trim().slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return `<span class="badge badge-due">Due ${escapeHtml(raw)}</span>`;
+  const dueDate = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const diff = dueDayDiff(ymd);
+  const nowYear = new Date().getFullYear();
+  const shortDate = dueDate.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(Number(m[1]) !== nowYear ? { year: "numeric" } : {}),
+  });
+  if (isDone || diff === null) {
+    return `<span class="badge badge-due-later">Due ${escapeHtml(shortDate)}</span>`;
+  }
+  if (diff < 0) {
+    return `<span class="badge badge-due-overdue" title="Due ${escapeHtml(ymd)}">Overdue ${-diff}d</span>`;
+  }
+  if (diff === 0) {
+    return `<span class="badge badge-due-today" title="Due ${escapeHtml(ymd)}">Due today</span>`;
+  }
+  if (diff === 1) {
+    return `<span class="badge badge-due-soon" title="Due ${escapeHtml(ymd)}">Due tomorrow</span>`;
+  }
+  if (diff <= 6) {
+    const weekday = dueDate.toLocaleDateString(undefined, { weekday: "short" });
+    return `<span class="badge badge-due-soon" title="Due ${escapeHtml(ymd)}">Due ${escapeHtml(weekday)}</span>`;
+  }
+  return `<span class="badge badge-due-later" title="Due ${escapeHtml(ymd)}">Due ${escapeHtml(shortDate)}</span>`;
+}
+
 export function reminderBadge(remindAt: string | null | undefined, remindedAt: string | null | undefined): string {
   if (!remindAt || remindedAt) return "";
   const dt = new Date(remindAt);

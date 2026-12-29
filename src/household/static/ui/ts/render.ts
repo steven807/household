@@ -11,6 +11,8 @@ import {
   checklistBadge,
   collectTagsFromTasks,
   constraintWarningBadge,
+  dueBadge,
+  dueDayDiff,
   escapeHtml,
   getTaskTags,
   idTag,
@@ -284,7 +286,7 @@ export function render(): void {
               ${placeBadge(t.effective_place)}
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
-              ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+              ${dueBadge(t.due_at)}
               ${constraintWarningBadge(t.constraint_warnings)}
               ${checklistBadge(t.metadata)}
               ${reminderBadge(t.remind_at, t.reminded_at)}
@@ -322,7 +324,7 @@ export function render(): void {
               ${placeBadge(t.effective_place)}
               ${otherScopeBadge(t.scope)}
               ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
-              ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+              ${dueBadge(t.due_at)}
               ${constraintWarningBadge(t.constraint_warnings)}
               ${checklistBadge(t.metadata)}
               ${reminderBadge(t.remind_at, t.reminded_at)}
@@ -347,7 +349,7 @@ export function render(): void {
             ${placeBadge(t.effective_place)}
             ${otherScopeBadge(t.scope)}
             ${!hideProject && t.project_title ? `<span class="badge badge-neutral">${escapeHtml(t.project_title)}</span>` : ""}
-            ${t.due_at ? `<span class="badge badge-due">Due ${escapeHtml(t.due_at)}</span>` : ""}
+            ${dueBadge(t.due_at)}
             ${constraintWarningBadge(t.constraint_warnings)}
             ${checklistBadge(t.metadata)}
             ${reminderBadge(t.remind_at, t.reminded_at)}
@@ -755,7 +757,7 @@ export function render(): void {
     const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
     if (!nextVisible.length && isBrandNew) {
       content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" data-action="open-help-sheet" data-slug="walkthroughs">New here? Open the 5-minute walkthrough →</button></div></div>`;
-    } else {
+    } else if (!nextVisible.length) {
       content.innerHTML = renderGroupedTaskList({
         next: nextVisible,
         emptyText:
@@ -765,6 +767,33 @@ export function render(): void {
               ? "Offline (no cached tasks here)."
               : "All clear! No unblocked tasks right now.",
       });
+    } else {
+      const urgent: Task[] = [];
+      const rest: Task[] = [];
+      for (const t of nextVisible) {
+        const diff = dueDayDiff(t.due_at);
+        if (diff !== null && diff <= 0) {
+          urgent.push(t);
+        } else {
+          rest.push(t);
+        }
+      }
+      if (!urgent.length) {
+        content.innerHTML = nextVisible.map((t) => renderTaskCard(t, "next")).join("");
+      } else {
+        urgent.sort((a, b) => (a.due_at || "").localeCompare(b.due_at || ""));
+        const hasOverdue = urgent.some((t) => (dueDayDiff(t.due_at) ?? 0) < 0);
+        const hasToday = urgent.some((t) => dueDayDiff(t.due_at) === 0);
+        const urgentTitle =
+          hasOverdue && hasToday ? "Overdue & Due Today" : hasOverdue ? "Overdue" : "Due Today";
+        content.innerHTML =
+          `<div class="proj-section-title overdue">${urgentTitle} (${urgent.length})</div>` +
+          urgent.map((t) => renderTaskCard(t, "next")).join("") +
+          (rest.length
+            ? `<div class="proj-section-title">Next (${rest.length})</div>` +
+              rest.map((t) => renderTaskCard(t, "next")).join("")
+            : "");
+      }
     }
   } else {
     const isListTab = app.activeTab === "lists";

@@ -422,6 +422,13 @@ function syncHideUntilDueUI(): void {
   syncRepeatPreview();
 }
 
+export function setDetailDueQuick(days: number): void {
+  const dueEl = maybeInputEl("d-due");
+  if (!dueEl) return;
+  dueEl.value = localYmdOffset(days);
+  onDetailDueChange();
+}
+
 export function setDetailDeferQuick(days: number): void {
   const deferEl = maybeInputEl("d-defer");
   if (!deferEl) return;

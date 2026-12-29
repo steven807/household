@@ -661,7 +661,12 @@
             <div class="field">
               <div class="qp-label-row" style="margin-bottom:4px;">
                 <label for="d-due" style="margin:0;">Due by</label>
-                <button id="d-due-same-btn" type="button" class="qp-link-btn" style="display:none;" onclick="copyDeferToDue()">Same as defer</button>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <button type="button" class="qp-link-btn" onclick="setDetailDueQuick(0)">Today</button>
+                  <button type="button" class="qp-link-btn" onclick="setDetailDueQuick(1)">Tomorrow</button>
+                  <button type="button" class="qp-link-btn" onclick="setDetailDueQuick(7)">+1w</button>
+                  <button id="d-due-same-btn" type="button" class="qp-link-btn" style="display:none;" onclick="copyDeferToDue()">Same as defer</button>
+                </div>
               </div>
               <input id="d-due" type="date" oninput="onDetailDueChange()" onchange="onDetailDueChange()" />
               <label id="d-hide-until-due-wrap" class="qp-check-row" style="display:none;margin-top:6px;">
