@@ -640,6 +640,21 @@ export function render(): void {
                   taskMatches(t)
               );
       const fDone = app.filterState.includeDone ? baseDonePool : [];
+      const fListItems =
+        !proj &&
+        !app.filterState.noProject &&
+        !app.filterState.upcoming &&
+        !app.filterState.blockedOnly &&
+        !app.filterState.includeDone &&
+        (app.filterState.tags.length > 0 || searchGroups.length > 0)
+          ? (app.stateCache.allTasks || []).filter(
+              (t) => t.status !== "done" && t.effective_status === "list" && taskMatches(t)
+            )
+          : [];
+      const matchingListItemsHtml = fListItems.length
+        ? `<div class="proj-section-title">Lists (${fListItems.length})</div>` +
+          fListItems.map((t) => renderTaskCard(t, "next")).join("")
+        : "";
 
       // When searching free text without a project, tag, or active view, also include matching Projects
       let matchingProjHtml = "";
@@ -716,7 +731,7 @@ export function render(): void {
             onHold: fOnHold,
             done: fDone,
             hideProject: Boolean(proj) || app.filterState.noProject,
-            emptyText: matchingProjHtml ? "" : emptyMsg,
+            emptyText: matchingProjHtml || matchingListItemsHtml ? "" : emptyMsg,
           });
       const hiddenSharedCount = !app.personalOnly
         ? 0
@@ -737,9 +752,11 @@ export function render(): void {
                 : nextList.filter(isSharedScope).length;
       syncScopeFilterBanner(hiddenSharedCount, "task");
       syncPlaceFilterBanner(0);
+      const hasTaskMatches = fNext.length || fBlocked.length || fOnHold.length || fDone.length;
       content.innerHTML =
         matchingProjHtml +
-        (matchingProjHtml && !fNext.length && !fBlocked.length && !fOnHold.length && !fDone.length ? "" : taskHtml);
+        ((matchingProjHtml || matchingListItemsHtml) && !hasTaskMatches ? "" : taskHtml) +
+        matchingListItemsHtml;
       return;
     }
   }
