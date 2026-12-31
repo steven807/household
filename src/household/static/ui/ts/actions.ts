@@ -17,7 +17,6 @@ import {
   escapeHtml,
   idTag,
   normalizeTagSlug,
-  openTagView,
   renderGuideDocument,
   scopeBadge,
 } from "./format";
@@ -820,9 +819,10 @@ export async function loadTagsSheet(): Promise<void> {
         }
         const meta = parts.length ? parts.join(" · ") : "0 uses";
         const tagEsc = escapeHtml(r.tag);
+        const doneOnly = !r.open_count && !r.project_count && r.done_count > 0;
         return `
           <div class="card">
-            <div class="card-main" style="cursor:pointer;" data-action="filter-by-tag-manager" data-tag="${tagEsc}">
+            <div class="card-main" style="cursor:pointer;" data-action="filter-by-tag-manager" data-tag="${tagEsc}" data-done-only="${doneOnly ? "true" : "false"}">
               <div class="card-title">#${tagEsc}</div>
               <div class="meta-row">
                 <span class="pill${r.count === 1 ? " badge-warn" : ""}">${escapeHtml(meta)}</span>
@@ -842,9 +842,23 @@ export async function loadTagsSheet(): Promise<void> {
   }
 }
 
-export function filterByTagFromManager(tag: string): void {
+export function filterByTagFromManager(tag: string, doneOnly = false): void {
+  const clean = normalizeTagSlug(tag);
+  if (!clean) return;
   closeTagsSheet();
-  openTagView(tag);
+  app.filterState = defaultFilterState();
+  app.filterState.open = true;
+  app.filterState.tags = [clean];
+  if (doneOnly) {
+    app.filterState.includeDone = true;
+  }
+  const inp = maybeInputEl("filter-input");
+  if (inp) inp.value = "";
+  syncTabHighlights();
+  render();
+  pushNavState();
+  const sa = maybeById("scroll-area");
+  if (sa) sa.scrollTop = 0;
 }
 
 export async function renameTagFromUI(oldTag: string): Promise<void> {

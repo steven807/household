@@ -151,7 +151,7 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       openTagsSheet();
       return;
     case "filter-by-tag-manager":
-      filterByTagFromManager(el.dataset.tag || "");
+      filterByTagFromManager(el.dataset.tag || "", el.dataset.doneOnly === "true");
       return;
     case "rename-tag":
       renameTagFromUI(el.dataset.tag || "");
