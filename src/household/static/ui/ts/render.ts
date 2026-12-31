@@ -538,6 +538,7 @@ export function render(): void {
   const taskMatches = (t: Task): boolean => {
     if (!matchSearchScope(t)) return false;
     if (activeProj && t.project_id !== activeProj.id) return false;
+    if (app.filterState.noProject && t.project_id != null) return false;
     if (app.filterState.tags.length) {
       const tTags = getTaskTags(t);
       if (!app.filterState.tags.every((slug) => tTags.includes(slug))) return false;
@@ -603,6 +604,7 @@ export function render(): void {
     // If the user only typed "#" to browse tags with no other filters, keep showing the current tab underneath
     if (
       !app.filterState.projectId &&
+      !app.filterState.noProject &&
       !app.filterState.tags.length &&
       !app.filterState.upcoming &&
       !app.filterState.blockedOnly &&
@@ -644,6 +646,7 @@ export function render(): void {
       let matchingProjHtml = "";
       if (
         !proj &&
+        !app.filterState.noProject &&
         !app.filterState.tags.length &&
         !app.filterState.upcoming &&
         !app.filterState.blockedOnly &&
@@ -706,14 +709,14 @@ export function render(): void {
             next: fNext,
             blocked: fBlocked,
             done: fDone,
-            hideProject: Boolean(proj),
+            hideProject: Boolean(proj) || app.filterState.noProject,
           })
         : renderGroupedTaskList({
             next: fNext,
             blocked: fBlocked,
             onHold: fOnHold,
             done: fDone,
-            hideProject: Boolean(proj),
+            hideProject: Boolean(proj) || app.filterState.noProject,
             emptyText: matchingProjHtml ? "" : emptyMsg,
           });
       const hiddenSharedCount = !app.personalOnly
@@ -949,6 +952,7 @@ export function syncFilterBarUI(
   const upcomingBtn = maybeById("filter-upcoming-btn");
   const blockedBtn = maybeById("filter-blocked-btn");
   const doneBtn = maybeById("filter-done-btn");
+  const noProjectBtn = maybeById("filter-no-project-btn");
   const scopePicker = maybeById("filter-scope-picker");
   const picker = maybeById("filter-tag-picker");
   if (!bar) return;
@@ -995,6 +999,10 @@ export function syncFilterBarUI(
     doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
     doneBtn.style.display = "";
     doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
+  }
+  if (noProjectBtn) {
+    noProjectBtn.style.display = "";
+    noProjectBtn.classList.toggle("active", Boolean(app.filterState.noProject));
   }
   if (actionsRow) actionsRow.style.display = "";
 
@@ -1117,6 +1125,11 @@ export function handleFilterInputKeydown(e: KeyboardEvent): void {
       syncTabHighlights();
       render();
       pushNavState();
+    } else if (app.filterState.noProject) {
+      app.filterState.noProject = false;
+      syncTabHighlights();
+      render();
+      pushNavState();
     } else if (app.filterState.scope) {
       app.filterState.scope = null;
       syncTabHighlights();
@@ -1140,6 +1153,18 @@ export function handleFilterInputKeydown(e: KeyboardEvent): void {
       pushNavState();
     }
   }
+}
+
+export function toggleFilterNoProject(): void {
+  const next = !app.filterState.noProject;
+  app.filterState.noProject = next;
+  if (next) {
+    app.filterState.projectId = null;
+    app.filterState.open = true;
+  }
+  syncTabHighlights();
+  render();
+  pushNavState();
 }
 
 export function toggleFilterBlocked(): void {
@@ -1397,6 +1422,7 @@ export function syncTabHighlights(): void {
     hasActiveFilter() &&
     !(
       !app.filterState.projectId &&
+      !app.filterState.noProject &&
       !app.filterState.tags.length &&
       !app.filterState.upcoming &&
       !app.filterState.blockedOnly &&
@@ -1412,6 +1438,7 @@ export function syncTabHighlights(): void {
 export function openProjectTasks(projectId: string): void {
   app.filterState.open = true;
   app.filterState.projectId = projectId;
+  app.filterState.noProject = false;
   app.filterState.query = "";
   const inp = maybeInputEl("filter-input");
   if (inp) inp.value = "";

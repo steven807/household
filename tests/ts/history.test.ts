@@ -16,6 +16,7 @@ function emptyFilter(): FilterState {
   return {
     open: false,
     projectId: null,
+    noProject: false,
     tags: [],
     query: "",
     includeDone: false,

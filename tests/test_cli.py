@@ -456,3 +456,23 @@ def test_skill_manifest_covers_all_cli_commands() -> None:
 
 
 
+
+
+def test_cli_task_list_no_project_filter(tmp_path: Path, capsys: object) -> None:
+    db = str(tmp_path / "cli_no_proj.db")
+    assert main(["--db", db, "--json", "project", "add", "Tax Prep"]) == 0
+    proj = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+
+    assert main(["--db", db, "--json", "task", "add", "Find W-2", "--project", proj["id"]]) == 0
+    _ = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+
+    assert main(["--db", db, "--json", "task", "add", "Water plants"]) == 0
+    standalone = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+
+    assert main(["--db", db, "--json", "task", "list", "--no-project"]) == 0
+    by_flag = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert [t["id"] for t in by_flag] == [standalone["id"]]
+
+    assert main(["--db", db, "--json", "task", "list", "--project", "none"]) == 0
+    by_arg = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert [t["id"] for t in by_arg] == [standalone["id"]]

@@ -217,7 +217,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_task_add.add_argument("--meta", action="append", help="key=value metadata (repeatable)")
 
     p_task_list = task_sub.add_parser("list", help="List tasks")
-    p_task_list.add_argument("--project", dest="project_id")
+    p_task_list.add_argument(
+        "--project",
+        dest="project_id",
+        help="Project ID (or 'none' for tasks with no project)",
+    )
+    p_task_list.add_argument(
+        "--no-project",
+        action="store_true",
+        help="List only tasks with no project",
+    )
     p_task_list.add_argument("--scope")
     p_task_list.add_argument("--include-shared", action="store_true")
     p_task_list.add_argument("--status")
@@ -988,7 +997,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
             elif args.subcommand == "list":
                 res = engine.list_tasks(
-                    project_id=args.project_id,
+                    project_id="none" if args.no_project else args.project_id,
                     scope=args.scope,
                     include_shared=args.include_shared,
                     status=args.status,

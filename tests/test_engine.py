@@ -1159,3 +1159,18 @@ def test_on_hold_dependency_warning(tmp_path: Path) -> None:
 
 
 
+
+
+def test_list_tasks_no_project_filter(engine: HouseholdEngine) -> None:
+    proj = engine.create_project("Kitchen Remodel", scope="Shared")
+    in_proj = engine.create_task("Pick faucet", project_id=proj["id"], scope="Shared")
+    standalone = engine.create_task("Renew passport", scope="Shared")
+
+    all_tasks = engine.list_tasks()
+    assert {t["id"] for t in all_tasks} == {in_proj["id"], standalone["id"]}
+
+    no_proj = engine.list_tasks(project_id="none")
+    assert [t["id"] for t in no_proj] == [standalone["id"]]
+
+    no_proj_ci = engine.list_tasks(project_id="NONE")
+    assert [t["id"] for t in no_proj_ci] == [standalone["id"]]

@@ -2026,3 +2026,24 @@ def test_api_tokens_skill_and_llms_txt(
 
 
 
+
+
+def test_api_list_tasks_no_project_filter(tmp_path: Path) -> None:
+    db_path = tmp_path / "no_proj.db"
+    client = TestClient(create_app(db_path=db_path))
+    proj = client.post("/api/projects", json={"title": "Roof Repair", "scope": "Shared"}).json()
+    in_proj = client.post(
+        "/api/tasks",
+        json={"title": "Call roofer", "project_id": proj["id"], "scope": "Shared"},
+    ).json()
+    standalone = client.post(
+        "/api/tasks",
+        json={"title": "Buy milk", "scope": "Shared"},
+    ).json()
+
+    all_ids = {t["id"] for t in client.get("/api/tasks").json()}
+    assert all_ids == {in_proj["id"], standalone["id"]}
+
+    none_res = client.get("/api/tasks?project_id=none")
+    assert none_res.status_code == 200
+    assert [t["id"] for t in none_res.json()] == [standalone["id"]]

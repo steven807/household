@@ -42,7 +42,7 @@ def build_skill_data() -> dict[str, Any]:
             "summary": "Manage tasks (add, list, show, update, done, reopen, delete, warnings)",
             "subcommands": {
                 "add": "hh task add <title> [--project ID] [--scope SCOPE] [--description TEXT] [--priority high|medium|low|inherit] [--due DATE] [--defer DATE] [--remind-at ISO] [--repeat daily|weekly|monthly|yearly] [--repeat-interval N] [--repeat-mode schedule|after_completion] [--lead-days N] [--repeat-end DATE] [--notes MD] [--item TEXT ...] [--ordered] [--tag SLUG ...] [--meta k=v]",
-                "list": "hh task list [--project ID] [--scope SCOPE] [--include-shared] [--status STATUS] [--tag SLUG] [--blocked]",
+                "list": "hh task list [--project ID|none] [--no-project] [--scope SCOPE] [--include-shared] [--status STATUS] [--tag SLUG] [--blocked]",
                 "show": "hh task show <task_id>",
                 "update": "hh task update <task_id> [--title TEXT] [--description TEXT] [--project ID] [--scope SCOPE] [--status STATUS] [--priority high|medium|low|inherit] [--due DATE] [--defer DATE] [--remind-at ISO|none] [--repeat none|daily|weekly|monthly|yearly] [--repeat-end DATE] [--notes MD] [--tag SLUG|none ...] [--meta k=v]",
                 "done": "hh task done <task_id>",
@@ -356,7 +356,7 @@ def build_http_skill_data(
         {"method": "POST", "path": "/api/projects/{project_id}/move", "summary": "Move project scope (`cascade_tasks: none|all|matching`)"},
         {"method": "DELETE", "path": "/api/projects/{project_id}", "summary": "Soft-delete project to Trash (`?permanent=true` to purge)"},
         {"method": "POST", "path": "/api/projects/{project_id}/restore", "summary": "Restore project from Trash"},
-        {"method": "GET", "path": "/api/tasks", "summary": "List tasks (supports `project_id`, `scope`, `status`, `tag`, `blocked`)"},
+        {"method": "GET", "path": "/api/tasks", "summary": "List tasks (supports `project_id` or `none`, `scope`, `status`, `tag`, `blocked`)"},
         {"method": "POST", "path": "/api/tasks", "summary": "Create task (supports `tags`, `checklist`, `recurrence`, `client_request_id`)"},
         {"method": "POST", "path": "/api/tasks/graph", "summary": "Atomically create a task with prerequisite blockers"},
         {"method": "PATCH", "path": "/api/tasks/{task_id}", "summary": "Update task (supports `clear_*` flags, `expected_updated_at`)"},

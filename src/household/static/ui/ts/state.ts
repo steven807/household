@@ -42,6 +42,7 @@ export function defaultFilterState(): FilterState {
   return {
     open: false,
     projectId: null,
+    noProject: false,
     tags: [],
     query: "",
     includeDone: false,
@@ -259,6 +260,7 @@ export async function loadHouseholdConfig(): Promise<void> {
 export function hasActiveFilter(): boolean {
   return Boolean(
     app.filterState.projectId ||
+      app.filterState.noProject ||
       app.filterState.tags.length ||
       app.filterState.query.trim() ||
       app.filterState.upcoming ||

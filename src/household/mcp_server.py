@@ -221,7 +221,7 @@ def list_tasks(
     tag: str | None = None,
     only_blocked: bool = False,
 ) -> list[TaskDict]:
-    """List tasks with their current blockers and actionability status. Optionally filter by tag slug."""
+    """List tasks with their current blockers and actionability status. Pass project_id='none' for tasks with no project, or filter by tag slug."""
     return _engine().list_tasks(
         project_id=project_id,
         scope=scope,

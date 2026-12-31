@@ -188,6 +188,7 @@ export interface HouseholdConfig {
 export interface FilterState {
   open: boolean;
   projectId: string | null;
+  noProject: boolean;
   tags: string[];
   query: string;
   includeDone: boolean;

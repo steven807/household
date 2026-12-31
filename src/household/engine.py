@@ -1295,9 +1295,12 @@ class HouseholdEngine:
             params.append(status)
         with self._conn() as conn:
             if project_id:
-                resolved_proj = self._resolve_project_id(conn, project_id)
-                clauses.append("t.project_id = ?")
-                params.append(resolved_proj or project_id)
+                if project_id.strip().lower() == "none":
+                    clauses.append("t.project_id IS NULL")
+                else:
+                    resolved_proj = self._resolve_project_id(conn, project_id)
+                    clauses.append("t.project_id = ?")
+                    params.append(resolved_proj or project_id)
             where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
             sql = (
                 "SELECT t.*, p.title AS project_title, p.scope AS project_scope, "

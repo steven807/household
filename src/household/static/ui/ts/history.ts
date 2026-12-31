@@ -33,6 +33,7 @@ export function cloneFilterState(filter: FilterState): FilterState {
   return {
     open: Boolean(filter.open),
     projectId: filter.projectId || null,
+    noProject: Boolean(filter.noProject),
     tags: Array.isArray(filter.tags) ? [...filter.tags] : [],
     query: typeof filter.query === "string" ? filter.query : "",
     includeDone: Boolean(filter.includeDone),
@@ -46,6 +47,7 @@ export function cloneFilterState(filter: FilterState): FilterState {
 export function hasActiveFilterCriteria(filter: FilterState): boolean {
   return Boolean(
     filter.projectId ||
+      filter.noProject ||
       (Array.isArray(filter.tags) && filter.tags.length > 0) ||
       (typeof filter.query === "string" && filter.query.trim().length > 0) ||
       filter.includeDone ||
@@ -66,6 +68,7 @@ export function normalizeNavSnapshot(snap: NavSnapshot): NavSnapshot {
   const trimmedQuery = filter.query.trim();
   const hasFilter =
     Boolean(filter.projectId) ||
+    filter.noProject ||
     filter.tags.length > 0 ||
     trimmedQuery.length > 0 ||
     filter.includeDone ||
@@ -115,6 +118,7 @@ export function navSnapshotsEqual(a: NavSnapshot, b: NavSnapshot): boolean {
   if (
     fa.open !== fb.open ||
     fa.projectId !== fb.projectId ||
+    fa.noProject !== fb.noProject ||
     fa.query !== fb.query ||
     fa.includeDone !== fb.includeDone ||
     fa.blockedOnly !== fb.blockedOnly ||
