@@ -8,7 +8,7 @@ from pathlib import Path
 
 from household.config import get_db_path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -170,6 +170,15 @@ def _migrate_v8_retire_archived_projects(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE projects SET status = 'completed' WHERE LOWER(status) = 'archived'")
 
 
+def _migrate_v9_retire_cancelled_tasks(conn: sqlite3.Connection) -> None:
+    """Move legacy `cancelled` tasks to Trash (status='todo', deleted_at set)."""
+    conn.execute(
+        "UPDATE tasks SET status = 'todo', "
+        "deleted_at = COALESCE(deleted_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) "
+        "WHERE LOWER(status) = 'cancelled'"
+    )
+
+
 def init_db(db_path: Path | str | None = None) -> Path:
     """Initialize database schema if needed and return the resolved path."""
     path = Path(db_path) if db_path is not None else get_db_path()
@@ -185,6 +194,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 _migrate_v6_merge_descriptions_into_notes(conn)
             if current_v < 8:
                 _migrate_v8_retire_archived_projects(conn)
+            if current_v < 9:
+                _migrate_v9_retire_cancelled_tasks(conn)
             if current_v < SCHEMA_VERSION:
                 conn.execute(
                     "INSERT OR REPLACE INTO schema_migrations (version, applied_at) "

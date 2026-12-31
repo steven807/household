@@ -127,7 +127,7 @@ def render_project_md(
 
     actionable = [t for t in tasks if t["is_actionable"]]
     blocked = [t for t in tasks if t["status"] in ("todo", "in_progress") and not t["is_actionable"]]
-    completed = [t for t in tasks if t["status"] in ("done", "cancelled")]
+    completed = [t for t in tasks if t["status"] == "done"]
 
     lines: list[str] = [
         "---",

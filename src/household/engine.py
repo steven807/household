@@ -2921,7 +2921,7 @@ class HouseholdEngine:
             is_deleted = row["deleted_at"] is not None
             project_active = row["project_id"] is None or row["project_status"] == "active"
             is_open = row["status"] in ("todo", "in_progress", "on_hold")
-            if row["status"] in ("done", "cancelled", "on_hold"):
+            if row["status"] in ("done", "on_hold"):
                 effective_status = row["status"]
             elif row["project_id"] is not None and row["project_status"] in (
                 "on_hold",
@@ -3079,7 +3079,7 @@ class HouseholdEngine:
         is_deleted = row["deleted_at"] is not None
         project_active = row["project_id"] is None or row["project_status"] == "active"
         is_open = row["status"] in ("todo", "in_progress", "on_hold")
-        if row["status"] in ("done", "cancelled", "on_hold"):
+        if row["status"] in ("done", "on_hold"):
             effective_status = row["status"]
         elif row["project_id"] is not None and row["project_status"] in (
             "on_hold",

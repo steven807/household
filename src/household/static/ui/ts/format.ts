@@ -482,9 +482,7 @@ export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
   }
   if (b.dep_type !== "task") return "";
   const notes: string[] = [];
-  if (b.target_status === "cancelled") {
-    notes.push(`<span class="badge badge-warn" style="margin-left:5px;">cancelled</span>`);
-  } else if (b.target_status === "missing") {
+  if (b.target_status === "missing") {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">deleted</span>`);
   } else if (b.target_status === "on_hold") {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">on hold</span>`);
@@ -516,7 +514,6 @@ export function blockerLabelHtml(b: Dependency, stopPropagation = false): string
 export function blockerDeadEndWaiveBtn(b: Dependency | null | undefined): string {
   if (!b || !b.id || b.dep_type !== "task") return "";
   if (
-    b.target_status !== "cancelled" &&
     b.target_status !== "missing" &&
     b.target_status !== "on_hold" &&
     b.target_project_status !== "on_hold"

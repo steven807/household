@@ -297,7 +297,7 @@ def update_task(
     metadata: dict[str, Any] | None = None,
     actor: str = "openclaw",
 ) -> TaskDict:
-    """Update a task's fields (including `status`: 'todo'|'in_progress'|'on_hold'|'done'|'cancelled', `tags`, `checklist`, `checklist_ordered`, `remind_at`, `recurrence`) or merge `metadata` (detailed notes in `metadata.notes`)."""
+    """Update a task's fields (including `status`: 'todo'|'in_progress'|'on_hold'|'done', `tags`, `checklist`, `checklist_ordered`, `remind_at`, `recurrence`) or merge `metadata` (detailed notes in `metadata.notes`)."""
     engine = _engine()
     prev_task = engine.get_task(task_id) if scope is not None else None
     updated = engine.update_task(

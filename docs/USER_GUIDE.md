@@ -70,7 +70,7 @@ Tap **Find** in the top bar to combine any of the following at once:
 - **Search & Chips:** Type text to search titles, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project / List** chip together.
 - **Views:**
   - **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
-  - **Blocked:** Shows tasks waiting on another task, an incoming email, or a future date/deferral — sorted by **task** blockers first, then **email/external**, then **date/defer** (earliest → latest by unlock date). Includes visual flags if a prerequisite task's project is on hold, cancelled, or deleted, and tapping a task blocker jumps straight to that prerequisite.
+  - **Blocked:** Shows tasks waiting on another task, an incoming email, or a future date/deferral — sorted by **task** blockers first, then **email/external**, then **date/defer** (earliest → latest by unlock date). Includes visual flags if a prerequisite task or its project is on hold or deleted, and tapping a task blocker jumps straight to that prerequisite.
   - **Done:** Shows completed tasks (or includes completed tasks alongside your current filter) so you can review or reopen them.
   - **Personal:** Hides `Shared` tasks, projects, and lists across **Next**, **Projects**, **Lists**, opened projects, and **Find** (also available under **Preferences → General → Display → Scope**). When at least one shared item is hidden, a compact banner at the top shows the count with a 1-tap **Show shared** button.
 
@@ -98,7 +98,7 @@ Below the quick properties are four tabs:
 
 ### 3. Blockers
 Tasks can wait on three kinds of blockers, and automatically reappear in **Next** once every blocker is cleared:
-- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you clear a blocker anytime with **×** if plans change *(if a prerequisite task's project is put on hold, cancelled, or deleted, a **Waive** button also appears right on the task card)*. Tap any saved task blocker to jump straight up the chain to that prerequisite task.
+- **Task:** Search for a prerequisite task. Household prevents circular dependencies and lets you clear a blocker anytime with **×** if plans change *(if a prerequisite task or its project is put on hold or deleted, a **Waive** button also appears right on the task card)*. Tap any saved task blocker to jump straight up the chain to that prerequisite task.
 - **Date:** Hide/block the task until a specific calendar date (includes a 1-tap **Tomorrow** link).
 - **Email *(optional, requires Gmail)*:** Wait for an incoming email. You can enter a description and an optional Gmail search query (e.g., `from:adjuster@firm.com`), tap **Test** to verify the query against your read-only Gmail connection, or — if the Agent is also enabled — tap **Ask Agent to set up email blocker…** to have the AI assistant craft the query for you. Hidden when Gmail is not configured or disabled.
 

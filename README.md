@@ -8,7 +8,7 @@ A self-hosted, local-first task manager and dependency engine for a 1..N-member 
 
 ## Highlights
 
-- **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on other tasks (with cycle protection and transitive due-date/priority soft warnings), future dates, or incoming emails. The **Next** view shows only what you can act on right now; **Blocked** shows what's waiting (including `project on hold` / `cancelled` / `deleted` indicators).
+- **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on other tasks (with cycle protection and transitive due-date/priority soft warnings), future dates, or incoming emails. The **Next** view shows only what you can act on right now; **Blocked** shows what's waiting (including `project on hold` / `deleted` indicators).
 - **Email-as-a-Blocker (Strictly Read-Only, Zero-LLM):** Hardcoded to the `gmail.readonly` OAuth scope with untrusted-content prompt-injection framing and proactive OAuth health alerts. A deterministic 15-minute monitor checks pending email blockers with zero LLM tokens and alerts the right phone when an expected reply arrives.
 - **Local-First Data with Optional AI Agent:** Tasks, notes, and history stay in local SQLite. The optional OpenClaw MCP agent knows who is speaking and updates every device live *(default Gemini inference runs in Google's cloud under paid Tier 1 privacy terms; local Ollama and other providers are supported)*.
 - **Tuned for a Household (`1..N` + `Shared`):** Independent project-vs-task **Who** assignment (no workspaces or enterprise ceremony), per-member IANA timezones, cross-user push alerts (assignments & unblocks), and configurable **Morning Briefings**.

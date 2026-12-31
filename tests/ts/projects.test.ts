@@ -92,7 +92,6 @@ describe("isProjectInferredBlocked", () => {
       makeTask({ id: "t-1", status: "todo", blockers: [dummyBlocker] }),
       makeTask({ id: "t-2", status: "in_progress", blockers: [dummyBlocker] }),
       makeTask({ id: "t-3", status: "done" }),
-      makeTask({ id: "t-4", status: "cancelled" }),
     ];
     assert.equal(isProjectInferredBlocked(project, getProjectCounts(tasks)), true);
   });

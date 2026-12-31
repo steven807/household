@@ -242,7 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_task_upd.add_argument("--description")
     p_task_upd.add_argument("--project", dest="project_id")
     p_task_upd.add_argument("--scope")
-    p_task_upd.add_argument("--status", choices=["todo", "in_progress", "on_hold", "done", "cancelled"])
+    p_task_upd.add_argument("--status", choices=["todo", "in_progress", "on_hold", "done"])
     p_task_upd.add_argument("--priority", choices=["high", "medium", "low", "inherit"])
     p_task_upd.add_argument("--due", dest="due_at")
     p_task_upd.add_argument("--defer", dest="defer_until")

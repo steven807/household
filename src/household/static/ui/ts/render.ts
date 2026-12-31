@@ -636,7 +636,6 @@ export function render(): void {
             : (app.stateCache.allTasks || []).filter(
                 (t) =>
                   t.status !== "done" &&
-                  t.status !== "cancelled" &&
                   (t.status === "on_hold" || t.effective_status === "on_hold") &&
                   taskMatches(t)
               );

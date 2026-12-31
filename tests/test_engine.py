@@ -811,14 +811,14 @@ def test_blocker_target_status_and_delete_downstream(engine: HouseholdEngine) ->
     assert enriched["blockers"][0]["target_status"] == "todo"
     assert enriched["blockers"][0]["target_project_status"] == "on_hold"
 
-    # Cancelled blocking task is flagged as target_status == 'cancelled'
-    t_cancel = engine.create_task("Get second quote", scope="Alice")
-    t_wait_cancel = engine.create_task("Compare quotes", scope="Alice")
-    engine.add_dependency(t_wait_cancel["id"], "task", target_task_id=t_cancel["id"])
-    engine.update_task(t_cancel["id"], status="cancelled", actor="Alice")
-    enriched_c = engine.get_task(t_wait_cancel["id"])
-    assert enriched_c is not None
-    assert enriched_c["blockers"][0]["target_status"] == "cancelled"
+    # On-hold blocking task is flagged as target_status == 'on_hold'
+    t_paused = engine.create_task("Get second quote", scope="Alice")
+    t_wait_paused = engine.create_task("Compare quotes", scope="Alice")
+    engine.add_dependency(t_wait_paused["id"], "task", target_task_id=t_paused["id"])
+    engine.update_task(t_paused["id"], status="on_hold", actor="Alice")
+    enriched_p = engine.get_task(t_wait_paused["id"])
+    assert enriched_p is not None
+    assert enriched_p["blockers"][0]["target_status"] == "on_hold"
 
     # delete_task with delete_downstream=True also trashes open dependent tasks
     t_parent = engine.create_task("Buy paint", scope="Alice")
@@ -1199,6 +1199,36 @@ def test_migration_v8_folds_archived_projects_into_completed(tmp_path: Path) -> 
     conn = connect(db_path)
     try:
         assert conn.execute("SELECT status FROM projects WHERE id = 'p-1'").fetchone()["status"] == "completed"
-        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] == 8
+        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] >= 8
+    finally:
+        conn.close()
+
+
+def test_migration_v9_retires_cancelled_tasks_to_trash(tmp_path: Path) -> None:
+    from household.db import connect, init_db
+
+    db_path = tmp_path / "legacy_v8.db"
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute("DELETE FROM schema_migrations")
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (8, '2026-01-01T00:00:00Z')"
+            )
+            conn.execute(
+                "INSERT INTO tasks (id, title, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES ('t-1', 'Dropped idea', 'Shared', 'cancelled', 2, '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
+    finally:
+        conn.close()
+
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        row = conn.execute("SELECT status, deleted_at FROM tasks WHERE id = 't-1'").fetchone()
+        assert row["status"] == "todo"
+        assert row["deleted_at"] is not None
+        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] == 9
     finally:
         conn.close()

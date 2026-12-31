@@ -69,13 +69,13 @@ flowchart TB
   - `settings`: per-member IANA timezones and Morning Briefing preferences (`enabled`, `time`, `last_sent_date`).
   - `processed_emails`: per-member idempotent store of Gmail `message_id`s scanned by `hh monitor inbox`.
   - `member_presence`: `(member, place, present, source, updated_at)` tracking generic place-based presence without storing GPS coordinates.
-  - `schema_migrations`: tracks incremental schema versions (currently `v8`).
+  - `schema_migrations`: tracks incremental schema versions (currently `v9`).
 - **Next Actions Evaluation:** A task appears in **Next** iff:
   1. `deleted_at` is `NULL` and `status` is `todo` or `in_progress`,
   2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *To Watch* out of **Next**, **Blocked**, and **Morning Briefings**),
   3. `defer_until` is unset or in the past (evaluated in the member's IANA timezone), and
   4. every dependency is satisfied (`task` target is `done` or trashed, `date` `unlock_at <= now`, or `email`/`external` dependency is marked `satisfied`/`waived`).
-- **Cycle Protection & Downstream Safety:** Adding a `task` dependency walks upstream dependencies and rejects cycles; deleting a blocking task warns about open downstream dependents (with optional cascade-to-Trash), and blockers visibly flag `project on hold`, `cancelled`, or `deleted` targets with 1-tap Waive.
+- **Cycle Protection & Downstream Safety:** Adding a `task` dependency walks upstream dependencies and rejects cycles; deleting a blocking task warns about open downstream dependents (with optional cascade-to-Trash), and blockers visibly flag `project on hold` or `deleted` targets with 1-tap Waive.
 - **Markdown Export (`exporter.py`) & Hot Backups (`backup.py`):** Renders `exports/index.md`, `exports/next-actions.md`, and `exports/projects/<title>.md` on demand, and `hh backup run` performs verified online SQLite hot backups into `data/backups/` with 14-day rotation.
 
 ### OpenClaw Integration (`mcp_server.py` + `~/.openclaw/`)

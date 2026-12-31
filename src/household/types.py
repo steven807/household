@@ -7,7 +7,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 Priority = Literal["low", "medium", "high"]
 TaskPriority = Literal["low", "medium", "high", "inherit"]
 ProjectStatus = Literal["active", "list", "on_hold", "completed"]
-TaskStatus = Literal["todo", "in_progress", "on_hold", "done", "cancelled"]
+TaskStatus = Literal["todo", "in_progress", "on_hold", "done"]
 DependencyType = Literal["task", "date", "email", "external"]
 DependencyStatus = Literal["pending", "satisfied", "waived"]
 ResolveDependencyStatus = Literal["satisfied", "waived"]
