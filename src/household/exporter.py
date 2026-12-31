@@ -135,12 +135,23 @@ def render_project_md(
         f"scope: {project['scope']}",
         f"status: {project['status']}",
         f"priority: {project['priority']}",
+    ]
+    if project.get("due_at"):
+        lines.append(f"due_at: {project['due_at']}")
+    if project.get("defer_until"):
+        lines.append(f"defer_until: {project['defer_until']}")
+    proj_rec = project.get("recurrence")
+    if proj_rec:
+        lines.append(f"repeat: {proj_rec['frequency']}/{proj_rec['interval']} ({proj_rec['mode']})")
+    if project.get("tags"):
+        lines.append(f"tags: {', '.join(project['tags'])}")
+    lines.extend([
         f"updated_at: {project['updated_at']}",
         "---",
         "",
         f"# {project['title']}",
         "",
-    ]
+    ])
     if project.get("description"):
         lines.extend([project["description"], ""])
 
@@ -151,7 +162,11 @@ def render_project_md(
             lines.append("")
             lines.append(str(notes))
             lines.append("")
-        other_meta = {k: v for k, v in project["metadata"].items() if k != "notes"}
+        other_meta = {
+            k: v
+            for k, v in project["metadata"].items()
+            if k not in ("notes", "due_at", "defer_until", "recurrence", "tags", "last_roll")
+        }
         if other_meta:
             lines.append("## Metadata")
             lines.append("")
@@ -240,8 +255,8 @@ def render_index_md(
         "",
         "- [Next Actions](./next-actions.md)",
         "",
-        "| Project | Scope | Status | Next | Blocked | Done |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: |",
+        "| Project | Scope | Status | Due | Repeat | Tags | Next | Blocked | Done |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: |",
     ]
     for p in projects:
         tasks = (
@@ -252,9 +267,13 @@ def render_index_md(
         n_next = sum(1 for t in tasks if t["is_actionable"])
         n_blocked = sum(1 for t in tasks if t["status"] in ("todo", "in_progress") and not t["is_actionable"])
         n_done = sum(1 for t in tasks if t["status"] == "done")
+        due_cell = p.get("due_at") or "—"
+        rec = p.get("recurrence")
+        rep_cell = f"{rec['frequency']}/{rec['interval']}" if rec else "—"
+        tags_cell = " ".join(f"#{t}" for t in (p.get("tags") or [])) or "—"
         stem = file_map[p["id"]]
         lines.append(
-            f"| [{_escape_md_cell(p['title'])}](./projects/{stem}.md) | {_escape_md_cell(p['scope'])} | {p['status']} | {n_next} | {n_blocked} | {n_done} |"
+            f"| [{_escape_md_cell(p['title'])}](./projects/{stem}.md) | {_escape_md_cell(p['scope'])} | {p['status']} | {due_cell} | {rep_cell} | {_escape_md_cell(tags_cell)} | {n_next} | {n_blocked} | {n_done} |"
         )
     lines.append("")
     return "\n".join(lines)

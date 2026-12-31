@@ -120,6 +120,10 @@ class ProjectCreate(BaseModel):
     status: ProjectStatus = "active"
     priority: Priority | int = "medium"
     place: str | None = None
+    due_at: str | None = None
+    defer_until: str | None = None
+    recurrence: dict[str, Any] | None = None
+    tags: list[str] | None = None
     metadata: dict[str, Any] | None = None
     actor: str = "Shared"
 
@@ -140,6 +144,13 @@ class ProjectUpdate(BaseModel):
     priority: Priority | int | None = None
     place: str | None = None
     clear_place: bool = False
+    due_at: str | None = None
+    clear_due_at: bool = False
+    defer_until: str | None = None
+    clear_defer_until: bool = False
+    recurrence: dict[str, Any] | None = None
+    clear_recurrence: bool = False
+    tags: list[str] | None = None
     metadata: dict[str, Any] | None = None
     complete_open_tasks: bool = False
     expected_updated_at: str | None = None
@@ -1133,6 +1144,10 @@ def create_app(
                 status=body.status,
                 priority=body.priority,
                 place=body.place,
+                due_at=body.due_at,
+                defer_until=body.defer_until,
+                recurrence=body.recurrence,
+                tags=body.tags,
                 metadata=body.metadata,
                 actor=body.actor,
             )
@@ -1165,6 +1180,13 @@ def create_app(
                 priority=body.priority,
                 place=body.place,
                 clear_place=body.clear_place,
+                due_at=body.due_at,
+                clear_due_at=body.clear_due_at,
+                defer_until=body.defer_until,
+                clear_defer_until=body.clear_defer_until,
+                recurrence=body.recurrence,
+                clear_recurrence=body.clear_recurrence,
+                tags=body.tags,
                 metadata=body.metadata,
                 complete_open_tasks=body.complete_open_tasks,
                 expected_updated_at=body.expected_updated_at,

@@ -959,3 +959,22 @@ def test_rearming_email_blocker_rolls_in_place_resets_watermark_and_undoes(tmp_p
 
 
 
+
+
+def test_morning_briefing_surfaces_project_defer_unlocking_today(tmp_path: Path) -> None:
+    eng = HouseholdEngine(db_path=tmp_path / "proj_defer_brief.db")
+    proj = eng.create_project("Spring Prep", scope="Alice", defer_until="2027-03-01")
+    t = eng.create_task("Clean gutters", project_id=proj["id"], scope="Alice")
+
+    # Day before: task is deferred by project and not actionable
+    before = build_morning_briefing(
+        eng, "Alice", as_of=datetime(2027, 2, 28, 16, 0, tzinfo=timezone.utc)
+    )
+    assert before["total"] == 0
+
+    # Unlock day: task appears in newly visible today
+    on_day = build_morning_briefing(
+        eng, "Alice", as_of=datetime(2027, 3, 1, 16, 0, tzinfo=timezone.utc)
+    )
+    assert on_day["total"] == 1
+    assert [i["id"] for i in on_day["sections"]["new_today"]] == [t["id"]]

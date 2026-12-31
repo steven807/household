@@ -1161,7 +1161,11 @@ export async function completeTask(taskId: string, btnEl: HTMLElement | null = n
       toast("Re-armed — waiting for next email", undoOpts);
     } else if (nxt && unblocked) {
       toast(`Done! Next: ${nxt.due_at} · Unblocked ${unblocked}`, undoOpts);
-    } else if (nxt) {
+    } else if (res.project_rolled_in_place) {
+      toast("Done! Repeating project rolled forward", undoOpts);
+    } else if (res.project_completed) {
+      toast("Done! Repeating project reached its end date", undoOpts);
+    } else if (nxt && nxt.due_at) {
       toast(`Done! Next occurrence: ${nxt.due_at}`, undoOpts);
     } else if (unblocked) {
       toast(`Done! Unblocked ${unblocked} task(s)`, undoOpts);
@@ -1174,6 +1178,8 @@ export async function completeTask(taskId: string, btnEl: HTMLElement | null = n
       existing.project_id &&
       !res.already_rolled &&
       !res.rolled_in_place &&
+      !res.project_rolled_in_place &&
+      !res.project_completed &&
       !res.next_occurrence
     ) {
       const proj = (app.stateCache.projects || []).find((p) => p.id === existing.project_id);

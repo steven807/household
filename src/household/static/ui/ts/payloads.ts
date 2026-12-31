@@ -13,6 +13,10 @@ export interface ProjectCreateInput {
   priority?: string;
   status?: string;
   place?: string | null;
+  dueAt?: string | null;
+  deferUntil?: string | null;
+  recurrence?: object | null;
+  tags?: string[] | null;
   notes?: string;
   actor: string;
 }
@@ -25,6 +29,10 @@ export interface ProjectUpdateInput {
   status?: string;
   hasPlaceField?: boolean;
   place?: string | null;
+  dueAt?: string | null;
+  deferUntil?: string | null;
+  recurrence?: object | null;
+  tags?: string[];
   notes?: string;
   actor: string;
 }
@@ -111,6 +119,10 @@ export function buildProjectCreatePayload(input: ProjectCreateInput): Record<str
   if (input.place !== undefined) {
     payload.place = input.place || null;
   }
+  if (input.dueAt) payload.due_at = input.dueAt;
+  if (input.deferUntil) payload.defer_until = input.deferUntil;
+  if (input.recurrence) payload.recurrence = input.recurrence;
+  if (input.tags && input.tags.length) payload.tags = input.tags;
   return payload;
 }
 
@@ -127,6 +139,21 @@ export function buildProjectUpdatePayload(input: ProjectUpdateInput): Record<str
   if (input.hasPlaceField) {
     payload.place = input.place || null;
     payload.clear_place = !input.place;
+  }
+  if (input.dueAt !== undefined) {
+    payload.due_at = input.dueAt || null;
+    payload.clear_due_at = !input.dueAt;
+  }
+  if (input.deferUntil !== undefined) {
+    payload.defer_until = input.deferUntil || null;
+    payload.clear_defer_until = !input.deferUntil;
+  }
+  if (input.recurrence !== undefined) {
+    payload.recurrence = input.recurrence || null;
+    payload.clear_recurrence = !input.recurrence;
+  }
+  if (input.tags !== undefined) {
+    payload.tags = input.tags;
   }
   return payload;
 }

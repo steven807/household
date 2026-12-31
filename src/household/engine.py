@@ -419,6 +419,11 @@ class HouseholdEngine:
         elif not existing_notes.startswith(desc):
             meta["notes"] = f"{desc}\n\n{existing_notes}"
 
+    def _validate_project_schedule(self, meta: dict[str, Any]) -> None:
+        rec = normalize_recurrence(meta.get("recurrence"))
+        if rec is not None and rec["mode"] == "schedule" and not meta.get("due_at"):
+            raise ValueError("Scheduled repeating projects require a due date.")
+
     def create_project(
         self,
         title: str,
@@ -428,6 +433,10 @@ class HouseholdEngine:
         status: ProjectStatus = "active",
         priority: Priority | int = "medium",
         place: str | None = None,
+        due_at: str | None = None,
+        defer_until: str | None = None,
+        recurrence: dict[str, Any] | RecurrenceDict | None = None,
+        tags: list[str] | str | None = None,
         project_id: str | None = None,
         metadata: dict[str, Any] | None = None,
         actor: str = "Shared",
@@ -448,6 +457,43 @@ class HouseholdEngine:
                 meta["place"] = norm_place
             else:
                 meta.pop("place", None)
+        if due_at is not None:
+            clean_due = str(due_at).strip()
+            if clean_due:
+                meta["due_at"] = clean_due
+            else:
+                meta.pop("due_at", None)
+        if defer_until is not None:
+            clean_defer = str(defer_until).strip()
+            if clean_defer:
+                meta["defer_until"] = clean_defer
+            else:
+                meta.pop("defer_until", None)
+        if recurrence is not None:
+            norm_rec = normalize_recurrence(recurrence)
+            if norm_rec is not None:
+                meta["recurrence"] = norm_rec
+            else:
+                meta.pop("recurrence", None)
+        elif "recurrence" in meta:
+            norm_rec = normalize_recurrence(meta.get("recurrence"))
+            if norm_rec is not None:
+                meta["recurrence"] = norm_rec
+            else:
+                meta.pop("recurrence", None)
+        if tags is not None:
+            norm_tags = normalize_tags(tags)
+            if norm_tags:
+                meta["tags"] = norm_tags
+            else:
+                meta.pop("tags", None)
+        elif "tags" in meta:
+            norm_tags = normalize_tags(meta.get("tags"))
+            if norm_tags:
+                meta["tags"] = norm_tags
+            else:
+                meta.pop("tags", None)
+        self._validate_project_schedule(meta)
         now = utc_now_iso()
         with self._conn() as conn:
             if project_id:
@@ -525,6 +571,13 @@ class HouseholdEngine:
         priority: Priority | int | None = None,
         place: str | None = None,
         clear_place: bool = False,
+        due_at: str | None = None,
+        clear_due_at: bool = False,
+        defer_until: str | None = None,
+        clear_defer_until: bool = False,
+        recurrence: dict[str, Any] | RecurrenceDict | None = None,
+        clear_recurrence: bool = False,
+        tags: list[str] | str | None = None,
         metadata: dict[str, Any] | None = None,
         merge_metadata: bool = True,
         complete_open_tasks: bool = False,
@@ -564,6 +617,13 @@ class HouseholdEngine:
                 or (description is not None and description.strip())
                 or place is not None
                 or clear_place
+                or due_at is not None
+                or clear_due_at
+                or defer_until is not None
+                or clear_defer_until
+                or recurrence is not None
+                or clear_recurrence
+                or tags is not None
             ):
                 merged = _loads_json(existing["metadata"]) if merge_metadata else {}
                 if metadata is not None:
@@ -583,6 +643,61 @@ class HouseholdEngine:
                         merged["place"] = norm_place
                     else:
                         merged.pop("place", None)
+                if clear_due_at:
+                    merged.pop("due_at", None)
+                elif due_at is not None:
+                    clean_due = str(due_at).strip()
+                    if clean_due:
+                        merged["due_at"] = clean_due
+                    else:
+                        merged.pop("due_at", None)
+                if clear_defer_until:
+                    merged.pop("defer_until", None)
+                elif defer_until is not None:
+                    clean_defer = str(defer_until).strip()
+                    if clean_defer:
+                        merged["defer_until"] = clean_defer
+                    else:
+                        merged.pop("defer_until", None)
+                if clear_recurrence:
+                    merged.pop("recurrence", None)
+                elif recurrence is not None:
+                    norm_rec = normalize_recurrence(recurrence)
+                    if norm_rec is not None:
+                        merged["recurrence"] = norm_rec
+                    else:
+                        merged.pop("recurrence", None)
+                elif "recurrence" in merged:
+                    norm_rec = normalize_recurrence(merged.get("recurrence"))
+                    if norm_rec is not None:
+                        merged["recurrence"] = norm_rec
+                    else:
+                        merged.pop("recurrence", None)
+                if tags is not None:
+                    norm_tags = normalize_tags(tags)
+                    if norm_tags:
+                        merged["tags"] = norm_tags
+                    else:
+                        merged.pop("tags", None)
+                elif "tags" in merged:
+                    norm_tags = normalize_tags(merged.get("tags"))
+                    if norm_tags:
+                        merged["tags"] = norm_tags
+                    else:
+                        merged.pop("tags", None)
+                self._validate_project_schedule(merged)
+                if normalize_recurrence(merged.get("recurrence")) is not None:
+                    child_rows = conn.execute(
+                        "SELECT id, title, metadata FROM tasks WHERE project_id = ? AND deleted_at IS NULL",
+                        (project_id,),
+                    ).fetchall()
+                    for crow in child_rows:
+                        cmeta = _loads_json(crow["metadata"])
+                        if normalize_recurrence(cmeta.get("recurrence")) is not None:
+                            raise ValueError(
+                                f"Child task '{crow['title']}' has its own recurrence. "
+                                "Clear it before making this project repeat."
+                            )
                 updates["metadata"] = _dumps_json(merged)
             if updates:
                 now_iso = utc_now_iso()
@@ -825,6 +940,8 @@ class HouseholdEngine:
 
     def _row_to_project(self, row: sqlite3.Row) -> ProjectDict:
         meta = _loads_json(row["metadata"])
+        due_raw = meta.get("due_at")
+        defer_raw = meta.get("defer_until")
         return {
             "id": row["id"],
             "title": row["title"],
@@ -833,6 +950,11 @@ class HouseholdEngine:
             "status": row["status"],
             "priority": normalize_priority(row["priority"], allow_inherit=False),
             "place": normalize_project_place(meta.get("place")),
+            "due_at": str(due_raw).strip() if due_raw else None,
+            "defer_until": str(defer_raw).strip() if defer_raw else None,
+            "recurrence": normalize_recurrence(meta.get("recurrence")),
+            "can_undo_roll": bool(meta.get("last_roll")),
+            "tags": normalize_tags(meta.get("tags")),
             "metadata": meta,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -953,6 +1075,15 @@ class HouseholdEngine:
                     if not resolved_proj:
                         raise KeyError(f"Project not found: {project_id}")
                     project_id = resolved_proj
+                    if meta.get("recurrence"):
+                        prow = conn.execute(
+                            "SELECT title, metadata FROM projects WHERE id = ?",
+                            (project_id,),
+                        ).fetchone()
+                        if prow and normalize_recurrence(_loads_json(prow["metadata"]).get("recurrence")):
+                            raise ValueError(
+                                f"Tasks inside repeating project '{prow['title']}' cannot have their own recurrence."
+                            )
                 tid = self._alloc_id(conn, "task")
                 completed_at = now if status == "done" else None
                 conn.execute(
@@ -1493,6 +1624,21 @@ class HouseholdEngine:
                         merged.pop("tags", None)
                 updates["metadata"] = _dumps_json(merged)
             if updates:
+                eff_proj_id = updates.get("project_id", existing["project_id"])
+                eff_meta = (
+                    _loads_json(updates["metadata"])
+                    if "metadata" in updates
+                    else _loads_json(existing["metadata"])
+                )
+                if eff_proj_id and normalize_recurrence(eff_meta.get("recurrence")) is not None:
+                    prow = conn.execute(
+                        "SELECT title, metadata FROM projects WHERE id = ?",
+                        (eff_proj_id,),
+                    ).fetchone()
+                    if prow and normalize_recurrence(_loads_json(prow["metadata"]).get("recurrence")):
+                        raise ValueError(
+                            f"Tasks inside repeating project '{prow['title']}' cannot have their own recurrence."
+                        )
                 updates["updated_at"] = utc_now_iso()
                 set_sql = ", ".join(f"{k} = ?" for k in updates)
                 conn.execute(
@@ -1668,10 +1814,17 @@ class HouseholdEngine:
                 raw_items = []
             items = normalize_checklist(raw_items)
             ordered = bool(meta.get("checklist_ordered", False))
-            unchecked = [it for it in items if not it["done"] and it["text"].strip()]
-            skipped_checked = sum(1 for it in items if it["done"])
-            if not unchecked:
-                raise ValueError("No unchecked checklist items to turn into tasks.")
+            task_rec = normalize_recurrence(meta.get("recurrence"))
+            if task_rec is not None:
+                items_to_convert = [it for it in items if it["text"].strip()]
+                skipped_checked = 0
+                if not items_to_convert:
+                    raise ValueError("No checklist items to turn into tasks.")
+            else:
+                items_to_convert = [it for it in items if not it["done"] and it["text"].strip()]
+                skipped_checked = sum(1 for it in items if it["done"])
+                if not items_to_convert:
+                    raise ValueError("No unchecked checklist items to turn into tasks.")
 
             own_priority = normalize_priority(row["priority"], allow_inherit=True)
             has_project = row["project_id"] is not None
@@ -1697,6 +1850,15 @@ class HouseholdEngine:
                 new_proj_meta["notes"] = notes_text
             if eff_place:
                 new_proj_meta["place"] = eff_place
+            if row["due_at"]:
+                new_proj_meta["due_at"] = str(row["due_at"]).strip()
+            if row["defer_until"]:
+                new_proj_meta["defer_until"] = str(row["defer_until"]).strip()
+            if task_rec is not None:
+                new_proj_meta["recurrence"] = task_rec
+            task_tags = normalize_tags(meta.get("tags"))
+            if task_tags:
+                new_proj_meta["tags"] = task_tags
 
             new_pid = self._alloc_id(conn, "project")
 
@@ -1718,25 +1880,27 @@ class HouseholdEngine:
 
             created_ids: list[str] = []
             created_titles: list[str] = []
-            for it in unchecked:
+            for it in items_to_convert:
                 tid = self._alloc_id(conn, "task")
                 title = it["text"].strip()
+                item_done = bool(it["done"]) and task_rec is not None
                 conn.execute(
-                    "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO tasks (id, project_id, title, description, scope, status, priority, due_at, defer_until, metadata, created_at, updated_at, completed_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         tid,
                         new_pid,
                         title,
                         "",
                         str(row["scope"]),
-                        "todo",
+                        "done" if item_done else "todo",
                         "inherit",
                         None,
                         None,
                         "{}",
                         now_iso,
                         now_iso,
+                        now_iso if item_done else None,
                     ),
                 )
                 created_ids.append(tid)
@@ -2067,6 +2231,26 @@ class HouseholdEngine:
                 )
                 self._log(conn, "task", task_id, "completed", actor=actor, details=details)
 
+            project_rolled_in_place = False
+            project_roll_id: str | None = None
+            project_completed = False
+            if (
+                not rolled_in_place
+                and existing["status"] != "done"
+                and existing["project_id"]
+            ):
+                proj_roll_info = self._maybe_roll_repeating_project(
+                    conn,
+                    str(existing["project_id"]),
+                    now=now,
+                    now_iso=now_iso,
+                    trigger_task_id=task_id,
+                    actor=actor,
+                )
+                project_rolled_in_place = bool(proj_roll_info.get("rolled"))
+                project_roll_id = proj_roll_info.get("roll_id")
+                project_completed = bool(proj_roll_info.get("completed"))
+
         newly_unblocked: list[TaskDict] = []
         for did in downstream_ids:
             if not was_actionable.get(did, False):
@@ -2081,9 +2265,274 @@ class HouseholdEngine:
             "next_occurrence": updated_task if rolled_in_place and not rearmed_dep_ids else None,
             "rolled_in_place": rolled_in_place,
         }
+        if project_rolled_in_place:
+            res_payload["project_rolled_in_place"] = True
+            res_payload["project_roll_id"] = project_roll_id
+        if project_completed:
+            res_payload["project_completed"] = True
         if rearmed_dep_ids:
             res_payload["rearmed_email_count"] = len(rearmed_dep_ids)
         return res_payload
+
+    def _shift_date_or_iso(self, raw: str | None, delta_days: int, *, tz: ZoneInfo) -> str | None:
+        if not raw or delta_days == 0:
+            return raw
+        text = str(raw).strip()
+        if not text:
+            return None
+        if len(text) == 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", text):
+            return (date.fromisoformat(text) + timedelta(days=delta_days)).isoformat()
+        dt = parse_reminder_iso(text, tz=tz)
+        if dt is None:
+            dt = parse_iso(text, tz=tz)
+        if dt is None:
+            return raw
+        local_dt = dt.astimezone(tz)
+        target_d = local_dt.date() + timedelta(days=delta_days)
+        if not (text.endswith("Z") or re.search(r"[+-]\d{2}:?\d{2}$", text)):
+            return f"{target_d.isoformat()}T{local_dt.hour:02d}:{local_dt.minute:02d}"
+        shifted = datetime(
+            target_d.year,
+            target_d.month,
+            target_d.day,
+            local_dt.hour,
+            local_dt.minute,
+            tzinfo=tz,
+        )
+        return shifted.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def _maybe_roll_repeating_project(
+        self,
+        conn: sqlite3.Connection,
+        project_id: str,
+        *,
+        now: datetime,
+        now_iso: str,
+        trigger_task_id: str,
+        actor: str,
+    ) -> dict[str, Any]:
+        prow = conn.execute(
+            "SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL",
+            (project_id,),
+        ).fetchone()
+        if not prow or prow["status"] != "active":
+            return {"rolled": False}
+        proj_meta = _loads_json(prow["metadata"])
+        proj_rec = normalize_recurrence(proj_meta.get("recurrence"))
+        if proj_rec is None:
+            return {"rolled": False}
+
+        open_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM tasks "
+            "WHERE project_id = ? AND deleted_at IS NULL "
+            "AND status IN ('todo', 'in_progress', 'on_hold')",
+            (project_id,),
+        ).fetchone()["c"]
+        if open_count > 0:
+            return {"rolled": False}
+
+        proj_tz = self._resolve_tz_in_conn(conn, prow["scope"])
+        completed_on = now.astimezone(proj_tz).date()
+        old_proj_due = str(proj_meta.get("due_at") or "").strip() or None
+        old_proj_defer = str(proj_meta.get("defer_until") or "").strip() or None
+
+        next_proj_due, next_proj_defer = compute_next_occurrence_dates(
+            proj_rec,
+            completed_on=completed_on,
+            previous_due_at=old_proj_due,
+        )
+        ends_on_raw = proj_rec.get("ends_on")
+        if ends_on_raw and date.fromisoformat(next_proj_due[:10]) > date.fromisoformat(ends_on_raw[:10]):
+            conn.execute(
+                "UPDATE projects SET status = 'completed', updated_at = ? WHERE id = ?",
+                (now_iso, project_id),
+            )
+            self._log(
+                conn,
+                "project",
+                project_id,
+                "completed",
+                actor=actor,
+                details={"recurrence_ended": True, "ends_on": ends_on_raw},
+            )
+            return {"rolled": False, "completed": True}
+
+        anchor_date = (
+            date.fromisoformat(old_proj_due[:10])
+            if old_proj_due and len(old_proj_due) >= 10
+            else completed_on
+        )
+        delta_days = (date.fromisoformat(next_proj_due[:10]) - anchor_date).days
+        roll_id = f"proll-{uuid.uuid4().hex[:10]}"
+
+        done_children = conn.execute(
+            "SELECT * FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND status = 'done'",
+            (project_id,),
+        ).fetchall()
+        all_child_ids = [
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL",
+                (project_id,),
+            ).fetchall()
+        ]
+        child_id_set = set(all_child_ids)
+
+        rolled_child_ids: list[str] = []
+        for crow in done_children:
+            cid = str(crow["id"])
+            c_tz = self._resolve_tz_in_conn(conn, crow["scope"])
+            c_meta = _loads_json(crow["metadata"])
+            c_old_due = crow["due_at"]
+            c_old_defer = crow["defer_until"]
+            c_old_rem = c_meta.get("remind_at")
+
+            date_dep_snaps: list[dict[str, Any]] = []
+            email_dep_snaps: list[dict[str, Any]] = []
+            c_deps = conn.execute(
+                "SELECT id, dep_type, unlock_at, status, satisfied_at, satisfied_by, metadata "
+                "FROM dependencies WHERE task_id = ?",
+                (cid,),
+            ).fetchall()
+            for dr in c_deps:
+                dr_meta = _loads_json(dr["metadata"])
+                if dr["dep_type"] == "date":
+                    new_unlock = self._shift_date_or_iso(dr["unlock_at"], delta_days, tz=c_tz)
+                    date_dep_snaps.append(
+                        {
+                            "id": dr["id"],
+                            "unlock_at": dr["unlock_at"],
+                            "status": dr["status"],
+                            "satisfied_at": dr["satisfied_at"],
+                            "satisfied_by": dr["satisfied_by"],
+                        }
+                    )
+                    conn.execute(
+                        "UPDATE dependencies SET unlock_at = ?, status = 'pending', "
+                        "satisfied_at = NULL, satisfied_by = '' WHERE id = ?",
+                        (new_unlock, dr["id"]),
+                    )
+                elif dr["dep_type"] == "email" and dr_meta.get("rearm_on_complete"):
+                    email_dep_snaps.append(
+                        {
+                            "id": dr["id"],
+                            "status": dr["status"],
+                            "satisfied_at": dr["satisfied_at"],
+                            "satisfied_by": dr["satisfied_by"],
+                            "prev_rearmed_at": dr_meta.get("rearmed_at"),
+                        }
+                    )
+                    dr_meta["rearmed_at"] = now_iso
+                    conn.execute(
+                        "UPDATE dependencies SET status = 'pending', satisfied_at = NULL, "
+                        "satisfied_by = '', metadata = ? WHERE id = ?",
+                        (_dumps_json(dr_meta), dr["id"]),
+                    )
+
+            c_last_roll: dict[str, Any] = {
+                "project_roll_id": roll_id,
+                "status": crow["status"],
+                "completed_at": crow["completed_at"],
+                "due_at": c_old_due,
+                "defer_until": c_old_defer,
+                "remind_at": c_old_rem,
+                "reminded_at": c_meta.get("reminded_at"),
+                "due_reminded_at": c_meta.get("due_reminded_at"),
+                "last_completed_at": c_meta.get("last_completed_at"),
+                "checklist": c_meta.get("checklist"),
+                "date_deps": date_dep_snaps,
+                "rearmed_email_deps": email_dep_snaps,
+            }
+            next_c_meta = dict(c_meta)
+            next_c_meta["last_roll"] = c_last_roll
+            next_c_meta["last_completed_at"] = now_iso
+            next_c_meta.pop("reminded_at", None)
+            next_c_meta.pop("due_reminded_at", None)
+            if isinstance(next_c_meta.get("checklist"), list):
+                next_c_meta["checklist"] = normalize_checklist(
+                    [
+                        {"id": i.get("id"), "text": str(i.get("text", "")), "done": False}
+                        for i in next_c_meta["checklist"]
+                        if isinstance(i, dict) and str(i.get("text", "")).strip()
+                    ]
+                )
+            if c_old_rem:
+                next_c_meta["remind_at"] = self._shift_date_or_iso(c_old_rem, delta_days, tz=c_tz)
+
+            new_c_due = self._shift_date_or_iso(c_old_due, delta_days, tz=c_tz)
+            new_c_defer = self._shift_date_or_iso(c_old_defer, delta_days, tz=c_tz)
+
+            conn.execute(
+                "UPDATE tasks SET status = 'todo', due_at = ?, defer_until = ?, metadata = ?, "
+                "completed_at = NULL, updated_at = ? WHERE id = ?",
+                (new_c_due, new_c_defer, _dumps_json(next_c_meta), now_iso, cid),
+            )
+            rolled_child_ids.append(cid)
+
+        # Re-arm intra-project task dependencies back to pending
+        intra_dep_snaps: list[dict[str, Any]] = []
+        if child_id_set:
+            placeholders = ",".join("?" for _ in all_child_ids)
+            intra_rows = conn.execute(
+                f"SELECT id, status, satisfied_at, satisfied_by FROM dependencies "
+                f"WHERE dep_type = 'task' AND status = 'satisfied' "
+                f"AND task_id IN ({placeholders}) AND target_task_id IN ({placeholders})",
+                [*all_child_ids, *all_child_ids],
+            ).fetchall()
+            for ir in intra_rows:
+                intra_dep_snaps.append(
+                    {
+                        "id": ir["id"],
+                        "status": ir["status"],
+                        "satisfied_at": ir["satisfied_at"],
+                        "satisfied_by": ir["satisfied_by"],
+                    }
+                )
+                conn.execute(
+                    "UPDATE dependencies SET status = 'pending', satisfied_at = NULL, satisfied_by = '' "
+                    "WHERE id = ?",
+                    (ir["id"],),
+                )
+
+        next_proj_meta = dict(proj_meta)
+        next_proj_meta["due_at"] = next_proj_due
+        if next_proj_defer:
+            next_proj_meta["defer_until"] = next_proj_defer
+        else:
+            next_proj_meta.pop("defer_until", None)
+        next_proj_meta["last_completed_at"] = now_iso
+        next_proj_meta["last_roll"] = {
+            "roll_id": roll_id,
+            "due_at": old_proj_due,
+            "defer_until": old_proj_defer,
+            "status": prow["status"],
+            "last_completed_at": proj_meta.get("last_completed_at"),
+            "child_ids": rolled_child_ids,
+            "intra_deps": intra_dep_snaps,
+            "trigger_task_id": trigger_task_id,
+        }
+        conn.execute(
+            "UPDATE projects SET metadata = ?, updated_at = ? WHERE id = ?",
+            (_dumps_json(next_proj_meta), now_iso, project_id),
+        )
+        self._log(
+            conn,
+            "project",
+            project_id,
+            "rolled_in_place",
+            actor=actor,
+            details={
+                "roll_id": roll_id,
+                "previous_due_at": old_proj_due,
+                "next_due_at": next_proj_due,
+                "next_defer_until": next_proj_defer,
+                "delta_days": delta_days,
+                "rolled_child_count": len(rolled_child_ids),
+                "rearmed_intra_deps": len(intra_dep_snaps),
+                "trigger_task_id": trigger_task_id,
+            },
+        )
+        return {"rolled": True, "roll_id": roll_id}
 
     def delete_task(
         self,
@@ -2319,7 +2768,118 @@ class HouseholdEngine:
 
             existing_meta = _loads_json(existing["metadata"])
             last_roll = existing_meta.get("last_roll")
-            if existing["status"] != "done" and isinstance(last_roll, dict):
+            proj_roll_id = last_roll.get("project_roll_id") if isinstance(last_roll, dict) else None
+            if (
+                existing["status"] != "done"
+                and proj_roll_id
+                and existing["project_id"]
+            ):
+                pid = str(existing["project_id"])
+                prow = conn.execute("SELECT * FROM projects WHERE id = ?", (pid,)).fetchone()
+                pmeta = _loads_json(prow["metadata"]) if prow else {}
+                plast = pmeta.get("last_roll") if isinstance(pmeta.get("last_roll"), dict) else None
+                if prow and plast and plast.get("roll_id") == proj_roll_id:
+                    # Restore all children rolled by this project_roll_id
+                    child_ids = list(plast.get("child_ids") or [])
+                    for cid in child_ids:
+                        crow = conn.execute("SELECT * FROM tasks WHERE id = ?", (cid,)).fetchone()
+                        if not crow:
+                            continue
+                        cmeta = _loads_json(crow["metadata"])
+                        clast = cmeta.get("last_roll")
+                        if not isinstance(clast, dict) or clast.get("project_roll_id") != proj_roll_id:
+                            continue
+                        c_restored = dict(cmeta)
+                        c_restored.pop("last_roll", None)
+                        for key in ("remind_at", "reminded_at", "due_reminded_at", "last_completed_at", "checklist"):
+                            if clast.get(key) is not None:
+                                c_restored[key] = clast[key]
+                            else:
+                                c_restored.pop(key, None)
+                        # Trigger task goes back to todo so user can redo/review it; other children go back to done
+                        target_status = "todo" if cid == task_id else str(clast.get("status") or "done")
+                        target_completed_at = None if cid == task_id else clast.get("completed_at")
+                        conn.execute(
+                            "UPDATE tasks SET status = ?, due_at = ?, defer_until = ?, metadata = ?, "
+                            "completed_at = ?, updated_at = ? WHERE id = ?",
+                            (
+                                target_status,
+                                clast.get("due_at"),
+                                clast.get("defer_until"),
+                                _dumps_json(c_restored),
+                                target_completed_at,
+                                now_iso,
+                                cid,
+                            ),
+                        )
+                        for dsnap in clast.get("date_deps") or []:
+                            conn.execute(
+                                "UPDATE dependencies SET unlock_at = ?, status = ?, satisfied_at = ?, satisfied_by = ? "
+                                "WHERE id = ?",
+                                (
+                                    dsnap.get("unlock_at"),
+                                    dsnap.get("status", "pending"),
+                                    dsnap.get("satisfied_at"),
+                                    dsnap.get("satisfied_by") or "",
+                                    dsnap["id"],
+                                ),
+                            )
+                        for esnap in clast.get("rearmed_email_deps") or []:
+                            ed_row = conn.execute(
+                                "SELECT metadata FROM dependencies WHERE id = ?",
+                                (esnap["id"],),
+                            ).fetchone()
+                            if not ed_row:
+                                continue
+                            ed_meta = _loads_json(ed_row["metadata"])
+                            if esnap.get("prev_rearmed_at"):
+                                ed_meta["rearmed_at"] = esnap["prev_rearmed_at"]
+                            else:
+                                ed_meta.pop("rearmed_at", None)
+                            conn.execute(
+                                "UPDATE dependencies SET status = ?, satisfied_at = ?, satisfied_by = ?, metadata = ? "
+                                "WHERE id = ?",
+                                (
+                                    esnap.get("status", "satisfied"),
+                                    esnap.get("satisfied_at"),
+                                    esnap.get("satisfied_by") or "",
+                                    _dumps_json(ed_meta),
+                                    esnap["id"],
+                                ),
+                            )
+                    # Restore intra-project dependency statuses
+                    for isnap in plast.get("intra_deps") or []:
+                        conn.execute(
+                            "UPDATE dependencies SET status = ?, satisfied_at = ?, satisfied_by = ? WHERE id = ?",
+                            (
+                                isnap.get("status", "satisfied"),
+                                isnap.get("satisfied_at"),
+                                isnap.get("satisfied_by") or "",
+                                isnap["id"],
+                            ),
+                        )
+                    # Restore project dates/status
+                    p_restored = dict(pmeta)
+                    p_restored.pop("last_roll", None)
+                    for key in ("due_at", "defer_until", "last_completed_at"):
+                        if plast.get(key) is not None:
+                            p_restored[key] = plast[key]
+                        else:
+                            p_restored.pop(key, None)
+                    conn.execute(
+                        "UPDATE projects SET status = ?, metadata = ?, updated_at = ? WHERE id = ?",
+                        (plast.get("status", "active"), _dumps_json(p_restored), now_iso, pid),
+                    )
+                    self._log(
+                        conn,
+                        "project",
+                        pid,
+                        "roll_undone",
+                        actor=actor,
+                        details={"roll_id": proj_roll_id, "trigger_task_id": task_id},
+                    )
+                    rolled_back = True
+            elif existing["status"] != "done" and isinstance(last_roll, dict):
                 restored_meta = dict(existing_meta)
                 restored_meta.pop("last_roll", None)
                 for key in ("remind_at", "reminded_at", "due_reminded_at", "last_completed_at", "checklist"):
@@ -3111,6 +3671,30 @@ class HouseholdEngine:
                     }
                 )
 
+            has_project = row["project_id"] is not None
+            proj_meta = (
+                _loads_json(row["project_metadata"])
+                if has_project and "project_metadata" in row.keys()
+                else {}
+            )
+            project_defer_raw = str(proj_meta.get("defer_until") or "").strip() if has_project else ""
+            project_defer_until = project_defer_raw or None
+            if project_defer_until:
+                proj_defer_dt = parse_iso(project_defer_until, tz=task_tz)
+                if proj_defer_dt is not None and proj_defer_dt > now:
+                    active_blockers.append(
+                        {
+                            "id": None,
+                            "task_id": row["id"],
+                            "dep_type": "defer",
+                            "description": f"Project deferred until {project_defer_until}",
+                            "unlock_at": project_defer_until,
+                            "status": "pending",
+                            "is_satisfied": False,
+                            "source": "project",
+                        }
+                    )
+
             is_deleted = row["deleted_at"] is not None
             project_active = row["project_id"] is None or row["project_status"] == "active"
             is_open = row["status"] in ("todo", "in_progress", "on_hold")
@@ -3161,13 +3745,21 @@ class HouseholdEngine:
 
             meta = _loads_json(row["metadata"])
             rec = normalize_recurrence(meta.get("recurrence"))
-            has_project = row["project_id"] is not None
-            proj_meta = (
-                _loads_json(row["project_metadata"])
-                if has_project and "project_metadata" in row.keys()
-                else {}
-            )
             project_place = normalize_project_place(proj_meta.get("place")) if has_project else None
+            project_due_raw = str(proj_meta.get("due_at") or "").strip() if has_project else ""
+            project_due_at = project_due_raw or None
+            project_recurrence = (
+                normalize_recurrence(proj_meta.get("recurrence")) if has_project else None
+            )
+            project_tags = normalize_tags(proj_meta.get("tags")) if has_project else []
+            own_tags = normalize_tags(meta.get("tags"))
+            effective_tags = normalize_tags([*own_tags, *project_tags])
+            if has_project and is_open and due_dt is not None and project_due_at:
+                proj_due_dt = parse_iso(project_due_at, tz=task_tz, end_of_day=True)
+                if proj_due_dt is not None and due_dt > proj_due_dt:
+                    constraint_warnings.append(
+                        f"Due after project deadline ({project_due_at})"
+                    )
             own_place = normalize_task_place(meta.get("place"))
             effective_place = resolve_effective_place(
                 own_place, project_place, has_project=has_project
@@ -3182,6 +3774,11 @@ class HouseholdEngine:
                     "project_status": row["project_status"],
                     "project_priority": project_priority if row["project_id"] is not None else None,
                     "project_place": project_place if has_project else None,
+                    "project_tags": project_tags,
+                    "project_due_at": project_due_at,
+                    "project_defer_until": project_defer_until,
+                    "project_recurrence": project_recurrence,
+                    "own_tags": own_tags,
                     "title": row["title"],
                     "description": row["description"],
                     "scope": row["scope"],
@@ -3200,7 +3797,7 @@ class HouseholdEngine:
                     "due_reminded_at": meta.get("due_reminded_at"),
                     "last_completed_at": meta.get("last_completed_at"),
                     "can_undo_roll": bool(meta.get("last_roll")),
-                    "tags": normalize_tags(meta.get("tags")),
+                    "tags": effective_tags,
                     "metadata": meta,
                     "created_at": row["created_at"],
                     "updated_at": row["updated_at"],
@@ -3269,6 +3866,30 @@ class HouseholdEngine:
                 }
             )
 
+        has_project = row["project_id"] is not None
+        proj_meta = (
+            _loads_json(row["project_metadata"])
+            if has_project and "project_metadata" in row.keys()
+            else {}
+        )
+        project_defer_raw = str(proj_meta.get("defer_until") or "").strip() if has_project else ""
+        project_defer_until = project_defer_raw or None
+        if project_defer_until:
+            proj_defer_dt = parse_iso(project_defer_until, tz=task_tz)
+            if proj_defer_dt is not None and proj_defer_dt > now:
+                active_blockers.append(
+                    {
+                        "id": None,
+                        "task_id": row["id"],
+                        "dep_type": "defer",
+                        "description": f"Project deferred until {project_defer_until}",
+                        "unlock_at": project_defer_until,
+                        "status": "pending",
+                        "is_satisfied": False,
+                        "source": "project",
+                    }
+                )
+
         is_deleted = row["deleted_at"] is not None
         project_active = row["project_id"] is None or row["project_status"] == "active"
         is_open = row["status"] in ("todo", "in_progress", "on_hold")
@@ -3322,9 +3943,21 @@ class HouseholdEngine:
 
         meta = _loads_json(row["metadata"])
         rec = normalize_recurrence(meta.get("recurrence"))
-        has_project = row["project_id"] is not None
-        proj_meta = _loads_json(row["project_metadata"]) if has_project and "project_metadata" in row.keys() else {}
         project_place = normalize_project_place(proj_meta.get("place")) if has_project else None
+        project_due_raw = str(proj_meta.get("due_at") or "").strip() if has_project else ""
+        project_due_at = project_due_raw or None
+        project_recurrence = (
+            normalize_recurrence(proj_meta.get("recurrence")) if has_project else None
+        )
+        project_tags = normalize_tags(proj_meta.get("tags")) if has_project else []
+        own_tags = normalize_tags(meta.get("tags"))
+        effective_tags = normalize_tags([*own_tags, *project_tags])
+        if has_project and is_open and due_dt is not None and project_due_at:
+            proj_due_dt = parse_iso(project_due_at, tz=task_tz, end_of_day=True)
+            if proj_due_dt is not None and due_dt > proj_due_dt:
+                constraint_warnings.append(
+                    f"Due after project deadline ({project_due_at})"
+                )
         own_place = normalize_task_place(meta.get("place"))
         effective_place = resolve_effective_place(own_place, project_place, has_project=has_project)
 
@@ -3336,6 +3969,11 @@ class HouseholdEngine:
             "project_status": row["project_status"],
             "project_priority": project_priority if row["project_id"] is not None else None,
             "project_place": project_place if has_project else None,
+            "project_tags": project_tags,
+            "project_due_at": project_due_at,
+            "project_defer_until": project_defer_until,
+            "project_recurrence": project_recurrence,
+            "own_tags": own_tags,
             "title": row["title"],
             "description": row["description"],
             "scope": row["scope"],
@@ -3354,7 +3992,7 @@ class HouseholdEngine:
             "due_reminded_at": meta.get("due_reminded_at"),
             "last_completed_at": meta.get("last_completed_at"),
             "can_undo_roll": bool(meta.get("last_roll")),
-            "tags": normalize_tags(meta.get("tags")),
+            "tags": effective_tags,
             "metadata": meta,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],

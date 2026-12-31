@@ -67,6 +67,11 @@ export interface Project {
   status: ProjectStatus | string;
   priority: Priority | string;
   place?: string | null;
+  due_at?: string | null;
+  defer_until?: string | null;
+  recurrence?: Recurrence | null;
+  can_undo_roll?: boolean;
+  tags?: string[];
   metadata: ProjectMetadata;
   created_at: string;
   updated_at: string;
@@ -85,6 +90,11 @@ export interface Task {
   project_status?: string | null;
   project_priority?: string | null;
   project_place?: string | null;
+  project_tags?: string[];
+  project_due_at?: string | null;
+  project_defer_until?: string | null;
+  project_recurrence?: Recurrence | null;
+  own_tags?: string[];
   title: string;
   description: string;
   scope: string;
@@ -123,6 +133,9 @@ export interface CompleteTaskResult {
   newly_unblocked: Task[];
   next_occurrence: Task | null;
   rolled_in_place: boolean;
+  project_rolled_in_place?: boolean;
+  project_roll_id?: string | null;
+  project_completed?: boolean;
   rearmed_email_count?: number;
   already_completed?: boolean;
   already_rolled?: boolean;

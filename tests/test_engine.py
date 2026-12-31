@@ -1269,3 +1269,163 @@ def test_tag_list_rename_merge_and_delete_across_all_non_deleted(engine: Househo
     assert del_res["updated_tasks"] == 1
     t3_after = engine.get_task(t3["id"])
     assert t3_after is not None and t3_after["tags"] == []
+
+
+def test_project_tags_defer_due_and_repeat_validation(engine: HouseholdEngine) -> None:
+    import pytest
+
+    # Scheduled repeat requires due_at
+    with pytest.raises(ValueError, match="require a due date"):
+        engine.create_project(
+            "Quarterly Review",
+            scope="Shared",
+            recurrence={"frequency": "monthly", "interval": 3, "mode": "schedule"},
+        )
+
+    proj = engine.create_project(
+        "Finance",
+        scope="Shared",
+        tags=["#Finance", "admin"],
+        due_at="2027-01-10",
+        defer_until="2099-01-01",
+    )
+    assert proj["tags"] == ["finance", "admin"]
+    assert proj["due_at"] == "2027-01-10"
+    assert proj["defer_until"] == "2099-01-01"
+
+    child = engine.create_task(
+        "Reconcile accounts",
+        project_id=proj["id"],
+        scope="Shared",
+        tags=["bank"],
+        due_at="2027-01-15",
+    )
+    # Effective tags = union(own, project)
+    assert child["own_tags"] == ["bank"]
+    assert child["project_tags"] == ["finance", "admin"]
+    assert child["tags"] == ["bank", "finance", "admin"]
+    # Inherited tag works with list_tasks(tag=...)
+    assert [t["id"] for t in engine.list_tasks(tag="finance")] == [child["id"]]
+    # Project defer creates synthetic defer blocker
+    assert child["is_actionable"] is False
+    assert any(b.get("source") == "project" and b["dep_type"] == "defer" for b in child["blockers"])
+    # Due after project deadline produces warning
+    assert any("project deadline" in w for w in child["constraint_warnings"])
+
+    # Validation: repeating project <-> non-repeating children
+    rep_proj = engine.create_project(
+        "Annual Taxes",
+        scope="Shared",
+        due_at="2027-04-15",
+        recurrence={"frequency": "yearly", "interval": 1, "mode": "schedule"},
+    )
+    with pytest.raises(ValueError, match="repeating project"):
+        engine.create_task(
+            "Gather W-2",
+            project_id=rep_proj["id"],
+            recurrence={"frequency": "yearly", "interval": 1, "mode": "schedule"},
+        )
+    plain_proj = engine.create_project("House", scope="Shared", due_at="2027-06-01")
+    engine.create_task(
+        "Change filter",
+        project_id=plain_proj["id"],
+        recurrence={"frequency": "monthly", "interval": 1, "mode": "schedule"},
+    )
+    with pytest.raises(ValueError, match="Clear it before making this project repeat"):
+        engine.update_project(
+            plain_proj["id"],
+            recurrence={"frequency": "yearly", "interval": 1, "mode": "schedule"},
+        )
+
+
+def test_repeating_project_roll_in_place_and_whole_project_undo(engine: HouseholdEngine) -> None:
+    proj = engine.create_project(
+        "Monthly Close",
+        scope="Shared",
+        due_at="2026-12-31",
+        recurrence={"frequency": "monthly", "interval": 1, "mode": "schedule", "lead_days": 5},
+        tags=["finance"],
+    )
+    step1 = engine.create_task(
+        "Download statements",
+        project_id=proj["id"],
+        scope="Shared",
+        due_at="2026-12-28",
+        checklist=["Checking", "Credit card"],
+        metadata={"remind_at": "2026-12-28T09:00", "reminded_at": "2026-12-28T09:01:00Z"},
+    )
+    step2 = engine.create_task(
+        "Reconcile ledger",
+        project_id=proj["id"],
+        scope="Shared",
+        due_at="2026-12-30",
+    )
+    dep = engine.add_dependency(step2["id"], "task", target_task_id=step1["id"])
+    # Check off one checklist item on step1
+    engine.apply_checklist_ops(step1["id"], [{"op": "set_done", "text": "Checking", "done": True}])
+
+    # Completing step1 does NOT roll the project yet
+    r1 = engine.complete_task(step1["id"], as_of=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
+    assert not r1.get("project_rolled_in_place")
+
+    # Completing step2 (last open child) rolls the whole project forward!
+    r2 = engine.complete_task(step2["id"], as_of=datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc))
+    assert r2.get("project_rolled_in_place") is True
+    assert r2.get("project_roll_id")
+
+    p_after = engine.get_project(proj["id"])
+    assert p_after is not None
+    assert p_after["due_at"] == "2027-01-31"
+    assert p_after["defer_until"] == "2027-01-26"
+
+    s1_after = engine.get_task(step1["id"])
+    s2_after = engine.get_task(step2["id"])
+    assert s1_after is not None and s1_after["status"] == "todo"
+    assert s1_after["due_at"] == "2027-01-28"
+    assert s1_after["reminded_at"] is None
+    assert all(not i["done"] for i in s1_after["metadata"]["checklist"])
+    assert s2_after is not None and s2_after["status"] == "todo"
+    assert s2_after["due_at"] == "2027-01-30"
+    # Intra-project dep re-armed -> step2 blocked on step1 again
+    assert any(b["id"] == dep["id"] and b["status"] == "pending" for b in s2_after["blockers"])
+
+    # Undo via reopen_task on step2 restores the whole project roll
+    undo = engine.reopen_task(step2["id"])
+    assert undo["rolled_back"] is True
+    p_undone = engine.get_project(proj["id"])
+    assert p_undone is not None
+    assert p_undone["due_at"] == "2026-12-31"
+    assert p_undone["defer_until"] is None
+    s1_undone = engine.get_task(step1["id"])
+    s2_undone = engine.get_task(step2["id"])
+    assert s1_undone is not None and s1_undone["status"] == "done"
+    assert s1_undone["due_at"] == "2026-12-28"
+    assert s1_undone["reminded_at"] == "2026-12-28T09:01:00Z"
+    assert s2_undone is not None and s2_undone["status"] == "todo"
+    assert s2_undone["due_at"] == "2026-12-30"
+
+
+def test_explode_checklist_repeating_task_preserves_schedule_and_checked_items(
+    engine: HouseholdEngine,
+) -> None:
+    t = engine.create_task(
+        "Trip prep",
+        scope="Shared",
+        due_at="2027-05-10",
+        defer_until="2027-05-01",
+        recurrence={"frequency": "yearly", "interval": 1, "mode": "schedule"},
+        tags=["travel"],
+        checklist=[{"text": "Book flights", "done": True}, {"text": "Pack bags", "done": False}],
+        checklist_ordered=True,
+    )
+    res = engine.explode_checklist(t["id"], actor="Alice")
+    proj = res["project"]
+    assert proj["due_at"] == "2027-05-10"
+    assert proj["defer_until"] == "2027-05-01"
+    assert proj["recurrence"]["frequency"] == "yearly"
+    assert proj["tags"] == ["travel"]
+    tasks = engine.list_tasks(project_id=proj["id"])
+    by_title = {x["title"]: x for x in tasks}
+    assert set(by_title) == {"Book flights", "Pack bags"}
+    assert by_title["Book flights"]["status"] == "done"
+    assert by_title["Pack bags"]["status"] == "todo"

@@ -608,7 +608,8 @@ def build_morning_briefing(
         tid = task["id"]
         due_d = _local_date(task.get("due_at"))
         defer_d = _local_date(task.get("defer_until"))
-        unlocked_today = defer_d == local_today
+        proj_defer_d = _local_date(task.get("project_defer_until"))
+        unlocked_today = defer_d == local_today or proj_defer_d == local_today
         if not unlocked_today:
             for dep in task.get("dependencies") or []:
                 if dep.get("dep_type") == "date" and dep.get("unlock_at"):

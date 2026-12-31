@@ -852,9 +852,12 @@ export function render(): void {
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
               ${p.status === "completed" ? `<span class="badge badge-neutral">Completed</span>` : ""}
+              ${dueBadge(p.due_at)}
+              ${repeatBadge(p.recurrence)}
               ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
               <span class="badge ${countBadgeClass}">${escapeHtml(countParts.join(" · "))}</span>
+              ${(p.tags || []).map((slug) => `<button type="button" class="badge badge-tag" data-action="open-tag-view" data-stop data-tag="${escapeHtml(slug)}">#${escapeHtml(slug)}</button>`).join("")}
               ${p.metadata && p.metadata.notes ? `<span class="badge badge-notes">Notes</span>` : ""}
               ${p._queued ? `<span class="badge badge-queued">Queued</span>` : ""}
             </div>

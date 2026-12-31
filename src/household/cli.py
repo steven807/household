@@ -158,6 +158,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_proj_add.add_argument("--description", default="")
     p_proj_add.add_argument("--status", default="active")
     p_proj_add.add_argument("--priority", default="medium", choices=["high", "medium", "low"])
+    p_proj_add.add_argument("--due", dest="due_at", help="Optional project deadline (YYYY-MM-DD)")
+    p_proj_add.add_argument("--defer", dest="defer_until", help="Optional project defer date (YYYY-MM-DD)")
+    p_proj_add.add_argument("--repeat", choices=["daily", "weekly", "monthly", "yearly"])
+    p_proj_add.add_argument("--repeat-interval", type=int, default=1)
+    p_proj_add.add_argument("--repeat-mode", choices=["schedule", "after_completion"], default="schedule")
+    p_proj_add.add_argument("--lead-days", type=int, default=0)
+    p_proj_add.add_argument("--repeat-end", dest="repeat_end", help="Optional ISO end date (YYYY-MM-DD)")
+    p_proj_add.add_argument("--tag", dest="tags", action="append", help="Tag slug (repeatable)")
     p_proj_add.add_argument("--id", dest="project_id")
     p_proj_add.add_argument("--meta", action="append", help="key=value metadata (repeatable)")
 
@@ -175,6 +183,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_proj_upd.add_argument("--scope")
     p_proj_upd.add_argument("--status")
     p_proj_upd.add_argument("--priority", choices=["high", "medium", "low"])
+    p_proj_upd.add_argument("--due", dest="due_at", help="ISO date (or 'none' to clear)")
+    p_proj_upd.add_argument("--defer", dest="defer_until", help="ISO date (or 'none' to clear)")
+    p_proj_upd.add_argument("--repeat", choices=["none", "daily", "weekly", "monthly", "yearly"])
+    p_proj_upd.add_argument("--repeat-interval", type=int, default=1)
+    p_proj_upd.add_argument("--repeat-mode", choices=["schedule", "after_completion"], default="schedule")
+    p_proj_upd.add_argument("--lead-days", type=int, default=0)
+    p_proj_upd.add_argument("--repeat-end", dest="repeat_end", help="Optional ISO end date (YYYY-MM-DD)")
+    p_proj_upd.add_argument("--tag", dest="tags", action="append", help="Replace tags with these slug(s) (repeatable, or --tag none to clear)")
     p_proj_upd.add_argument("--meta", action="append", help="key=value metadata (repeatable)")
 
     p_proj_move = proj_sub.add_parser("move", help="Move a project to another scope")
@@ -926,12 +942,27 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.command == "project":
             if args.subcommand == "add":
+                rec = (
+                    {
+                        "frequency": args.repeat,
+                        "interval": args.repeat_interval,
+                        "mode": args.repeat_mode,
+                        "lead_days": args.lead_days,
+                        "ends_on": args.repeat_end,
+                    }
+                    if args.repeat
+                    else None
+                )
                 res = engine.create_project(
                     args.title,
                     scope=args.scope,
                     description=args.description,
                     status=args.status,
                     priority=args.priority,
+                    due_at=args.due_at,
+                    defer_until=args.defer_until,
+                    recurrence=rec,
+                    tags=args.tags,
                     project_id=args.project_id,
                     metadata=_parse_kv_metadata(args.meta),
                     actor=args.actor,
@@ -944,6 +975,23 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Project not found: {args.project_id}", file=sys.stderr)
                     return 1
             elif args.subcommand == "update":
+                clear_rec = args.repeat == "none"
+                rec = (
+                    {
+                        "frequency": args.repeat,
+                        "interval": args.repeat_interval,
+                        "mode": args.repeat_mode,
+                        "lead_days": args.lead_days,
+                        "ends_on": args.repeat_end,
+                    }
+                    if args.repeat and args.repeat != "none"
+                    else None
+                )
+                clear_due = bool(args.due_at and args.due_at.strip().lower() == "none")
+                clear_defer = bool(args.defer_until and args.defer_until.strip().lower() == "none")
+                upd_tags = None
+                if args.tags is not None:
+                    upd_tags = [] if [t.strip().lower() for t in args.tags] == ["none"] else args.tags
                 res = engine.update_project(
                     args.project_id,
                     title=args.title,
@@ -951,6 +999,13 @@ def main(argv: list[str] | None = None) -> int:
                     scope=args.scope,
                     status=args.status,
                     priority=args.priority,
+                    due_at=None if clear_due else args.due_at,
+                    clear_due_at=clear_due,
+                    defer_until=None if clear_defer else args.defer_until,
+                    clear_defer_until=clear_defer,
+                    recurrence=rec,
+                    clear_recurrence=clear_rec,
+                    tags=upd_tags,
                     metadata=_parse_kv_metadata(args.meta),
                     actor=args.actor,
                 )

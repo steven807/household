@@ -145,6 +145,9 @@ function computeDetailDraftSig(): string {
   };
   if (target.kind === "project") {
     const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
+    const dpDueEl = document.getElementById("dp-due") as HTMLInputElement | null;
+    const dpDeferEl = document.getElementById("dp-defer") as HTMLInputElement | null;
+    const dpTagsEl = document.getElementById("dp-tags") as HTMLInputElement | null;
     return JSON.stringify({
       ...base,
       scope: selectEl("dp-scope").value,
@@ -152,6 +155,10 @@ function computeDetailDraftSig(): string {
       type: selectEl("dp-type").value,
       status: selectEl("dp-status").value,
       place: dpPlaceEl ? dpPlaceEl.value : "",
+      due: dpDueEl ? dpDueEl.value : "",
+      defer: dpDeferEl ? dpDeferEl.value : "",
+      tags: dpTagsEl ? dpTagsEl.value : "",
+      repeat: maybeById("dp-repeat-freq") ? readRepeatFromForm("dp") : null,
     });
   }
   const dPlaceEl = document.getElementById("d-place") as HTMLSelectElement | null;
@@ -728,6 +735,13 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   selectEl("dp-status").value = "active";
   byId("dp-type-wrap").style.display = "none";
   byId("dp-status-wrap").style.display = "none";
+  const dpDueCreate = maybeInputEl("dp-due");
+  if (dpDueCreate) dpDueCreate.value = "";
+  const dpDeferCreate = maybeInputEl("dp-defer");
+  if (dpDeferCreate) dpDeferCreate.value = "";
+  const dpTagsCreate = maybeInputEl("dp-tags");
+  if (dpTagsCreate) dpTagsCreate.value = "";
+  if (maybeById("dp-repeat-freq")) writeRepeatToForm("dp", null);
 
   // Task fields
   const projSel = selectEl("d-project");
@@ -904,7 +918,7 @@ export function openDetailModal(
       .map((i) => ({ id: String(i.id || ""), text: String(i.text || ""), done: Boolean(i.done) }))
       .filter((i) => i.text);
     detailState.checklistOrdered = Boolean(taskItem.metadata && taskItem.metadata.checklist_ordered);
-    detailState.tags = getTaskTags(taskItem);
+    detailState.tags = Array.isArray(taskItem.own_tags) ? taskItem.own_tags.slice() : getTaskTags(taskItem);
     renderDetailTags();
     const tagEditInp = maybeInputEl("d-tag-input");
     if (tagEditInp) tagEditInp.value = "";
@@ -932,6 +946,17 @@ export function openDetailModal(
     selectEl("dp-scope").value = projItem.scope || app.activeUser;
     selectEl("dp-priority").value = projItem.priority || "medium";
     syncPlaceControls(null, projItem.place || "");
+    const dpDueEdit = maybeInputEl("dp-due");
+    if (dpDueEdit) dpDueEdit.value = (projItem.due_at || "").slice(0, 10);
+    const dpDeferEdit = maybeInputEl("dp-defer");
+    if (dpDeferEdit) dpDeferEdit.value = (projItem.defer_until || "").slice(0, 10);
+    const dpTagsEdit = maybeInputEl("dp-tags");
+    if (dpTagsEdit) {
+      dpTagsEdit.value = Array.isArray(projItem.tags)
+        ? projItem.tags.map((t) => `#${t}`).join(" ")
+        : "";
+    }
+    if (maybeById("dp-repeat-freq")) writeRepeatToForm("dp", projItem.recurrence);
     const isList = projItem.status === "list";
     selectEl("dp-type").value = isList ? "list" : "project";
     selectEl("dp-status").value = isList ? "active" : projItem.status || "active";
@@ -1546,6 +1571,22 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
       const scope = selectEl("dp-scope").value;
       const priority = selectEl("dp-priority").value;
       const dpPlaceEl = document.getElementById("dp-place") as HTMLSelectElement | null;
+      const dpDueEl = maybeInputEl("dp-due");
+      const dpDeferEl = maybeInputEl("dp-defer");
+      const dpTagsEl = maybeInputEl("dp-tags");
+      const projDueAt = dpDueEl ? dpDueEl.value.trim() || null : undefined;
+      const projDeferUntil = dpDeferEl ? dpDeferEl.value.trim() || null : undefined;
+      const projRecurrence = maybeById("dp-repeat-freq") ? readRepeatFromForm("dp") : undefined;
+      const projTags = dpTagsEl
+        ? Array.from(
+            new Set(
+              dpTagsEl.value
+                .split(/[\s,]+/)
+                .map((s) => s.trim().replace(/^#+/, "").toLowerCase())
+                .filter(Boolean)
+            )
+          )
+        : undefined;
       if (mode === "create") {
         const status = selectEl("d-kind").value === "list" ? "list" : "active";
         const payload = buildProjectCreatePayload({
@@ -1555,6 +1596,10 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
           priority,
           status,
           place: dpPlaceEl ? dpPlaceEl.value || null : undefined,
+          dueAt: projDueAt ?? undefined,
+          deferUntil: projDeferUntil ?? undefined,
+          recurrence: projRecurrence ?? undefined,
+          tags: projTags,
           notes,
           actor: app.activeUser,
         });
@@ -1606,6 +1651,10 @@ export async function submitDetailForm(e?: Event, keepOpenOnSuccess = false): Pr
         status,
         hasPlaceField: !!dpPlaceEl,
         place: dpPlaceEl ? dpPlaceEl.value || null : null,
+        dueAt: projDueAt,
+        deferUntil: projDeferUntil,
+        recurrence: projRecurrence,
+        tags: projTags,
         notes,
         actor: app.activeUser,
       });

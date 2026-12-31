@@ -531,6 +531,56 @@
               <label for="dp-place">Default Place</label>
               <select id="dp-place"></select>
             </div>
+            <div class="qp-item">
+              <label for="dp-defer">Defer until</label>
+              <input id="dp-defer" type="date" />
+            </div>
+            <div class="qp-item">
+              <label for="dp-due">Due by</label>
+              <input id="dp-due" type="date" />
+            </div>
+            <div class="qp-item" style="grid-column:1 / -1;">
+              <label for="dp-tags">Tags (inherited by tasks)</label>
+              <input id="dp-tags" type="text" placeholder="#finance, #home..." autocomplete="off" />
+            </div>
+            <div class="qp-item" style="grid-column:1 / -1;">
+              <label for="dp-repeat-freq">Repeat</label>
+              <select id="dp-repeat-freq" onchange="toggleRepeatBox('dp')">
+                <option value="none">Does not repeat</option>
+                <option value="daily">Daily / every N days</option>
+                <option value="weekly">Weekly / every N weeks</option>
+                <option value="monthly">Monthly / every N months</option>
+                <option value="yearly">Yearly / every N years</option>
+              </select>
+              <div id="dp-repeat-box" style="display:none;margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+                  <div>
+                    <label for="dp-repeat-interval" style="font-size:11px;color:var(--muted);">Every</label>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <input id="dp-repeat-interval" type="number" min="1" value="1" style="width:64px;" />
+                      <span id="dp-repeat-unit" style="font-size:12px;color:var(--muted);">week(s)</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label for="dp-repeat-lead" style="font-size:11px;color:var(--muted);">Lead days</label>
+                    <input id="dp-repeat-lead" type="number" min="0" value="0" />
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label for="dp-repeat-mode" style="font-size:11px;color:var(--muted);">Schedule mode</label>
+                    <select id="dp-repeat-mode">
+                      <option value="schedule">On schedule</option>
+                      <option value="after_completion">After completion</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="dp-repeat-end" style="font-size:11px;color:var(--muted);">Ends on (optional)</label>
+                    <input id="dp-repeat-end" type="date" />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- Task quick properties (always visible) -->

@@ -30,10 +30,10 @@ def build_skill_data() -> dict[str, Any]:
         "project": {
             "summary": "Manage projects (add, list, show, update, move, delete)",
             "subcommands": {
-                "add": "hh project add <title> [--scope SCOPE] [--description TEXT] [--status STATUS] [--priority high|medium|low] [--id ID] [--meta k=v]",
+                "add": "hh project add <title> [--scope SCOPE] [--description TEXT] [--status STATUS] [--priority high|medium|low] [--due DATE] [--defer DATE] [--repeat daily|weekly|monthly|yearly] [--repeat-interval N] [--repeat-mode schedule|after_completion] [--lead-days N] [--repeat-end DATE] [--tag SLUG ...] [--id ID] [--meta k=v]",
                 "list": "hh project list [--scope SCOPE] [--status STATUS]",
                 "show": "hh project show <project_id>",
-                "update": "hh project update <project_id> [--title TEXT] [--description TEXT] [--scope SCOPE] [--status STATUS] [--priority high|medium|low] [--meta k=v]",
+                "update": "hh project update <project_id> [--title TEXT] [--description TEXT] [--scope SCOPE] [--status STATUS] [--priority high|medium|low] [--due DATE|none] [--defer DATE|none] [--repeat none|daily|weekly|monthly|yearly] [--repeat-end DATE] [--tag SLUG|none ...] [--meta k=v]",
                 "move": "hh project move <project_id> <new_scope> [--cascade none|matching|all]",
                 "delete": "hh project delete <project_id> [--delete-tasks] [--permanent]",
             },
@@ -360,7 +360,7 @@ def build_http_skill_data(
         {"method": "GET", "path": "/api/next-actions", "summary": "Currently unblocked Next Actions"},
         {"method": "GET", "path": "/api/projects", "summary": "List projects and lists"},
         {"method": "POST", "path": "/api/projects", "summary": "Create a project or list (`status: \"list\"`)"},
-        {"method": "PATCH", "path": "/api/projects/{project_id}", "summary": "Update project (supports `clear_place`, `expected_updated_at`)"},
+        {"method": "PATCH", "path": "/api/projects/{project_id}", "summary": "Update project (supports `tags`, `due_at`, `defer_until`, `recurrence`, `clear_*` flags, `expected_updated_at`)"},
         {"method": "POST", "path": "/api/projects/{project_id}/move", "summary": "Move project scope (`cascade_tasks: none|all|matching`)"},
         {"method": "DELETE", "path": "/api/projects/{project_id}", "summary": "Soft-delete project to Trash (`?permanent=true` to purge)"},
         {"method": "POST", "path": "/api/projects/{project_id}/restore", "summary": "Restore project from Trash"},

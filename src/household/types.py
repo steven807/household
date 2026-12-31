@@ -44,6 +44,7 @@ class DependencyDict(TypedDict):
     metadata: NotRequired[dict[str, Any]]
     created_at: NotRequired[str]
     is_satisfied: NotRequired[bool]
+    source: NotRequired[str]
     target_status: NotRequired[str | None]
     target_project_status: NotRequired[str | None]
     target_project_title: NotRequired[str | None]
@@ -62,6 +63,11 @@ class ProjectDict(TypedDict):
     status: str
     priority: str
     place: str | None
+    due_at: str | None
+    defer_until: str | None
+    recurrence: RecurrenceDict | None
+    can_undo_roll: bool
+    tags: list[str]
     metadata: dict[str, Any]
     created_at: str
     updated_at: str
@@ -80,6 +86,11 @@ class TaskDict(TypedDict):
     project_status: str | None
     project_priority: str | None
     project_place: str | None
+    project_tags: NotRequired[list[str]]
+    project_due_at: NotRequired[str | None]
+    project_defer_until: NotRequired[str | None]
+    project_recurrence: NotRequired[RecurrenceDict | None]
+    own_tags: NotRequired[list[str]]
     title: str
     description: str
     scope: str
@@ -125,6 +136,9 @@ class CompleteTaskResult(TypedDict):
     newly_unblocked: list[TaskDict]
     next_occurrence: TaskDict | None
     rolled_in_place: bool
+    project_rolled_in_place: NotRequired[bool]
+    project_roll_id: NotRequired[str | None]
+    project_completed: NotRequired[bool]
     rearmed_email_count: NotRequired[int]
     already_completed: NotRequired[bool]
     already_rolled: NotRequired[bool]
