@@ -1174,3 +1174,31 @@ def test_list_tasks_no_project_filter(engine: HouseholdEngine) -> None:
 
     no_proj_ci = engine.list_tasks(project_id="NONE")
     assert [t["id"] for t in no_proj_ci] == [standalone["id"]]
+
+
+def test_migration_v8_folds_archived_projects_into_completed(tmp_path: Path) -> None:
+    from household.db import connect, init_db
+
+    db_path = tmp_path / "legacy_v7.db"
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute("DELETE FROM schema_migrations")
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (7, '2026-01-01T00:00:00Z')"
+            )
+            conn.execute(
+                "INSERT INTO projects (id, title, scope, status, priority, metadata, created_at, updated_at) "
+                "VALUES ('p-1', 'Old effort', 'Shared', 'archived', 2, '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+            )
+    finally:
+        conn.close()
+
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        assert conn.execute("SELECT status FROM projects WHERE id = 'p-1'").fetchone()["status"] == "completed"
+        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] == 8
+    finally:
+        conn.close()

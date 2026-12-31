@@ -128,7 +128,7 @@ def list_projects(
     scope: str | None = None,
     status: ProjectStatus | None = None,
 ) -> list[ProjectDict]:
-    """List household projects, optionally filtered by scope or status ('active', 'list', 'on_hold', 'completed', 'archived')."""
+    """List household projects, optionally filtered by scope or status ('active', 'list', 'on_hold', 'completed')."""
     return _engine().list_projects(scope=scope, status=status)
 
 
@@ -168,7 +168,7 @@ def update_project(
     complete_open_tasks: bool = False,
     actor: str = "Shared",
 ) -> ProjectDict:
-    """Update an existing project's fields (status: 'active'|'list'|'on_hold'|'completed'|'archived', priority: 'high'|'medium'|'low') or merge metadata. Use status='list' for shared/personal collections (e.g. Media to See, Books to Read) whose items stay out of Next Actions. Set complete_open_tasks=True when marking a project 'completed' if the user confirmed marking its remaining open tasks done."""
+    """Update an existing project's fields (status: 'active'|'list'|'on_hold'|'completed', priority: 'high'|'medium'|'low') or merge metadata. Use status='list' for shared/personal collections (e.g. Media to See, Books to Read) whose items stay out of Next Actions. Set complete_open_tasks=True when marking a project 'completed' if the user confirmed marking its remaining open tasks done."""
     return _engine().update_project(
         project_id,
         title=title,

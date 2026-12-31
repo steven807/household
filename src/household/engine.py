@@ -2927,7 +2927,6 @@ class HouseholdEngine:
                 "on_hold",
                 "list",
                 "completed",
-                "archived",
             ):
                 effective_status = row["project_status"]
             else:
@@ -3086,7 +3085,6 @@ class HouseholdEngine:
             "on_hold",
             "list",
             "completed",
-            "archived",
         ):
             effective_status = row["project_status"]
         else:

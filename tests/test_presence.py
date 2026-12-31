@@ -27,13 +27,13 @@ from household.presence import (
 from household.web import create_app
 
 
-def test_schema_v7_creates_member_presence(tmp_path: Path) -> None:
+def test_schema_creates_member_presence(tmp_path: Path) -> None:
     db_path = tmp_path / "household.db"
     init_db(db_path)
     conn = connect(db_path)
     try:
         v = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
-        assert v == SCHEMA_VERSION == 7
+        assert v == SCHEMA_VERSION == 8
         # SQLite WAL recommended setting: NORMAL (1) avoids per-commit fsync stalls.
         assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1
         tables = {

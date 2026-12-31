@@ -61,7 +61,7 @@ flowchart TB
 - **Storage:** SQLite in WAL mode (`data/household.db`) with foreign keys and a 5s busy timeout so `hh-web`, `hh-mcp`, `hh` CLI, and the 15-minute cron monitor can safely read and write concurrently. Write paths that enforce optimistic concurrency or idempotency use `BEGIN IMMEDIATE` transactions, and a partial unique index (`idx_tasks_client_request_id` on `json_extract(metadata, '$.client_request_id')`) enforces idempotent offline task creation at the database layer.
 - **Modular Helpers:** Pure stateless helpers (timezones, date/recurrence math, tag/checklist normalization, priority rules) live in `engine_helpers.py`; place-based presence and Geofency webhook logic live in `presence.py`; optional web authentication lives in `auth.py`.
 - **Anti-Lock-In Schema:**
-  - `projects`: `id` (sequential `p-1`, `p-2`, ... with ID-or-title lookup), `title`, `description`, `scope`, `status` (`active`, `list`, `on_hold`, `completed`, `archived`), `priority`, `metadata` (JSON), timestamps, `deleted_at` (soft-delete Trash).
+  - `projects`: `id` (sequential `p-1`, `p-2`, ... with ID-or-title lookup), `title`, `description`, `scope`, `status` (`active`, `list`, `on_hold`, `completed`), `priority`, `metadata` (JSON), timestamps, `deleted_at` (soft-delete Trash).
   - `tasks`: `id` (sequential `t-1`, `t-2`, ...), optional `project_id`, `title`, `description`, `scope`, `status`, `priority`, `due_at`, `defer_until`, `metadata` (JSON: notes, ordered/unordered checklists, `#tags`, recurrence, reminders, optional `place` override), timestamps, `deleted_at`.
   - `dependencies`: `id` (`d-1`, ...), `task_id`, `dep_type`, `target_task_id`, `unlock_at`, `description`, `source_query`, `status`, `satisfied_at`, `satisfied_by`, `metadata` (JSON).
   - `activity_log`: full audit trail of who (`<member>`, `openclaw`, `gmail-monitor`, `reminder-monitor`, `push`) changed what and when.
@@ -69,7 +69,7 @@ flowchart TB
   - `settings`: per-member IANA timezones and Morning Briefing preferences (`enabled`, `time`, `last_sent_date`).
   - `processed_emails`: per-member idempotent store of Gmail `message_id`s scanned by `hh monitor inbox`.
   - `member_presence`: `(member, place, present, source, updated_at)` tracking generic place-based presence without storing GPS coordinates.
-  - `schema_migrations`: tracks incremental schema versions (currently `v7`).
+  - `schema_migrations`: tracks incremental schema versions (currently `v8`).
 - **Next Actions Evaluation:** A task appears in **Next** iff:
   1. `deleted_at` is `NULL` and `status` is `todo` or `in_progress`,
   2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *To Watch* out of **Next**, **Blocked**, and **Morning Briefings**),

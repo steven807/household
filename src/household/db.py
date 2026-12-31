@@ -8,7 +8,7 @@ from pathlib import Path
 
 from household.config import get_db_path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -165,6 +165,11 @@ def _migrate_v6_merge_descriptions_into_notes(conn: sqlite3.Connection) -> None:
             )
 
 
+def _migrate_v8_retire_archived_projects(conn: sqlite3.Connection) -> None:
+    """Fold the retired `archived` project status into `completed`."""
+    conn.execute("UPDATE projects SET status = 'completed' WHERE LOWER(status) = 'archived'")
+
+
 def init_db(db_path: Path | str | None = None) -> Path:
     """Initialize database schema if needed and return the resolved path."""
     path = Path(db_path) if db_path is not None else get_db_path()
@@ -178,6 +183,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
             current_v = row["v"] or 0
             if current_v < 6:
                 _migrate_v6_merge_descriptions_into_notes(conn)
+            if current_v < 8:
+                _migrate_v8_retire_archived_projects(conn)
             if current_v < SCHEMA_VERSION:
                 conn.execute(
                     "INSERT OR REPLACE INTO schema_migrations (version, applied_at) "

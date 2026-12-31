@@ -126,7 +126,6 @@ describe("isProjectInferredBlocked", () => {
     const counts = getProjectCounts(blockedTasks);
     assert.equal(isProjectInferredBlocked(makeProject({ status: "on_hold" }), counts), false);
     assert.equal(isProjectInferredBlocked(makeProject({ status: "completed" }), counts), false);
-    assert.equal(isProjectInferredBlocked(makeProject({ status: "archived" }), counts), false);
     assert.equal(isProjectInferredBlocked(makeProject({ status: "list" }), counts), false);
     assert.equal(isProjectInferredBlocked(makeProject({ status: "active", _queued: true }), counts), false);
   });

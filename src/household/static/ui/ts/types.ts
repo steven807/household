@@ -2,7 +2,7 @@
 
 export type Priority = "low" | "medium" | "high";
 export type TaskPriority = "low" | "medium" | "high" | "inherit";
-export type ProjectStatus = "active" | "list" | "on_hold" | "completed" | "archived";
+export type ProjectStatus = "active" | "list" | "on_hold" | "completed";
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done" | "cancelled";
 export type DependencyType = "task" | "date" | "email" | "external";
 export type DependencyStatus = "pending" | "satisfied" | "waived";

@@ -38,7 +38,7 @@ Read only the single doc that matches the task:
 ## 4. Codebase Layout
 - `src/household/config.py` — paths (`HOUSEHOLD_HOME`, `HOUSEHOLD_DB_PATH`, `HOUSEHOLD_AUTH_PATH`, `HOUSEHOLD_EXPORT_DIR`) and member/admin config.
 - `src/household/auth.py` — optional lightweight web auth (`data/web_auth.json`, `scrypt` + HMAC cookie, rate limiter, `--trust-tailnet`).
-- `src/household/db.py` — SQLite WAL connection, schema, `schema_migrations` (currently **v7**).
+- `src/household/db.py` — SQLite WAL connection, schema, `schema_migrations` (currently **v8**).
 - `src/household/engine.py` — `HouseholdEngine`: CRUD, `#tags`, checklists, Trash, stale-edit conflict checks, timezones, cycle detection, `next_actions()`, `complete_task()`, `move_project_scope()`.
 - `src/household/types.py` — shared `TypedDict` models.
 - `src/household/exporter.py` — Markdown exporter (`exports/`).

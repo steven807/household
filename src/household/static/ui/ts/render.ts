@@ -852,7 +852,7 @@ export function render(): void {
             ${notesPreviewLine(p.metadata?.notes, p.description) ? `<div class="card-desc">${escapeHtml(notesPreviewLine(p.metadata?.notes, p.description))}</div>` : ""}
             <div class="meta-row">
               ${isList ? `<span class="badge" style="background:var(--accent-soft);color:var(--accent-text);">List</span>` : ""}
-              ${p.status === "completed" ? `<span class="badge badge-neutral">Completed</span>` : p.status === "archived" ? `<span class="badge badge-neutral">Archived</span>` : ""}
+              ${p.status === "completed" ? `<span class="badge badge-neutral">Completed</span>` : ""}
               ${placeBadge(p.place)}
               ${otherScopeBadge(p.scope)}
               <span class="badge ${countBadgeClass}">${escapeHtml(countParts.join(" · "))}</span>
@@ -870,7 +870,7 @@ export function render(): void {
     const activeProjs = items.filter((p) => p.status === "active" && !isProjectInferredBlocked(p, getProjCounts(p)));
     const listProjs = items.filter((p) => p.status === "list");
     const onHoldProjs = items.filter((p) => p.status === "on_hold");
-    const completedProjs = items.filter((p) => p.status === "completed" || p.status === "archived");
+    const completedProjs = items.filter((p) => p.status === "completed");
     if (app.activeTab === "lists") {
       if (!listProjs.length) {
         content.innerHTML = `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`;
