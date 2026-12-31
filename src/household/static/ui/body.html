@@ -711,6 +711,7 @@
             <input id="b-type" type="hidden" value="task" />
             <div id="b-type-seg" class="detail-tabs sub-pills" role="group" aria-label="Blocker type">
               <button type="button" class="detail-tab active" data-btype="task" onclick="setBlockerType('task')">Task</button>
+              <button type="button" class="detail-tab" data-btype="project" onclick="setBlockerType('project')">Project</button>
               <button type="button" class="detail-tab" data-btype="date" onclick="setBlockerType('date')">Date</button>
               <button type="button" class="detail-tab" data-btype="email" onclick="setBlockerType('email')">Email</button>
             </div>
@@ -721,6 +722,12 @@
               </div>
               <div id="b-task-selected" style="display:none;margin-top:6px;font-size:13px;font-weight:600;color:var(--accent-text);"></div>
               <div id="b-task-picker" class="picker-results" style="display:none;"></div>
+            </div>
+            <div id="b-project-wrap" style="display:none;margin-bottom:12px;">
+              <div style="display:flex;gap:6px;">
+                <select id="b-project" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);"></select>
+                <button id="b-add-project-btn" type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="submitAddBlocker()">+ Add</button>
+              </div>
             </div>
             <div id="b-date-wrap" style="display:none;margin-bottom:12px;">
               <div class="qp-label-row" style="margin-bottom:4px;">

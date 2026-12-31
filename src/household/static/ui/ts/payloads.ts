@@ -85,6 +85,7 @@ export interface TaskUpdateInput {
 export interface DependencyCreateInput {
   depType: string;
   targetTaskId?: string | null;
+  targetProjectId?: string | null;
   unlockAt?: string | null;
   description?: string;
   sourceQuery?: string;
@@ -254,6 +255,11 @@ export function buildDependencyCreatePayload(
   if (input.depType === "task") {
     if (!input.targetTaskId) return null;
     payload.target_task_id = input.targetTaskId;
+    return payload;
+  }
+  if (input.depType === "project") {
+    if (!input.targetProjectId) return null;
+    payload.target_project_id = input.targetProjectId;
     return payload;
   }
   if (input.depType === "date") {

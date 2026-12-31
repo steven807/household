@@ -620,8 +620,26 @@ export function setBlockerType(type: string): void {
     btn.classList.toggle("active", btn.dataset.btype === t);
   });
   byId("b-task-wrap").style.display = t === "task" ? "block" : "none";
+  const bProjWrap = maybeById("b-project-wrap");
+  if (bProjWrap) bProjWrap.style.display = t === "project" ? "block" : "none";
   byId("b-date-wrap").style.display = t === "date" ? "block" : "none";
   byId("b-email-wrap").style.display = t === "email" ? "block" : "none";
+  if (t === "project") {
+    const pSel = document.getElementById("b-project") as HTMLSelectElement | null;
+    if (pSel) {
+      const ownProjId = (document.getElementById("d-project") as HTMLSelectElement | null)?.value || "";
+      const projs = (app.stateCache.projects || []).filter(
+        (p) => p.status !== "list" && p.status !== "completed" && p.id !== ownProjId
+      );
+      const curVal = pSel.value;
+      pSel.innerHTML =
+        `<option value="">Select prerequisite project…</option>` +
+        projs
+          .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`)
+          .join("");
+      if (curVal && projs.some((p) => p.id === curVal)) pSel.value = curVal;
+    }
+  }
   syncBlockerContextControls();
 }
 
@@ -632,6 +650,8 @@ export function resetBlockerInputs(): void {
   byId("b-task-selected").style.display = "none";
   byId("b-task-picker").style.display = "none";
   inputEl("b-date").value = "";
+  const bProjSel = document.getElementById("b-project") as HTMLSelectElement | null;
+  if (bProjSel) bProjSel.value = "";
   inputEl("b-email-desc").value = "";
   inputEl("b-email-query").value = "";
   const rearmCb = maybeInputEl("b-email-rearm");
@@ -1055,6 +1075,10 @@ export function buildPendingBlockerPayload(): PendingBlockerPayload | null {
   const payload = buildDependencyCreatePayload({
     depType,
     targetTaskId: depType === "task" ? detailState.selectedBlockerTaskId : null,
+    targetProjectId:
+      depType === "project"
+        ? (document.getElementById("b-project") as HTMLSelectElement | null)?.value || null
+        : null,
     unlockAt: depType === "date" ? inputEl("b-date").value : null,
     description: depType === "email" ? inputEl("b-email-desc").value : undefined,
     sourceQuery: depType === "email" ? inputEl("b-email-query").value : undefined,
@@ -1069,6 +1093,10 @@ let isSubmittingBlocker = false;
 export function blockerPreviewLabel(payload: PendingBlockerPayload): string {
   if (payload.dep_type === "task") {
     return detailState.selectedBlockerTaskTitle || payload.target_task_id || "Task";
+  }
+  if (payload.dep_type === "project") {
+    const p = (app.stateCache.projects || []).find((x) => x.id === payload.target_project_id);
+    return p ? p.title : payload.target_project_id || "Project";
   }
   if (payload.dep_type === "date") {
     return `Until ${payload.unlock_at}`;
@@ -1196,6 +1224,7 @@ export async function submitAddBlocker(): Promise<void> {
   const payload = buildPendingBlockerPayload();
   if (!payload) {
     if (depType === "task") toast("Type a task name or pick an existing task");
+    else if (depType === "project") toast("Select a project first");
     else if (depType === "date") toast("Pick a date first");
     else toast("Enter a description or Gmail query, or tap Ask Agent");
     return;

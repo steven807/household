@@ -251,6 +251,7 @@ export interface PendingBlockerPayload {
   dep_type: DependencyType | "task_new" | string;
   description?: string;
   target_task_id?: string;
+  target_project_id?: string;
   unlock_at?: string;
   source_query?: string;
   metadata?: Record<string, unknown>;
