@@ -69,7 +69,7 @@ flowchart TB
   - `settings`: per-member IANA timezones and Morning Briefing preferences (`enabled`, `time`, `last_sent_date`).
   - `processed_emails`: per-member idempotent store of Gmail `message_id`s scanned by `hh monitor inbox`.
   - `member_presence`: `(member, place, present, source, updated_at)` tracking generic place-based presence without storing GPS coordinates.
-  - `schema_migrations`: tracks incremental schema versions (currently `v9`).
+  - `schema_migrations`: tracks incremental schema versions (currently `v10`).
 - **Next Actions Evaluation:** A task appears in **Next** iff:
   1. `deleted_at` is `NULL` and `status` is `todo` or `in_progress`,
   2. its parent project (if any) is `active` (`list` projects hold non-todo collections like *To Watch* out of **Next**, **Blocked**, and **Morning Briefings**),

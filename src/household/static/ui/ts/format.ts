@@ -480,14 +480,17 @@ export function blockerStateNoteHtml(b: Dependency | null | undefined): string {
       ? `<span class="badge badge-neutral" style="margin-left:5px;" title="Re-arms when task is completed">↻ re-arms</span>`
       : "";
   }
-  if (b.dep_type !== "task") return "";
+  if (b.dep_type !== "task" && b.dep_type !== "project") return "";
   const notes: string[] = [];
+  if (b.source === "project") {
+    notes.push(`<span class="badge badge-neutral" style="margin-left:5px;">from project</span>`);
+  }
   if (b.target_status === "missing") {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">deleted</span>`);
   } else if (b.target_status === "on_hold") {
     notes.push(`<span class="badge badge-warn" style="margin-left:5px;">on hold</span>`);
   }
-  if (b.target_project_status === "on_hold") {
+  if (b.dep_type === "task" && b.target_project_status === "on_hold") {
     notes.push(`<span class="badge badge-neutral" style="margin-left:5px;">project on hold</span>`);
   }
   return notes.join("");
@@ -504,19 +507,22 @@ export function rearmEmailBadge(t: Task | null | undefined): string {
 
 export function blockerLabelHtml(b: Dependency, stopPropagation = false): string {
   const descHtml = escapeHtml(b.description);
+  const stopAttr = stopPropagation ? " data-stop" : "";
   if (b.dep_type === "task" && b.target_task_id && b.target_status !== "missing") {
-    const stopAttr = stopPropagation ? " data-stop" : "";
     return `<span class="blocker-link" role="button" tabindex="0" data-action="open-detail" data-keydown-action="open-detail"${stopAttr} data-kind="task" data-id="${escapeHtml(b.target_task_id)}">${descHtml}</span>`;
+  }
+  if (b.dep_type === "project" && b.target_project_id && b.target_status !== "missing") {
+    return `<span class="blocker-link" role="button" tabindex="0" data-action="open-detail" data-keydown-action="open-detail"${stopAttr} data-kind="project" data-id="${escapeHtml(b.target_project_id)}">${descHtml}</span>`;
   }
   return descHtml;
 }
 
 export function blockerDeadEndWaiveBtn(b: Dependency | null | undefined): string {
-  if (!b || !b.id || b.dep_type !== "task") return "";
+  if (!b || !b.id || (b.dep_type !== "task" && b.dep_type !== "project")) return "";
   if (
     b.target_status !== "missing" &&
     b.target_status !== "on_hold" &&
-    b.target_project_status !== "on_hold"
+    !(b.dep_type === "task" && b.target_project_status === "on_hold")
   )
     return "";
   return `<button type="button" class="mini-btn" style="padding:2px 8px;font-size:11px;flex-shrink:0;" data-action="quick-waive-blocker" data-stop data-id="${escapeHtml(b.id)}">Waive</button>`;

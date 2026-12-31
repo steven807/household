@@ -678,6 +678,8 @@ export function syncUnifiedKind(): void {
   byId("d-project-meta-fields").style.display = isProjLike ? "grid" : "none";
   byId("dp-type-wrap").style.display = "none";
   byId("dp-status-wrap").style.display = "none";
+  const dpBlockersWrapCreate = maybeById("dp-blockers-wrap");
+  if (dpBlockersWrapCreate) dpBlockersWrapCreate.style.display = "none";
   if (isProjLike) setDetailTab("notes");
   syncBlockerContextControls();
   syncDetailSaveButtonLabel();
@@ -735,6 +737,8 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   selectEl("dp-status").value = "active";
   byId("dp-type-wrap").style.display = "none";
   byId("dp-status-wrap").style.display = "none";
+  const dpBlockersWrapCreate = maybeById("dp-blockers-wrap");
+  if (dpBlockersWrapCreate) dpBlockersWrapCreate.style.display = "none";
   const dpDueCreate = maybeInputEl("dp-due");
   if (dpDueCreate) dpDueCreate.value = "";
   const dpDeferCreate = maybeInputEl("dp-defer");
@@ -976,6 +980,15 @@ export function openDetailModal(
         dpTasksBtn.style.display = "none";
       }
     }
+    const dpBlockersWrap = maybeById("dp-blockers-wrap");
+    if (dpBlockersWrap) {
+      if (!isQueuedCreate && !isList) {
+        dpBlockersWrap.style.display = "block";
+        renderProjectBlockers(projItem);
+      } else {
+        dpBlockersWrap.style.display = "none";
+      }
+    }
     const downstreamBtn = maybeById("d-downstream-btn");
     if (downstreamBtn) downstreamBtn.style.display = "none";
     toggleDownstreamPanel(false);
@@ -993,6 +1006,118 @@ export function openTasksFromProjectModal(): void {
   const pid = detailState.target.id;
   closeDetailModal(true);
   openProjectTasks(pid);
+}
+
+export function syncProjectBlockerInput(): void {
+  const kind = (document.getElementById("dp-blocker-type") as HTMLSelectElement | null)?.value || "project";
+  const pEl = maybeById("dp-blocker-project");
+  const tEl = maybeById("dp-blocker-task");
+  const dEl = maybeById("dp-blocker-date");
+  if (pEl) pEl.style.display = kind === "project" ? "" : "none";
+  if (tEl) tEl.style.display = kind === "task" ? "" : "none";
+  if (dEl) dEl.style.display = kind === "date" ? "" : "none";
+}
+
+export function renderProjectBlockers(proj: Project): void {
+  const listEl = maybeById("dp-blockers-list");
+  if (!listEl) return;
+  const blockers = (proj.blockers || []).filter((b) => !b.is_satisfied && b.status !== "satisfied");
+  if (!blockers.length) {
+    listEl.innerHTML = `<div style="font-size:12px;color:var(--muted);">No active blockers.</div>`;
+  } else {
+    listEl.innerHTML = blockers
+      .map(
+        (b) => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;background:var(--bg);">
+        <span style="min-width:0;overflow-wrap:anywhere;">${escapeHtml(b.description)}</span>
+        ${b.id ? `<button type="button" class="mini-btn" style="padding:2px 7px;font-size:11px;color:var(--danger);" data-action="remove-project-blocker" data-id="${escapeHtml(b.id)}">×</button>` : ""}
+      </div>`
+      )
+      .join("");
+  }
+  const pSel = document.getElementById("dp-blocker-project") as HTMLSelectElement | null;
+  if (pSel) {
+    const otherProjs = (app.stateCache.projects || []).filter(
+      (p) => p.id !== proj.id && p.status !== "list" && p.status !== "completed"
+    );
+    pSel.innerHTML =
+      `<option value="">Select project…</option>` +
+      otherProjs
+        .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`)
+        .join("");
+  }
+  const tSel = document.getElementById("dp-blocker-task") as HTMLSelectElement | null;
+  if (tSel) {
+    const otherTasks = (app.stateCache.allTasks || []).filter(
+      (t) => t.project_id !== proj.id && t.status !== "done" && t.effective_status !== "list"
+    );
+    tSel.innerHTML =
+      `<option value="">Select task…</option>` +
+      otherTasks
+        .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)}</option>`)
+        .join("");
+  }
+  syncProjectBlockerInput();
+}
+
+export async function submitAddProjectBlocker(): Promise<void> {
+  if (!detailState.target || detailState.target.kind !== "project" || !detailState.target.id) return;
+  const pid = detailState.target.id;
+  const kind = (document.getElementById("dp-blocker-type") as HTMLSelectElement | null)?.value || "project";
+  const body: Record<string, unknown> = { dep_type: kind, actor: app.activeUser };
+  if (kind === "project") {
+    const val = (document.getElementById("dp-blocker-project") as HTMLSelectElement | null)?.value || "";
+    if (!val) {
+      toast("Select a project first");
+      return;
+    }
+    body.target_project_id = val;
+  } else if (kind === "task") {
+    const val = (document.getElementById("dp-blocker-task") as HTMLSelectElement | null)?.value || "";
+    if (!val) {
+      toast("Select a task first");
+      return;
+    }
+    body.target_task_id = val;
+  } else if (kind === "date") {
+    const val = (document.getElementById("dp-blocker-date") as HTMLInputElement | null)?.value || "";
+    if (!val) {
+      toast("Pick a date first");
+      return;
+    }
+    body.unlock_at = val;
+  }
+  try {
+    await api(`/api/projects/${encodeURIComponent(pid)}/dependencies`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    toast("Project blocker added");
+    await refresh();
+    const updated = (app.stateCache.projects || []).find((p) => p.id === pid);
+    if (updated) renderProjectBlockers(updated);
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Error: ${err.message}`);
+  }
+}
+
+export async function removeProjectBlocker(depId: string): Promise<void> {
+  if (!detailState.target || detailState.target.kind !== "project" || !detailState.target.id) return;
+  const pid = detailState.target.id;
+  try {
+    await api(`/api/dependencies/${encodeURIComponent(depId)}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ status: "waived", satisfied_by: app.activeUser }),
+    });
+    toast("Project blocker removed");
+    await refresh();
+    const updated = (app.stateCache.projects || []).find((p) => p.id === pid);
+    if (updated) renderProjectBlockers(updated);
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Error: ${err.message}`);
+  }
 }
 
 export function openProjectFromTaskDetail(): void {

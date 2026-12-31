@@ -359,10 +359,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep = sub.add_parser("dep", help="Manage task dependencies / blockers")
     dep_sub = p_dep.add_subparsers(dest="subcommand", required=True)
 
-    p_dep_add = dep_sub.add_parser("add", help="Add a dependency to a task")
-    p_dep_add.add_argument("task_id")
-    p_dep_add.add_argument("--type", dest="dep_type", required=True, help="task, date, email, external, ...")
+    p_dep_add = dep_sub.add_parser("add", help="Add a dependency to a task or project")
+    p_dep_add.add_argument("task_id", help="Task ID (t-N) or project ID (p-N)")
+    p_dep_add.add_argument("--type", dest="dep_type", required=True, help="task, project, date, email, external, ...")
     p_dep_add.add_argument("--on-task", dest="target_task_id")
+    p_dep_add.add_argument("--on-project", dest="target_project_id")
     p_dep_add.add_argument("--until", dest="unlock_at")
     p_dep_add.add_argument("--description", default="")
     p_dep_add.add_argument("--query", dest="source_query", default="")
@@ -1355,16 +1356,34 @@ def main(argv: list[str] | None = None) -> int:
                 if args.rearm_on_complete:
                     dep_meta = dict(dep_meta or {})
                     dep_meta["rearm_on_complete"] = True
-                res = engine.add_dependency(
-                    args.task_id,
-                    args.dep_type,
-                    target_task_id=args.target_task_id,
-                    unlock_at=args.unlock_at,
-                    description=args.description,
-                    source_query=args.source_query,
-                    metadata=dep_meta,
-                    actor=args.actor,
+                entity_id = args.task_id
+                is_proj = entity_id.startswith("p-") or (
+                    not entity_id.startswith("t-") and engine.get_project(entity_id) is not None
                 )
+                if is_proj:
+                    res = engine.add_project_dependency(
+                        entity_id,
+                        args.dep_type,
+                        target_task_id=args.target_task_id,
+                        target_project_id=args.target_project_id,
+                        unlock_at=args.unlock_at,
+                        description=args.description,
+                        source_query=args.source_query,
+                        metadata=dep_meta,
+                        actor=args.actor,
+                    )
+                else:
+                    res = engine.add_dependency(
+                        entity_id,
+                        args.dep_type,
+                        target_task_id=args.target_task_id,
+                        target_project_id=args.target_project_id,
+                        unlock_at=args.unlock_at,
+                        description=args.description,
+                        source_query=args.source_query,
+                        metadata=dep_meta,
+                        actor=args.actor,
+                    )
             elif args.subcommand == "resolve":
                 res = engine.resolve_dependency(
                     args.dependency_id,

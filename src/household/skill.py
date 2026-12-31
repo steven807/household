@@ -66,7 +66,7 @@ def build_skill_data() -> dict[str, Any]:
         "dep": {
             "summary": "Manage task dependencies and blockers (task, date, email, external)",
             "subcommands": {
-                "add": "hh dep add <task_id> --type task|date|email|external [--on-task ID] [--until ISO] [--description TEXT] [--query GMAIL_QUERY] [--meta k=v]",
+                "add": "hh dep add <task_id_or_project_id> --type task|project|date|email|external [--on-task ID] [--on-project ID] [--until ISO] [--description TEXT] [--query GMAIL_QUERY] [--meta k=v]",
                 "resolve": "hh dep resolve <dep_id> [--status satisfied|waived] [--note TEXT]",
                 "pending": "hh dep pending [--type TYPE]",
                 "update": "hh dep update <dep_id> [--description TEXT] [--query GMAIL_QUERY] [--until ISO]",
@@ -374,7 +374,8 @@ def build_http_skill_data(
         {"method": "POST", "path": "/api/tasks/{task_id}/restore", "summary": "Restore task from Trash"},
         {"method": "POST", "path": "/api/tasks/{task_id}/checklist", "summary": "Per-item checklist ops (`add`, `set_done`, `remove`, `rename`, `move`, `set_ordered`, `clear_checked`)"},
         {"method": "POST", "path": "/api/tasks/{task_id}/explode-checklist", "summary": "Promote checklist into a new project of tasks"},
-        {"method": "POST", "path": "/api/tasks/{task_id}/dependencies", "summary": "Add blocker (`task`, `date`, or `email` when Gmail enabled)"},
+        {"method": "POST", "path": "/api/tasks/{task_id}/dependencies", "summary": "Add blocker (`task`, `project`, `date`, or `email` when Gmail enabled)"},
+        {"method": "POST", "path": "/api/projects/{project_id}/dependencies", "summary": "Add project-level blocker inherited by all child tasks"},
         {"method": "PATCH", "path": "/api/dependencies/{dependency_id}", "summary": "Update blocker metadata or Gmail query"},
         {"method": "POST", "path": "/api/dependencies/{dependency_id}/resolve", "summary": "Resolve blocker (`satisfied` or `waived`)"},
         {"method": "GET", "path": "/api/tags", "summary": "List tags with open/done/project counts (`include_done`, `sort=count_desc|count_asc|alpha`)"},

@@ -21,6 +21,7 @@ import {
   openCleanupEmptyProjectsConfirm,
   openClearBlockerConfirm,
   openDetailModal,
+  removeProjectBlocker,
 } from "./detail-modal";
 import {
   addDetailTag,
@@ -192,6 +193,9 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
         el.dataset.depType || "",
         el.dataset.desc || ""
       );
+      return;
+    case "remove-project-blocker":
+      removeProjectBlocker(el.dataset.id || "");
       return;
     case "remove-pending-blocker":
       removePendingBlocker(numAttr(el, "idx"));

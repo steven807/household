@@ -1229,7 +1229,7 @@ def test_migration_v9_retires_cancelled_tasks_to_trash(tmp_path: Path) -> None:
         row = conn.execute("SELECT status, deleted_at FROM tasks WHERE id = 't-1'").fetchone()
         assert row["status"] == "todo"
         assert row["deleted_at"] is not None
-        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] == 9
+        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] >= 9
     finally:
         conn.close()
 
@@ -1429,3 +1429,116 @@ def test_explode_checklist_repeating_task_preserves_schedule_and_checked_items(
     assert set(by_title) == {"Book flights", "Pack bags"}
     assert by_title["Book flights"]["status"] == "done"
     assert by_title["Pack bags"]["status"] == "todo"
+
+
+def test_project_blockers_inheritance_cycles_and_lossless_explode(
+    engine: HouseholdEngine,
+) -> None:
+    import pytest
+
+    gate = engine.create_task("Rung 1 Gate", scope="Shared")
+    p = engine.create_project("Rung 2 Effort", scope="Shared")
+    c1 = engine.create_task("Step A", project_id=p["id"], scope="Shared")
+
+    # Project blocked on task -> child inherits blocker
+    dep = engine.add_project_dependency(p["id"], "task", target_task_id=gate["id"])
+    p_loaded = engine.get_project(p["id"])
+    assert p_loaded is not None and p_loaded["is_blocked"] is True
+    c1_loaded = engine.get_task(c1["id"])
+    assert c1_loaded is not None and c1_loaded["is_actionable"] is False
+    assert any(b.get("source") == "project" and b["id"] == dep["id"] for b in c1_loaded["blockers"])
+
+    # New child added later also inherits project blocker
+    c2 = engine.create_task("Step B", project_id=p["id"], scope="Shared")
+    assert c2["is_actionable"] is False
+
+    # Cycle protection: project cannot depend on its own child task
+    with pytest.raises(ValueError, match="own tasks"):
+        engine.add_project_dependency(p["id"], "task", target_task_id=c1["id"])
+
+    # Cycle protection: task inside P cannot be depended on by something P waits on
+    with pytest.raises(ValueError, match="cycle"):
+        engine.add_dependency(gate["id"], "task", target_task_id=c1["id"])
+
+    # Completing gate unblocks project and all children
+    engine.complete_task(gate["id"])
+    p_unblocked = engine.get_project(p["id"])
+    assert p_unblocked is not None and p_unblocked["is_blocked"] is False
+    c1_after = engine.get_task(c1["id"])
+    assert c1_after is not None and c1_after["is_actionable"] is True
+
+    # Task waiting on a project is satisfied when project is marked completed
+    downstream = engine.create_task("Rung 3 Start", scope="Shared")
+    engine.add_dependency(downstream["id"], "project", target_project_id=p["id"])
+    d_before = engine.get_task(downstream["id"])
+    assert d_before is not None and d_before["is_actionable"] is False
+    engine.update_project(p["id"], status="completed", complete_open_tasks=True)
+    d_after = engine.get_task(downstream["id"])
+    assert d_after is not None and d_after["is_actionable"] is True
+
+    # Lossless explode_checklist moves upstream blockers to project and re-points downstream to project
+    up = engine.create_task("Upstream prereq", scope="Shared")
+    mid = engine.create_task("Mid checklist", scope="Shared", checklist=["One", "Two"])
+    down = engine.create_task("Downstream gate", scope="Shared")
+    engine.add_dependency(mid["id"], "task", target_task_id=up["id"])
+    engine.add_dependency(down["id"], "task", target_task_id=mid["id"])
+    exploded = engine.explode_checklist(mid["id"])
+    new_pid = exploded["project"]["id"]
+    new_proj = engine.get_project(new_pid)
+    assert new_proj is not None and new_proj["is_blocked"] is True
+    for child in engine.list_tasks(project_id=new_pid):
+        assert child["is_actionable"] is False
+    down_after = engine.get_task(down["id"])
+    assert down_after is not None and down_after["is_actionable"] is False
+    assert any(
+        b["dep_type"] == "project" and b["target_project_id"] == new_pid
+        for b in down_after["blockers"]
+    )
+    engine.complete_task(up["id"])
+    engine.update_project(new_pid, status="completed", complete_open_tasks=True)
+    down_done = engine.get_task(down["id"])
+    assert down_done is not None and down_done["is_actionable"] is True
+
+
+def test_migration_v10_rebuilds_dependencies_table(tmp_path: Path) -> None:
+    from household.db import connect, init_db
+
+    db_path = tmp_path / "legacy_v9.db"
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        with conn:
+            conn.execute("DROP TABLE dependencies")
+            conn.execute(
+                """
+                CREATE TABLE dependencies (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                    dep_type TEXT NOT NULL,
+                    target_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                    unlock_at TEXT,
+                    description TEXT NOT NULL DEFAULT '',
+                    source_query TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    satisfied_at TEXT,
+                    satisfied_by TEXT NOT NULL DEFAULT '',
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute("DELETE FROM schema_migrations")
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (9, '2026-01-01T00:00:00Z')"
+            )
+    finally:
+        conn.close()
+
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(dependencies)").fetchall()}
+        assert "project_id" in cols and "target_project_id" in cols
+        assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] == 10
+    finally:
+        conn.close()

@@ -585,6 +585,21 @@
                 </div>
               </div>
             </div>
+            <div id="dp-blockers-wrap" class="qp-item" style="grid-column:1 / -1;display:none;">
+              <label>Blockers (inherited by all tasks)</label>
+              <div id="dp-blockers-list" style="margin-bottom:6px;"></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <select id="dp-blocker-type" onchange="syncProjectBlockerInput()" style="width:auto;min-width:96px;">
+                  <option value="project">Project</option>
+                  <option value="task">Task</option>
+                  <option value="date">Date</option>
+                </select>
+                <select id="dp-blocker-project" style="flex:1;min-width:140px;"></select>
+                <select id="dp-blocker-task" style="flex:1;min-width:140px;display:none;"></select>
+                <input id="dp-blocker-date" type="date" style="flex:1;min-width:140px;display:none;" />
+                <button type="button" class="mini-btn" onclick="submitAddProjectBlocker()">+ Add</button>
+              </div>
+            </div>
           </div>
 
           <!-- Task quick properties (always visible) -->

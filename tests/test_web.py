@@ -1573,9 +1573,10 @@ def test_explode_checklist_parallel_and_ordered_steps(tmp_path: Path) -> None:
     assert steps[2]["is_actionable"] is False
     assert steps[1]["blockers"][0]["target_task_id"] == steps[0]["id"]
     assert steps[2]["blockers"][0]["target_task_id"] == steps[1]["id"]
-    # Downstream task now waits on the final step instead of the trashed original task.
+    # Downstream task now waits on the promoted project instead of the trashed original task.
     after_now = {t["id"]: t for t in client.get("/api/tasks").json()}[t_after["id"]]
-    assert after_now["blockers"][0]["target_task_id"] == steps[2]["id"]
+    assert after_now["blockers"][0]["dep_type"] == "project"
+    assert after_now["blockers"][0]["target_project_id"] == res_ord.json()["project"]["id"]
 
     # 3. Errors: all-checked / empty checklist -> 400; missing task -> 404.
     t_empty = client.post("/api/tasks", json={"title": "Empty", "scope": "Alice"}).json()
@@ -2072,3 +2073,25 @@ def test_api_tags_list_rename_and_delete(tmp_path: Path) -> None:
     dele = client.delete("/api/tags/archive?actor=Alice")
     assert dele.status_code == 200
     assert dele.json()["updated_tasks"] == 1
+
+
+def test_api_project_dependencies_endpoint(tmp_path: Path) -> None:
+    db_path = tmp_path / "proj_deps.db"
+    client = TestClient(create_app(db_path=db_path))
+    p1 = client.post("/api/projects", json={"title": "Phase 1"}).json()
+    p2 = client.post("/api/projects", json={"title": "Phase 2"}).json()
+    c2 = client.post("/api/tasks", json={"title": "Start Phase 2", "project_id": p2["id"]}).json()
+    assert c2["is_actionable"] is True
+
+    res = client.post(
+        f"/api/projects/{p2['id']}/dependencies",
+        json={"dep_type": "project", "target_project_id": p1["id"], "actor": "Alice"},
+    )
+    assert res.status_code == 201
+    assert {t["id"]: t for t in client.get("/api/tasks").json()}[c2["id"]]["is_actionable"] is False
+
+    client.patch(
+        f"/api/projects/{p1['id']}",
+        json={"status": "completed", "actor": "Alice"},
+    )
+    assert {t["id"]: t for t in client.get("/api/tasks").json()}[c2["id"]]["is_actionable"] is True

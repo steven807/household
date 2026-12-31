@@ -319,26 +319,33 @@ class HouseholdEngine:
     def _insert_dependency(
         self,
         conn: sqlite3.Connection,
-        task_id: str,
+        task_id: str | None,
         dep_type: str,
         *,
+        project_id: str | None = None,
         target_task_id: str | None = None,
+        target_project_id: str | None = None,
         unlock_at: str | None = None,
         description: str = "",
         source_query: str = "",
         metadata: dict[str, Any] | None = None,
         created_at: str | None = None,
     ) -> str:
+        if bool(task_id) == bool(project_id):
+            raise ValueError("Exactly one of task_id or project_id must be provided")
         did = self._alloc_id(conn, "dependency")
         conn.execute(
             "INSERT INTO dependencies "
-            "(id, task_id, dep_type, target_task_id, unlock_at, description, source_query, status, metadata, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+            "(id, task_id, project_id, dep_type, target_task_id, target_project_id, "
+            "unlock_at, description, source_query, status, metadata, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
             (
                 did,
                 task_id,
+                project_id,
                 dep_type,
                 target_task_id,
+                target_project_id,
                 unlock_at,
                 description,
                 source_query,
@@ -520,9 +527,83 @@ class HouseholdEngine:
             )
         return self.get_project(pid)  # type: ignore[return-value]
 
+    def _enrich_project_deps(
+        self,
+        conn: sqlite3.Connection,
+        proj: ProjectDict,
+        now: datetime,
+    ) -> ProjectDict:
+        pid = proj["id"]
+        proj_tz = self._resolve_tz_in_conn(conn, proj["scope"])
+        dep_rows = conn.execute(
+            "SELECT * FROM dependencies WHERE project_id = ? ORDER BY created_at ASC",
+            (pid,),
+        ).fetchall()
+        dependencies: list[DependencyDict] = []
+        active_blockers: list[DependencyDict] = []
+        for d in dep_rows:
+            d_dict = self._row_to_dep(d)
+            satisfied = self._is_dep_satisfied(conn, d, now, task_tz=proj_tz)
+            d_dict["is_satisfied"] = satisfied
+            self._attach_dep_target_status(conn, d_dict)
+            dependencies.append(d_dict)
+            if not satisfied:
+                active_blockers.append(d_dict)
+        proj["dependencies"] = dependencies
+        proj["blockers"] = active_blockers
+        proj["is_blocked"] = len(active_blockers) > 0
+        return proj
+
+    def _attach_dep_target_status(
+        self,
+        conn: sqlite3.Connection,
+        d_dict: DependencyDict,
+    ) -> None:
+        if d_dict["dep_type"] == "task":
+            target_row = (
+                conn.execute(
+                    "SELECT t.status, t.deleted_at, p.status AS project_status, p.title AS project_title "
+                    "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
+                    (d_dict["target_task_id"],),
+                ).fetchone()
+                if d_dict.get("target_task_id")
+                else None
+            )
+            if target_row is None:
+                d_dict["target_status"] = "missing"
+                d_dict["target_project_status"] = None
+                d_dict["target_project_title"] = None
+            else:
+                d_dict["target_status"] = (
+                    "trashed" if target_row["deleted_at"] is not None else target_row["status"]
+                )
+                d_dict["target_project_status"] = target_row["project_status"]
+                d_dict["target_project_title"] = target_row["project_title"]
+        elif d_dict["dep_type"] == "project":
+            target_proj = (
+                conn.execute(
+                    "SELECT status, deleted_at, title FROM projects WHERE id = ?",
+                    (d_dict["target_project_id"],),
+                ).fetchone()
+                if d_dict.get("target_project_id")
+                else None
+            )
+            if target_proj is None:
+                d_dict["target_status"] = "missing"
+                d_dict["target_project_status"] = None
+                d_dict["target_project_title"] = None
+            else:
+                t_status = (
+                    "trashed" if target_proj["deleted_at"] is not None else target_proj["status"]
+                )
+                d_dict["target_status"] = t_status
+                d_dict["target_project_status"] = target_proj["status"]
+                d_dict["target_project_title"] = target_proj["title"]
+
     def get_project(
-        self, project_id: str, *, include_deleted: bool = False
+        self, project_id: str, *, include_deleted: bool = False, as_of: datetime | None = None
     ) -> ProjectDict | None:
+        now = as_of or utc_now()
         with self._conn() as conn:
             resolved = self._resolve_project_id(conn, project_id, include_deleted=include_deleted)
             if not resolved:
@@ -533,7 +614,7 @@ class HouseholdEngine:
             ).fetchone()
             if not row:
                 return None
-            return self._row_to_project(row)
+            return self._enrich_project_deps(conn, self._row_to_project(row), now)
 
     def list_projects(
         self,
@@ -541,7 +622,9 @@ class HouseholdEngine:
         scope: str | None = None,
         status: ProjectStatus | None = None,
         include_deleted: bool = False,
+        as_of: datetime | None = None,
     ) -> list[ProjectDict]:
+        now = as_of or utc_now()
         clauses: list[str] = []
         params: list[Any] = []
         if not include_deleted:
@@ -556,7 +639,7 @@ class HouseholdEngine:
         sql = f"SELECT * FROM projects {where} ORDER BY updated_at DESC"
         with self._conn() as conn:
             rows = conn.execute(sql, params).fetchall()
-            projects = [self._row_to_project(r) for r in rows]
+            projects = [self._enrich_project_deps(conn, self._row_to_project(r), now) for r in rows]
         projects.sort(key=lambda p: (-PRIORITY_RANK.get(p["priority"], 2), p["title"].lower()))
         return projects
 
@@ -708,18 +791,25 @@ class HouseholdEngine:
                     [*updates.values(), project_id],
                 )
                 completed_task_ids: list[str] = []
-                if complete_open_tasks and status and status.lower() == "completed":
-                    open_rows = conn.execute(
-                        "SELECT id FROM tasks WHERE project_id = ? AND status IN ('todo', 'in_progress', 'on_hold')",
-                        (project_id,),
-                    ).fetchall()
-                    completed_task_ids = [r["id"] for r in open_rows]
-                    if completed_task_ids:
-                        conn.execute(
-                            "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? "
-                            "WHERE project_id = ? AND status IN ('todo', 'in_progress', 'on_hold')",
-                            (now_iso, now_iso, project_id),
-                        )
+                if status and status.lower() == "completed":
+                    if complete_open_tasks:
+                        open_rows = conn.execute(
+                            "SELECT id FROM tasks WHERE project_id = ? AND status IN ('todo', 'in_progress', 'on_hold')",
+                            (project_id,),
+                        ).fetchall()
+                        completed_task_ids = [r["id"] for r in open_rows]
+                        if completed_task_ids:
+                            conn.execute(
+                                "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? "
+                                "WHERE project_id = ? AND status IN ('todo', 'in_progress', 'on_hold')",
+                                (now_iso, now_iso, project_id),
+                            )
+                    # Auto-satisfy any pending dependencies waiting on this project
+                    conn.execute(
+                        "UPDATE dependencies SET status = 'satisfied', satisfied_at = ?, satisfied_by = ? "
+                        "WHERE dep_type = 'project' AND target_project_id = ? AND status = 'pending'",
+                        (now_iso, f"project:{project_id}", project_id),
+                    )
                 self._log(
                     conn,
                     "project",
@@ -1918,12 +2008,21 @@ class HouseholdEngine:
                         description=prev_title,
                         created_at=now_iso,
                     )
-                last_id = created_ids[-1]
-                conn.execute(
-                    "UPDATE dependencies SET target_task_id = ?, description = ? "
-                    "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
-                    (last_id, created_titles[-1], task_id),
-                )
+
+            # Lossless blocker transfer (Option B):
+            # - Pending upstream blockers move from promoted task -> new project (inherited by all children)
+            # - Pending downstream blockers waiting on promoted task -> wait on new project
+            conn.execute(
+                "UPDATE dependencies SET task_id = NULL, project_id = ? "
+                "WHERE task_id = ? AND status = 'pending'",
+                (new_pid, task_id),
+            )
+            conn.execute(
+                "UPDATE dependencies SET dep_type = 'project', target_task_id = NULL, "
+                "target_project_id = ?, description = ? "
+                "WHERE dep_type = 'task' AND target_task_id = ? AND status = 'pending'",
+                (new_pid, f"Waiting on project {new_pid}: {row['title']}", task_id),
+            )
 
             conn.execute(
                 "UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?",
@@ -2515,6 +2614,12 @@ class HouseholdEngine:
             "UPDATE projects SET metadata = ?, updated_at = ? WHERE id = ?",
             (_dumps_json(next_proj_meta), now_iso, project_id),
         )
+        # Auto-satisfy any pending dependencies waiting on this repeating project cycle
+        conn.execute(
+            "UPDATE dependencies SET status = 'satisfied', satisfied_at = ?, satisfied_by = ? "
+            "WHERE dep_type = 'project' AND target_project_id = ? AND status = 'pending'",
+            (now_iso, f"project:{project_id}", project_id),
+        )
         self._log(
             conn,
             "project",
@@ -2984,38 +3089,82 @@ class HouseholdEngine:
 
     def add_dependency(
         self,
-        task_id: str,
+        task_id: str | None,
         dep_type: DependencyType,
         *,
+        project_id: str | None = None,
         target_task_id: str | None = None,
+        target_project_id: str | None = None,
         unlock_at: str | None = None,
         description: str = "",
         source_query: str = "",
         metadata: dict[str, Any] | None = None,
         actor: str = "system",
     ) -> DependencyDict:
+        if bool(task_id) == bool(project_id):
+            raise ValueError("Exactly one of task_id or project_id must be provided")
         dep_type_norm = dep_type.strip().lower()
+        source_kind = "task" if task_id else "project"
+        source_id = str(task_id or project_id)
         with self._conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            if not conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone():
-                raise KeyError(f"Task not found: {task_id}")
+            if task_id:
+                t_row = conn.execute(
+                    "SELECT id, project_id FROM tasks WHERE id = ?", (task_id,)
+                ).fetchone()
+                if not t_row:
+                    raise KeyError(f"Task not found: {task_id}")
+            else:
+                resolved_src = self._resolve_project_id(conn, source_id)
+                if not resolved_src:
+                    raise KeyError(f"Project not found: {source_id}")
+                project_id = resolved_src
+                source_id = resolved_src
 
             if dep_type_norm == "task":
                 if not target_task_id:
                     raise ValueError("target_task_id is required for dep_type='task'")
-                if target_task_id == task_id:
+                if task_id and target_task_id == task_id:
                     raise ValueError("A task cannot depend on itself")
                 target = conn.execute(
-                    "SELECT id, title FROM tasks WHERE id = ?", (target_task_id,)
+                    "SELECT id, title, project_id FROM tasks WHERE id = ?", (target_task_id,)
                 ).fetchone()
                 if not target:
                     raise KeyError(f"Target task not found: {target_task_id}")
-                if self._creates_cycle(conn, task_id, target_task_id):
+                if project_id and target["project_id"] == project_id:
+                    raise ValueError("A project cannot depend on one of its own tasks")
+                if self._creates_cycle_any(conn, source_kind, source_id, "task", target_task_id):
                     raise ValueError(
-                        f"Adding dependency {task_id} -> {target_task_id} would create a cycle"
+                        f"Adding dependency {source_id} -> {target_task_id} would create a cycle"
                     )
                 if not description:
                     description = f"Waiting on task {target_task_id}: {target['title']}"
+            elif dep_type_norm == "project":
+                if not target_project_id:
+                    raise ValueError("target_project_id is required for dep_type='project'")
+                resolved_tgt = self._resolve_project_id(conn, target_project_id)
+                if not resolved_tgt:
+                    raise KeyError(f"Target project not found: {target_project_id}")
+                target_project_id = resolved_tgt
+                if project_id and target_project_id == project_id:
+                    raise ValueError("A project cannot depend on itself")
+                if task_id:
+                    src_proj_row = conn.execute(
+                        "SELECT project_id FROM tasks WHERE id = ?", (task_id,)
+                    ).fetchone()
+                    if src_proj_row and src_proj_row["project_id"] == target_project_id:
+                        raise ValueError("A task cannot depend on its own project")
+                target_p = conn.execute(
+                    "SELECT id, title FROM projects WHERE id = ?", (target_project_id,)
+                ).fetchone()
+                if not target_p:
+                    raise KeyError(f"Target project not found: {target_project_id}")
+                if self._creates_cycle_any(conn, source_kind, source_id, "project", target_project_id):
+                    raise ValueError(
+                        f"Adding dependency {source_id} -> {target_project_id} would create a cycle"
+                    )
+                if not description:
+                    description = f"Waiting on project {target_project_id}: {target_p['title']}"
             elif dep_type_norm == "date":
                 if not unlock_at:
                     raise ValueError("unlock_at (ISO date/datetime) is required for dep_type='date'")
@@ -3027,7 +3176,9 @@ class HouseholdEngine:
                 conn,
                 task_id,
                 dep_type_norm,
+                project_id=project_id,
                 target_task_id=target_task_id,
+                target_project_id=target_project_id,
                 unlock_at=unlock_at,
                 description=description,
                 source_query=source_query,
@@ -3041,13 +3192,41 @@ class HouseholdEngine:
                 actor=actor,
                 details={
                     "task_id": task_id,
+                    "project_id": project_id,
                     "dep_type": dep_type_norm,
                     "target_task_id": target_task_id,
+                    "target_project_id": target_project_id,
                     "unlock_at": unlock_at,
                 },
             )
             row = conn.execute("SELECT * FROM dependencies WHERE id = ?", (did,)).fetchone()
             return self._row_to_dep(row)
+
+    def add_project_dependency(
+        self,
+        project_id: str,
+        dep_type: DependencyType,
+        *,
+        target_task_id: str | None = None,
+        target_project_id: str | None = None,
+        unlock_at: str | None = None,
+        description: str = "",
+        source_query: str = "",
+        metadata: dict[str, Any] | None = None,
+        actor: str = "system",
+    ) -> DependencyDict:
+        return self.add_dependency(
+            None,
+            dep_type,
+            project_id=project_id,
+            target_task_id=target_task_id,
+            target_project_id=target_project_id,
+            unlock_at=unlock_at,
+            description=description,
+            source_query=source_query,
+            metadata=metadata,
+            actor=actor,
+        )
 
     def resolve_dependency(
         self,
@@ -3428,23 +3607,57 @@ class HouseholdEngine:
     def _creates_cycle(
         self, conn: sqlite3.Connection, task_id: str, target_task_id: str
     ) -> bool:
-        """Return True if target_task_id already transitively depends on task_id."""
-        visited: set[str] = set()
-        stack = [target_task_id]
+        return self._creates_cycle_any(conn, "task", task_id, "task", target_task_id)
+
+    def _creates_cycle_any(
+        self,
+        conn: sqlite3.Connection,
+        source_kind: str,
+        source_id: str,
+        target_kind: str,
+        target_id: str,
+    ) -> bool:
+        """Return True if target transitively depends on source across task & project edges."""
+        visited: set[tuple[str, str]] = set()
+        stack: list[tuple[str, str]] = [(target_kind, target_id)]
+        target_node = (source_kind, source_id)
         while stack:
-            current = stack.pop()
-            if current == task_id:
+            cur_kind, cur_id = stack.pop()
+            if (cur_kind, cur_id) == target_node:
                 return True
-            if current in visited:
+            if (cur_kind, cur_id) in visited:
                 continue
-            visited.add(current)
-            rows = conn.execute(
-                "SELECT target_task_id FROM dependencies "
-                "WHERE task_id = ? AND dep_type = 'task' AND target_task_id IS NOT NULL",
-                (current,),
-            ).fetchall()
-            for r in rows:
-                stack.append(r["target_task_id"])
+            visited.add((cur_kind, cur_id))
+            if cur_kind == "task":
+                # Follow task's direct deps
+                rows = conn.execute(
+                    "SELECT dep_type, target_task_id, target_project_id FROM dependencies "
+                    "WHERE task_id = ? AND status = 'pending'",
+                    (cur_id,),
+                ).fetchall()
+                for r in rows:
+                    if r["dep_type"] == "task" and r["target_task_id"]:
+                        stack.append(("task", str(r["target_task_id"])))
+                    elif r["dep_type"] == "project" and r["target_project_id"]:
+                        stack.append(("project", str(r["target_project_id"])))
+                # A task inherits its parent project's blockers
+                prow = conn.execute(
+                    "SELECT project_id FROM tasks WHERE id = ?", (cur_id,)
+                ).fetchone()
+                if prow and prow["project_id"]:
+                    stack.append(("project", str(prow["project_id"])))
+            else:
+                # Follow project's direct deps
+                rows = conn.execute(
+                    "SELECT dep_type, target_task_id, target_project_id FROM dependencies "
+                    "WHERE project_id = ? AND status = 'pending'",
+                    (cur_id,),
+                ).fetchall()
+                for r in rows:
+                    if r["dep_type"] == "task" and r["target_task_id"]:
+                        stack.append(("task", str(r["target_task_id"])))
+                    elif r["dep_type"] == "project" and r["target_project_id"]:
+                        stack.append(("project", str(r["target_project_id"])))
         return False
 
     def _is_dep_satisfied(
@@ -3464,6 +3677,16 @@ class HouseholdEngine:
                 "SELECT status, deleted_at FROM tasks WHERE id = ?", (dep["target_task_id"],)
             ).fetchone()
             return bool(target and (target["status"] == "done" or target["deleted_at"] is not None))
+        if dep["dep_type"] == "project":
+            if not dep["target_project_id"]:
+                return False
+            target_p = conn.execute(
+                "SELECT status, deleted_at FROM projects WHERE id = ?",
+                (dep["target_project_id"],),
+            ).fetchone()
+            return bool(
+                target_p and (target_p["status"] == "completed" or target_p["deleted_at"] is not None)
+            )
         if dep["dep_type"] == "date":
             unlock_dt = parse_iso(dep["unlock_at"], tz=task_tz)
             return unlock_dt is not None and unlock_dt <= now
@@ -3523,15 +3746,19 @@ class HouseholdEngine:
             "SELECT * FROM dependencies ORDER BY created_at ASC"
         ).fetchall()
         deps_by_task: dict[str, list[sqlite3.Row]] = {}
+        deps_by_project: dict[str, list[sqlite3.Row]] = {}
         downstream_adj: dict[str, list[str]] = {}
         for d in all_deps:
-            deps_by_task.setdefault(str(d["task_id"]), []).append(d)
-            if (
-                d["dep_type"] == "task"
-                and d["target_task_id"] is not None
-                and d["status"] == "pending"
-            ):
-                downstream_adj.setdefault(str(d["target_task_id"]), []).append(str(d["task_id"]))
+            if d["task_id"] is not None:
+                deps_by_task.setdefault(str(d["task_id"]), []).append(d)
+                if (
+                    d["dep_type"] == "task"
+                    and d["target_task_id"] is not None
+                    and d["status"] == "pending"
+                ):
+                    downstream_adj.setdefault(str(d["target_task_id"]), []).append(str(d["task_id"]))
+            elif d["project_id"] is not None:
+                deps_by_project.setdefault(str(d["project_id"]), []).append(d)
 
         # 3. Load compact task/project metadata map once
         meta_rows = conn.execute(
@@ -3540,6 +3767,10 @@ class HouseholdEngine:
             "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id"
         ).fetchall()
         task_info: dict[str, sqlite3.Row] = {str(r["id"]): r for r in meta_rows}
+        proj_info_rows = conn.execute(
+            "SELECT id, title, status, deleted_at FROM projects"
+        ).fetchall()
+        project_info: dict[str, sqlite3.Row] = {str(r["id"]): r for r in proj_info_rows}
 
         def _is_dep_sat_mem(dep: sqlite3.Row, task_tz: ZoneInfo) -> bool:
             if dep["status"] in ("satisfied", "waived"):
@@ -3552,6 +3783,15 @@ class HouseholdEngine:
                 return bool(
                     target is not None
                     and (target["status"] == "done" or target["deleted_at"] is not None)
+                )
+            if dep["dep_type"] == "project":
+                target_pid = dep["target_project_id"]
+                if not target_pid:
+                    return False
+                target_p = project_info.get(str(target_pid))
+                return bool(
+                    target_p is not None
+                    and (target_p["status"] == "completed" or target_p["deleted_at"] is not None)
                 )
             if dep["dep_type"] == "date":
                 unlock_dt = parse_iso(dep["unlock_at"], tz=task_tz)
@@ -3653,9 +3893,58 @@ class HouseholdEngine:
                         )
                         d_dict["target_project_status"] = target_row["project_status"]
                         d_dict["target_project_title"] = target_row["project_title"]
+                elif d_dict["dep_type"] == "project":
+                    target_pid = d_dict.get("target_project_id")
+                    target_p = project_info.get(str(target_pid)) if target_pid else None
+                    if target_p is None:
+                        d_dict["target_status"] = "missing"
+                        d_dict["target_project_status"] = None
+                        d_dict["target_project_title"] = None
+                    else:
+                        d_dict["target_status"] = (
+                            "trashed" if target_p["deleted_at"] is not None else target_p["status"]
+                        )
+                        d_dict["target_project_status"] = target_p["status"]
+                        d_dict["target_project_title"] = target_p["title"]
                 dependencies.append(d_dict)
                 if not satisfied:
                     active_blockers.append(d_dict)
+
+            # Inherit pending project-level blockers onto every child task
+            if row["project_id"] is not None:
+                for pd in deps_by_project.get(str(row["project_id"]), ()):
+                    pd_dict = self._row_to_dep(pd)
+                    p_sat = _is_dep_sat_mem(pd, task_tz)
+                    pd_dict["is_satisfied"] = p_sat
+                    pd_dict["source"] = "project"
+                    if pd_dict["dep_type"] == "task":
+                        target_id = pd_dict.get("target_task_id")
+                        target_row = task_info.get(str(target_id)) if target_id else None
+                        if target_row is None:
+                            pd_dict["target_status"] = "missing"
+                            pd_dict["target_project_status"] = None
+                            pd_dict["target_project_title"] = None
+                        else:
+                            pd_dict["target_status"] = (
+                                "trashed" if target_row["deleted_at"] is not None else target_row["status"]
+                            )
+                            pd_dict["target_project_status"] = target_row["project_status"]
+                            pd_dict["target_project_title"] = target_row["project_title"]
+                    elif pd_dict["dep_type"] == "project":
+                        target_pid = pd_dict.get("target_project_id")
+                        target_p = project_info.get(str(target_pid)) if target_pid else None
+                        if target_p is None:
+                            pd_dict["target_status"] = "missing"
+                            pd_dict["target_project_status"] = None
+                            pd_dict["target_project_title"] = None
+                        else:
+                            pd_dict["target_status"] = (
+                                "trashed" if target_p["deleted_at"] is not None else target_p["status"]
+                            )
+                            pd_dict["target_project_status"] = target_p["status"]
+                            pd_dict["target_project_title"] = target_p["title"]
+                    if not p_sat:
+                        active_blockers.append(pd_dict)
 
             defer_dt = parse_iso(row["defer_until"], tz=task_tz)
             if defer_dt is not None and defer_dt > now:
@@ -3827,29 +4116,25 @@ class HouseholdEngine:
             d_dict = self._row_to_dep(d)
             satisfied = self._is_dep_satisfied(conn, d, now, task_tz=task_tz)
             d_dict["is_satisfied"] = satisfied
-            if d_dict["dep_type"] == "task":
-                target_row = (
-                    conn.execute(
-                        "SELECT t.status, t.deleted_at, p.status AS project_status, p.title AS project_title "
-                        "FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?",
-                        (d_dict["target_task_id"],),
-                    ).fetchone()
-                    if d_dict.get("target_task_id")
-                    else None
-                )
-                if target_row is None:
-                    d_dict["target_status"] = "missing"
-                    d_dict["target_project_status"] = None
-                    d_dict["target_project_title"] = None
-                else:
-                    d_dict["target_status"] = (
-                        "trashed" if target_row["deleted_at"] is not None else target_row["status"]
-                    )
-                    d_dict["target_project_status"] = target_row["project_status"]
-                    d_dict["target_project_title"] = target_row["project_title"]
+            self._attach_dep_target_status(conn, d_dict)
             dependencies.append(d_dict)
             if not satisfied:
                 active_blockers.append(d_dict)
+
+        # Inherit pending project-level blockers onto every child task
+        if row["project_id"] is not None:
+            pdep_rows = conn.execute(
+                "SELECT * FROM dependencies WHERE project_id = ? ORDER BY created_at ASC",
+                (row["project_id"],),
+            ).fetchall()
+            for pd in pdep_rows:
+                pd_dict = self._row_to_dep(pd)
+                p_sat = self._is_dep_satisfied(conn, pd, now, task_tz=task_tz)
+                pd_dict["is_satisfied"] = p_sat
+                pd_dict["source"] = "project"
+                self._attach_dep_target_status(conn, pd_dict)
+                if not p_sat:
+                    active_blockers.append(pd_dict)
 
         defer_dt = parse_iso(row["defer_until"], tz=task_tz)
         is_deferred = defer_dt is not None and defer_dt > now
@@ -4117,11 +4402,14 @@ class HouseholdEngine:
         return out
 
     def _row_to_dep(self, row: sqlite3.Row) -> DependencyDict:
+        keys = row.keys()
         return {
             "id": row["id"],
             "task_id": row["task_id"],
+            "project_id": row["project_id"] if "project_id" in keys else None,
             "dep_type": row["dep_type"],
             "target_task_id": row["target_task_id"],
+            "target_project_id": row["target_project_id"] if "target_project_id" in keys else None,
             "unlock_at": row["unlock_at"],
             "description": row["description"],
             "source_query": row["source_query"],

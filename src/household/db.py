@@ -8,7 +8,7 @@ from pathlib import Path
 
 from household.config import get_db_path
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -53,9 +53,11 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 CREATE TABLE IF NOT EXISTS dependencies (
     id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
     dep_type TEXT NOT NULL,
     target_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    target_project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
     unlock_at TEXT,
     description TEXT NOT NULL DEFAULT '',
     source_query TEXT NOT NULL DEFAULT '',
@@ -118,7 +120,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_request_id
     ON tasks(json_extract(metadata, '$.client_request_id'))
     WHERE json_extract(metadata, '$.client_request_id') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_deps_task_id ON dependencies(task_id);
+CREATE INDEX IF NOT EXISTS idx_deps_project_id ON dependencies(project_id);
 CREATE INDEX IF NOT EXISTS idx_deps_target_task_id ON dependencies(target_task_id);
+CREATE INDEX IF NOT EXISTS idx_deps_target_project_id ON dependencies(target_project_id);
 CREATE INDEX IF NOT EXISTS idx_deps_type_status ON dependencies(dep_type, status);
 CREATE INDEX IF NOT EXISTS idx_activity_entity ON activity_log(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_push_scope ON push_subscriptions(scope);
@@ -179,11 +183,69 @@ def _migrate_v9_retire_cancelled_tasks(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_v10_project_blockers(conn: sqlite3.Connection) -> None:
+    """Rebuild `dependencies` so task_id is nullable and project_id / target_project_id exist."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(dependencies)").fetchall()}
+    if "project_id" in cols and "target_project_id" in cols:
+        return
+    conn.execute("PRAGMA foreign_keys = OFF;")
+    try:
+        conn.execute(
+            """
+            CREATE TABLE dependencies_new (
+                id TEXT PRIMARY KEY,
+                task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+                dep_type TEXT NOT NULL,
+                target_task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+                target_project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+                unlock_at TEXT,
+                description TEXT NOT NULL DEFAULT '',
+                source_query TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                satisfied_at TEXT,
+                satisfied_by TEXT NOT NULL DEFAULT '',
+                metadata TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO dependencies_new (
+                id, task_id, project_id, dep_type, target_task_id, target_project_id,
+                unlock_at, description, source_query, status, satisfied_at, satisfied_by,
+                metadata, created_at
+            )
+            SELECT
+                id, task_id, NULL, dep_type, target_task_id, NULL,
+                unlock_at, description, source_query, status, satisfied_at, satisfied_by,
+                metadata, created_at
+            FROM dependencies
+            """
+        )
+        conn.execute("DROP TABLE dependencies")
+        conn.execute("ALTER TABLE dependencies_new RENAME TO dependencies")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_deps_task_id ON dependencies(task_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_deps_project_id ON dependencies(project_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_deps_target_task_id ON dependencies(target_task_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_deps_target_project_id ON dependencies(target_project_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_deps_type_status ON dependencies(dep_type, status)")
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+
 def init_db(db_path: Path | str | None = None) -> Path:
     """Initialize database schema if needed and return the resolved path."""
     path = Path(db_path) if db_path is not None else get_db_path()
     conn = connect(path)
     try:
+        # Migrate legacy dependencies table BEFORE executescript tries creating idx_deps_project_id
+        has_deps = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='dependencies'"
+        ).fetchone()
+        if has_deps:
+            _migrate_v10_project_blockers(conn)
         conn.executescript(SCHEMA_SQL)
         with conn:
             row = conn.execute(
@@ -196,6 +258,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 _migrate_v8_retire_archived_projects(conn)
             if current_v < 9:
                 _migrate_v9_retire_cancelled_tasks(conn)
+            if current_v < 10:
+                _migrate_v10_project_blockers(conn)
             if current_v < SCHEMA_VERSION:
                 conn.execute(
                     "INSERT OR REPLACE INTO schema_migrations (version, applied_at) "

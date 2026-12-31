@@ -43,6 +43,8 @@ export interface Dependency {
   description: string;
   status: DependencyStatus | string;
   target_task_id?: string | null;
+  target_project_id?: string | null;
+  source?: string;
   unlock_at?: string | null;
   source_query?: string | null;
   satisfied_at?: string | null;
@@ -79,6 +81,9 @@ export interface Project {
   tasks?: Task[];
   open_task_count?: number;
   total_task_count?: number;
+  dependencies?: Dependency[];
+  blockers?: Dependency[];
+  is_blocked?: boolean;
   _queued?: boolean;
 }
 

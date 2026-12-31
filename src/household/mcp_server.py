@@ -452,20 +452,24 @@ def delete_task(task_id: str, actor: str = "Shared") -> dict[str, Any]:
 
 @mcp.tool()
 def add_dependency(
-    task_id: str,
-    dep_type: DependencyType,
+    task_id: str | None = None,
+    dep_type: DependencyType = "task",
+    project_id: str | None = None,
     target_task_id: str | None = None,
+    target_project_id: str | None = None,
     unlock_at: str | None = None,
     description: str = "",
     source_query: str = "",
     metadata: dict[str, Any] | None = None,
     actor: str = "openclaw",
 ) -> DependencyDict:
-    """Add a blocker to a task. dep_type can be 'task', 'date', 'email', 'external', or any custom string."""
+    """Add a blocker to a task (pass task_id) or project (pass project_id). dep_type can be 'task', 'project', 'date', 'email', or 'external'."""
     return _engine().add_dependency(
         task_id,
         dep_type,
+        project_id=project_id,
         target_task_id=target_task_id,
+        target_project_id=target_project_id,
         unlock_at=unlock_at,
         description=description,
         source_query=source_query,

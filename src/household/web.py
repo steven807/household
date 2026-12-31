@@ -230,6 +230,7 @@ class DependencyCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dep_type: DependencyType
     target_task_id: str | None = None
+    target_project_id: str | None = None
     unlock_at: str | None = None
     description: str = ""
     source_query: str = ""
@@ -1354,6 +1355,26 @@ def create_app(
                 task_id,
                 body.dep_type,
                 target_task_id=body.target_task_id,
+                target_project_id=body.target_project_id,
+                unlock_at=body.unlock_at,
+                description=body.description,
+                source_query=body.source_query,
+                metadata=body.metadata,
+                actor=body.actor,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/projects/{project_id}/dependencies", status_code=201)
+    def api_add_project_dependency(project_id: str, body: DependencyCreate) -> DependencyDict:
+        try:
+            return get_engine().add_project_dependency(
+                project_id,
+                body.dep_type,
+                target_task_id=body.target_task_id,
+                target_project_id=body.target_project_id,
                 unlock_at=body.unlock_at,
                 description=body.description,
                 source_query=body.source_query,

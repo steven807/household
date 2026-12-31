@@ -8,7 +8,7 @@ Priority = Literal["low", "medium", "high"]
 TaskPriority = Literal["low", "medium", "high", "inherit"]
 ProjectStatus = Literal["active", "list", "on_hold", "completed"]
 TaskStatus = Literal["todo", "in_progress", "on_hold", "done"]
-DependencyType = Literal["task", "date", "email", "external"]
+DependencyType = Literal["task", "project", "date", "email", "external"]
 DependencyStatus = Literal["pending", "satisfied", "waived"]
 ResolveDependencyStatus = Literal["satisfied", "waived"]
 CascadeMode = Literal["none", "matching", "all"]
@@ -32,11 +32,12 @@ class RecurrenceDict(TypedDict):
 
 class DependencyDict(TypedDict):
     id: str | None
-    task_id: str
+    task_id: str | None
     dep_type: str
     description: str
     status: str
     target_task_id: NotRequired[str | None]
+    target_project_id: NotRequired[str | None]
     unlock_at: NotRequired[str | None]
     source_query: NotRequired[str | None]
     satisfied_at: NotRequired[str | None]
@@ -76,6 +77,9 @@ class ProjectDict(TypedDict):
     tasks: NotRequired[list[TaskDict]]
     open_task_count: NotRequired[int]
     total_task_count: NotRequired[int]
+    dependencies: NotRequired[list[DependencyDict]]
+    blockers: NotRequired[list[DependencyDict]]
+    is_blocked: NotRequired[bool]
 
 
 class TaskDict(TypedDict):
