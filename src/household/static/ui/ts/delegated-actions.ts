@@ -3,10 +3,14 @@
 import {
   applyQuickAddTagSuggestion,
   completeTask,
+  deleteTagFromUI,
+  filterByTagFromManager,
   loadActivitySheet,
   loadNotificationsSheet,
   openHelpSheet,
+  openTagsSheet,
   purgeFromTrash,
+  renameTagFromUI,
   reopenTask,
   restoreFromTrash,
   setActiveUser,
@@ -142,6 +146,18 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
         (el.dataset.kind || "task") as "task" | "project",
         el.dataset.id || ""
       );
+      return;
+    case "open-tags-sheet":
+      openTagsSheet();
+      return;
+    case "filter-by-tag-manager":
+      filterByTagFromManager(el.dataset.tag || "");
+      return;
+    case "rename-tag":
+      renameTagFromUI(el.dataset.tag || "");
+      return;
+    case "delete-tag":
+      deleteTagFromUI(el.dataset.tag || "", numAttr(el, "total"));
       return;
     case "apply-quick-add-tag":
       applyQuickAddTagSuggestion(el.dataset.tag || "");

@@ -17,6 +17,7 @@ import {
   escapeHtml,
   idTag,
   normalizeTagSlug,
+  openTagView,
   renderGuideDocument,
   scopeBadge,
 } from "./format";
@@ -753,6 +754,152 @@ export function closeTrashSheet(): void {
   byId("trash-sheet").classList.remove("open");
 }
 
+interface ManagedTagRow {
+  tag: string;
+  count: number;
+  open_count: number;
+  done_count: number;
+  project_count: number;
+}
+
+let tagsSortMode: "count_desc" | "count_asc" | "alpha" = "count_desc";
+let tagsIncludeDone = false;
+
+export async function openTagsSheet(): Promise<void> {
+  closePrefsModal();
+  byId("tags-sheet").classList.add("open");
+  syncTagsSheetControls();
+  await loadTagsSheet();
+}
+
+export function closeTagsSheet(): void {
+  byId("tags-sheet").classList.remove("open");
+}
+
+function syncTagsSheetControls(): void {
+  maybeById("tags-sort-fewest")?.classList.toggle("active", tagsSortMode === "count_asc");
+  maybeById("tags-sort-most")?.classList.toggle("active", tagsSortMode === "count_desc");
+  maybeById("tags-sort-alpha")?.classList.toggle("active", tagsSortMode === "alpha");
+  const inc = maybeInputEl("tags-include-done");
+  if (inc) inc.checked = tagsIncludeDone;
+}
+
+export async function setTagsSort(sort: "count_desc" | "count_asc" | "alpha"): Promise<void> {
+  tagsSortMode = sort;
+  syncTagsSheetControls();
+  await loadTagsSheet();
+}
+
+export async function toggleTagsIncludeDone(checked: boolean): Promise<void> {
+  tagsIncludeDone = Boolean(checked);
+  syncTagsSheetControls();
+  await loadTagsSheet();
+}
+
+export async function loadTagsSheet(): Promise<void> {
+  const box = byId("tags-content");
+  box.innerHTML = `<div class="empty">Loading tags...</div>`;
+  try {
+    const qs = new URLSearchParams({
+      sort: tagsSortMode,
+      include_done: tagsIncludeDone ? "true" : "false",
+      include_shared: "true",
+    });
+    const rows = await api<ManagedTagRow[]>(`/api/tags?${qs.toString()}`);
+    if (!rows.length) {
+      box.innerHTML = `<div class="empty">No tags found.</div>`;
+      return;
+    }
+    box.innerHTML = rows
+      .map((r) => {
+        const parts: string[] = [];
+        if (r.open_count) parts.push(`${r.open_count} open`);
+        if (r.project_count) parts.push(`${r.project_count} proj`);
+        if (r.done_count && (tagsIncludeDone || (!r.open_count && !r.project_count))) {
+          parts.push(`${r.done_count} done`);
+        }
+        const meta = parts.length ? parts.join(" · ") : "0 uses";
+        const tagEsc = escapeHtml(r.tag);
+        return `
+          <div class="card">
+            <div class="card-main" style="cursor:pointer;" data-action="filter-by-tag-manager" data-tag="${tagEsc}">
+              <div class="card-title">#${tagEsc}</div>
+              <div class="meta-row">
+                <span class="pill${r.count === 1 ? " badge-warn" : ""}">${escapeHtml(meta)}</span>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="mini-btn" data-action="rename-tag" data-tag="${tagEsc}">Rename</button>
+              <button type="button" class="mini-btn" style="color:var(--danger);" data-action="delete-tag" data-tag="${tagEsc}" data-total="${r.open_count + r.done_count + r.project_count}" aria-label="Delete #${tagEsc}">×</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    box.innerHTML = `<div class="empty">Could not load tags: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+export function filterByTagFromManager(tag: string): void {
+  closeTagsSheet();
+  openTagView(tag);
+}
+
+export async function renameTagFromUI(oldTag: string): Promise<void> {
+  const input = window.prompt(`Rename or merge #${oldTag} to:`, oldTag);
+  if (input === null) return;
+  const trimmed = input.trim().replace(/^#+/, "");
+  if (!trimmed) return;
+  try {
+    const res = await api<{
+      old_tag: string;
+      new_tag: string;
+      updated_tasks: number;
+      updated_projects: number;
+      merged: boolean;
+    }>(`/api/tags/${encodeURIComponent(oldTag)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ new_tag: trimmed, actor: app.activeUser }),
+    });
+    const verb = res.merged ? "Merged" : "Renamed";
+    const total = res.updated_tasks + res.updated_projects;
+    toast(`${verb} #${res.old_tag} → #${res.new_tag} (${total} item${total === 1 ? "" : "s"})`);
+    if (app.filterState.tags.includes(res.old_tag)) {
+      app.filterState.tags = Array.from(
+        new Set(app.filterState.tags.map((t) => (t === res.old_tag ? res.new_tag : t)))
+      );
+    }
+    await refresh();
+    await loadTagsSheet();
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Error: ${err.message}`);
+  }
+}
+
+export async function deleteTagFromUI(tag: string, totalCount: number): Promise<void> {
+  const ok = window.confirm(
+    `Remove #${tag} from all ${totalCount || "matching"} non-deleted item${totalCount === 1 ? "" : "s"}?`
+  );
+  if (!ok) return;
+  try {
+    const res = await api<{ tag: string; updated_tasks: number; updated_projects: number }>(
+      `/api/tags/${encodeURIComponent(tag)}?actor=${encodeURIComponent(app.activeUser)}`,
+      { method: "DELETE" }
+    );
+    const total = res.updated_tasks + res.updated_projects;
+    toast(`Removed #${res.tag} from ${total} item${total === 1 ? "" : "s"}`);
+    app.filterState.tags = app.filterState.tags.filter((t) => t !== res.tag);
+    await refresh();
+    await loadTagsSheet();
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    toast(`Error: ${err.message}`);
+  }
+}
+
 function formatTrashDate(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -1229,11 +1376,28 @@ export function syncInlineQuickAdd(proj: Project | null): void {
   const form = maybeById("inline-quick-add-form");
   const inp = maybeInputEl("inline-quick-add");
   if (!form || !inp) return;
+  const activeTags = app.filterState.tags;
   if (proj && !app.filterState.includeDone && !app.filterState.blockedOnly && !proj._queued) {
     const prevProjId = form.dataset.projectId || "";
     form.dataset.projectId = proj.id;
-    inp.placeholder = `+ Add ${proj.status === "list" ? "item" : "task"} to ${proj.title} (#tag)...`;
+    const tagHint = activeTags.length ? ` ${activeTags.map((t) => `#${t}`).join(" ")}` : "";
+    inp.placeholder = `+ Add ${proj.status === "list" ? "item" : "task"} to ${proj.title}${tagHint} (#tag)...`;
     if (prevProjId !== proj.id) {
+      inp.value = "";
+      hideQuickAddTagPicker();
+    }
+    form.style.display = "";
+  } else if (
+    !proj &&
+    activeTags.length > 0 &&
+    !app.filterState.includeDone &&
+    !app.filterState.blockedOnly
+  ) {
+    const prevProjId = form.dataset.projectId || "";
+    form.dataset.projectId = "";
+    const tagHint = activeTags.map((t) => `#${t}`).join(" ");
+    inp.placeholder = `+ Add task with ${tagHint}...`;
+    if (prevProjId) {
       inp.value = "";
       hideQuickAddTagPicker();
     }
@@ -1250,7 +1414,7 @@ export async function submitInlineQuickAdd(): Promise<void> {
   const inp = maybeInputEl("inline-quick-add");
   if (!form || !inp) return;
   const projectId = form.dataset.projectId || "";
-  if (!projectId) return;
+  if (!projectId && !app.filterState.tags.length) return;
   const parsed = parseQuickAddInput(inp.value);
   const title = parsed.title;
   if (!title) {
@@ -1258,13 +1422,13 @@ export async function submitInlineQuickAdd(): Promise<void> {
     inp.focus();
     return;
   }
-  const scope = defaultScopeForProject(projectId);
+  const scope = projectId ? defaultScopeForProject(projectId) : app.activeUser || "Shared";
   const tags = Array.from(new Set([...app.filterState.tags, ...parsed.tags]));
   const payload = buildTaskCreatePayload({
     title,
-    projectId,
+    projectId: projectId || null,
     scope,
-    priority: "inherit",
+    priority: projectId ? "inherit" : "medium",
     tags: tags.length ? tags : undefined,
     actor: app.activeUser,
   });

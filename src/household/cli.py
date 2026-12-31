@@ -298,6 +298,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk_mode.add_argument("task_id")
     p_chk_mode.add_argument("mode", choices=["ordered", "unordered"])
 
+    # hh tag ...
+    p_tag = sub.add_parser("tag", help="List, rename/merge, or delete tags across non-deleted items")
+    tag_sub = p_tag.add_subparsers(dest="subcommand", required=True)
+    p_tag_list = tag_sub.add_parser("list", help="List tags with usage counts")
+    p_tag_list.add_argument("--scope", help="Optional member scope filter")
+    p_tag_list.add_argument("--include-done", action="store_true", help="Include tags that only appear on completed tasks")
+    p_tag_list.add_argument(
+        "--sort",
+        choices=["most", "fewest", "alpha"],
+        default="most",
+        help="Sort order: most (default), fewest, or alpha",
+    )
+    p_tag_rename = tag_sub.add_parser("rename", help="Rename (or merge) a tag across all non-deleted tasks and projects")
+    p_tag_rename.add_argument("old_tag")
+    p_tag_rename.add_argument("new_tag")
+    p_tag_del = tag_sub.add_parser("delete", help="Remove a tag from all non-deleted tasks and projects")
+    p_tag_del.add_argument("tag")
+
     # hh trash ...
     p_trash = sub.add_parser("trash", help="View, restore, or empty soft-deleted tasks and projects")
     trash_sub = p_trash.add_subparsers(dest="subcommand", required=True)
@@ -1138,6 +1156,51 @@ def main(argv: list[str] | None = None) -> int:
             if not items:
                 print("(empty checklist)")
             return 0
+
+        elif args.command == "tag":
+            if args.subcommand == "list":
+                sort_map = {"most": "count_desc", "fewest": "count_asc", "alpha": "alpha"}
+                res = engine.list_tags(
+                    scope=args.scope,
+                    include_shared=True,
+                    include_done=args.include_done,
+                    sort=sort_map[args.sort],
+                )
+                if args.json:
+                    _print_output(res, as_json=True)
+                    return 0
+                if not res:
+                    print("No tags found.")
+                    return 0
+                for item in res:
+                    parts = [f"{item['open_count']} open"]
+                    if item.get("done_count"):
+                        parts.append(f"{item['done_count']} done")
+                    if item.get("project_count"):
+                        parts.append(f"{item['project_count']} proj")
+                    print(f"  #{item['tag']} ({', '.join(parts)})")
+                return 0
+            elif args.subcommand == "rename":
+                res = engine.rename_tag(args.old_tag, args.new_tag, actor=args.actor)
+                if args.json:
+                    _print_output(res, as_json=True)
+                    return 0
+                verb = "Merged" if res["merged"] else "Renamed"
+                print(
+                    f"{verb} #{res['old_tag']} -> #{res['new_tag']} "
+                    f"({res['updated_tasks']} task(s), {res['updated_projects']} project(s))."
+                )
+                return 0
+            elif args.subcommand == "delete":
+                res = engine.delete_tag(args.tag, actor=args.actor)
+                if args.json:
+                    _print_output(res, as_json=True)
+                    return 0
+                print(
+                    f"Deleted #{res['tag']} from {res['updated_tasks']} task(s), "
+                    f"{res['updated_projects']} project(s)."
+                )
+                return 0
 
         elif args.command == "trash":
             if args.subcommand == "list":

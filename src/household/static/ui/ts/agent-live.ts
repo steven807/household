@@ -11,6 +11,7 @@ import {
   closeNotificationsSheet,
   closePrefsModal,
   closeQrModal,
+  closeTagsSheet,
   closeTrashSheet,
   refresh,
   setActiveUser,
@@ -439,6 +440,7 @@ const DISMISSIBLE_OVERLAYS: ReadonlyArray<{ id: string; close: () => void }> = [
   { id: "notifications-sheet", close: () => closeNotificationsSheet() },
   { id: "activity-sheet", close: () => closeActivitySheet() },
   { id: "trash-sheet", close: () => closeTrashSheet() },
+  { id: "tags-sheet", close: () => closeTagsSheet() },
 ];
 
 function getTopOpenOverlay(): { id: string; close: () => void } | null {

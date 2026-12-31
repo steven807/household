@@ -213,6 +213,34 @@ def delete_project(
 
 
 @mcp.tool()
+def list_tags(
+    scope: str | None = None,
+    include_shared: bool = True,
+    include_done: bool = False,
+    sort: str = "count_desc",
+) -> list[dict[str, Any]]:
+    """List normalized tags with open, done, and project counts. Sort: 'count_desc', 'count_asc' (fewest first), or 'alpha'."""
+    return _engine().list_tags(
+        scope=scope,
+        include_shared=include_shared,
+        include_done=include_done,
+        sort=sort,
+    )
+
+
+@mcp.tool()
+def rename_tag(old_tag: str, new_tag: str, actor: str = "Shared") -> dict[str, Any]:
+    """Rename (or merge if target exists) a tag across all non-deleted tasks and projects."""
+    return _engine().rename_tag(old_tag, new_tag, actor=actor)
+
+
+@mcp.tool()
+def delete_tag(tag: str, actor: str = "Shared") -> dict[str, Any]:
+    """Remove a tag from all non-deleted tasks and projects."""
+    return _engine().delete_tag(tag, actor=actor)
+
+
+@mcp.tool()
 def list_tasks(
     project_id: str | None = None,
     scope: str | None = None,

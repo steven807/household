@@ -2634,19 +2634,212 @@ class HouseholdEngine:
         scope: str | None = None,
         include_shared: bool = True,
         include_done: bool = False,
+        sort: str = "count_desc",
     ) -> list[dict[str, Any]]:
-        """Return unique normalized tags with task counts, sorted by count desc then alpha."""
+        """Return unique normalized tags with open, done, and project counts."""
         tasks = self.list_tasks(scope=scope, include_shared=include_shared)
-        counts: dict[str, int] = {}
+        projects = self.list_projects(scope=None)
+        if scope:
+            want_scope = scope.lower()
+            if include_shared and want_scope != "shared":
+                projects = [
+                    p
+                    for p in projects
+                    if p["scope"].lower() in (want_scope, "shared")
+                ]
+            else:
+                projects = [p for p in projects if p["scope"].lower() == want_scope]
+
+        open_counts: dict[str, int] = {}
+        done_counts: dict[str, int] = {}
+        proj_counts: dict[str, int] = {}
+
+        for p in projects:
+            p_tags = normalize_tags((p.get("metadata") or {}).get("tags"))
+            for slug in p_tags:
+                proj_counts[slug] = proj_counts.get(slug, 0) + 1
+
         for t in tasks:
-            if not include_done and t["status"] == "done":
-                continue
-            for slug in t.get("tags") or []:
-                counts[slug] = counts.get(slug, 0) + 1
-        return [
-            {"tag": slug, "count": cnt}
-            for slug, cnt in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-        ]
+            is_done = t["status"] == "done"
+            # Count raw task tags (not inherited project tags) so counts reflect direct usage
+            own_tags = normalize_tags((t.get("metadata") or {}).get("tags"))
+            target = done_counts if is_done else open_counts
+            for slug in own_tags:
+                target[slug] = target.get(slug, 0) + 1
+
+        all_slugs = set(open_counts) | set(proj_counts)
+        if include_done:
+            all_slugs |= set(done_counts)
+
+        items: list[dict[str, Any]] = []
+        for slug in all_slugs:
+            oc = open_counts.get(slug, 0)
+            dc = done_counts.get(slug, 0)
+            pc = proj_counts.get(slug, 0)
+            total = (oc + dc + pc) if include_done else (oc + pc)
+            items.append(
+                {
+                    "tag": slug,
+                    "count": total,
+                    "open_count": oc,
+                    "done_count": dc,
+                    "project_count": pc,
+                }
+            )
+
+        sort_key = (sort or "count_desc").strip().lower()
+        if sort_key in ("count_asc", "fewest"):
+            items.sort(key=lambda x: (x["count"], x["open_count"] + x["done_count"] + x["project_count"], x["tag"]))
+        elif sort_key in ("alpha", "name"):
+            items.sort(key=lambda x: x["tag"])
+        else:
+            items.sort(key=lambda x: (-x["count"], -(x["open_count"] + x["done_count"] + x["project_count"]), x["tag"]))
+        return items
+
+    def rename_tag(
+        self,
+        old_tag: str,
+        new_tag: str,
+        *,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Rename (or merge if target exists) a tag across all non-deleted tasks and projects."""
+        src = normalize_tag(old_tag)
+        dst = normalize_tag(new_tag)
+        if not src:
+            raise ValueError("Source tag is required.")
+        if not dst:
+            raise ValueError("New tag is required.")
+        if src == dst:
+            return {
+                "old_tag": src,
+                "new_tag": dst,
+                "updated_tasks": 0,
+                "updated_projects": 0,
+                "merged": False,
+            }
+
+        now_iso = utc_now_iso()
+        updated_tasks = 0
+        updated_projects = 0
+        merged = False
+
+        with self._write_conn() as conn:
+            for table in ("tasks", "projects"):
+                rows = conn.execute(
+                    f"SELECT id, metadata FROM {table} WHERE deleted_at IS NULL"
+                ).fetchall()
+                for row in rows:
+                    meta = _loads_json(row["metadata"])
+                    tags = normalize_tags(meta.get("tags"))
+                    if src not in tags:
+                        if dst in tags:
+                            merged = True
+                        continue
+                    if dst in tags:
+                        merged = True
+                    new_tags: list[str] = []
+                    seen: set[str] = set()
+                    for slug in tags:
+                        rep = dst if slug == src else slug
+                        if rep not in seen:
+                            seen.add(rep)
+                            new_tags.append(rep)
+                    if new_tags:
+                        meta["tags"] = new_tags
+                    else:
+                        meta.pop("tags", None)
+                    conn.execute(
+                        f"UPDATE {table} SET metadata = ?, updated_at = ? WHERE id = ?",
+                        (_dumps_json(meta), now_iso, row["id"]),
+                    )
+                    if table == "tasks":
+                        updated_tasks += 1
+                    else:
+                        updated_projects += 1
+
+            if updated_tasks or updated_projects:
+                self._log(
+                    conn,
+                    "system",
+                    "tags",
+                    "tag_renamed",
+                    actor=actor,
+                    details={
+                        "old_tag": src,
+                        "new_tag": dst,
+                        "updated_tasks": updated_tasks,
+                        "updated_projects": updated_projects,
+                        "merged": merged,
+                    },
+                )
+
+        return {
+            "old_tag": src,
+            "new_tag": dst,
+            "updated_tasks": updated_tasks,
+            "updated_projects": updated_projects,
+            "merged": merged,
+        }
+
+    def delete_tag(
+        self,
+        tag: str,
+        *,
+        actor: str = "Shared",
+    ) -> dict[str, Any]:
+        """Remove a tag from all non-deleted tasks and projects."""
+        src = normalize_tag(tag)
+        if not src:
+            raise ValueError("Tag is required.")
+
+        now_iso = utc_now_iso()
+        updated_tasks = 0
+        updated_projects = 0
+
+        with self._write_conn() as conn:
+            for table in ("tasks", "projects"):
+                rows = conn.execute(
+                    f"SELECT id, metadata FROM {table} WHERE deleted_at IS NULL"
+                ).fetchall()
+                for row in rows:
+                    meta = _loads_json(row["metadata"])
+                    tags = normalize_tags(meta.get("tags"))
+                    if src not in tags:
+                        continue
+                    new_tags = [slug for slug in tags if slug != src]
+                    if new_tags:
+                        meta["tags"] = new_tags
+                    else:
+                        meta.pop("tags", None)
+                    conn.execute(
+                        f"UPDATE {table} SET metadata = ?, updated_at = ? WHERE id = ?",
+                        (_dumps_json(meta), now_iso, row["id"]),
+                    )
+                    if table == "tasks":
+                        updated_tasks += 1
+                    else:
+                        updated_projects += 1
+
+            if updated_tasks or updated_projects:
+                self._log(
+                    conn,
+                    "system",
+                    "tags",
+                    "tag_deleted",
+                    actor=actor,
+                    details={
+                        "tag": src,
+                        "updated_tasks": updated_tasks,
+                        "updated_projects": updated_projects,
+                    },
+                )
+
+        return {
+            "tag": src,
+            "updated_tasks": updated_tasks,
+            "updated_projects": updated_projects,
+        }
 
     def next_actions(
         self,

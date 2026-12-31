@@ -1057,6 +1057,11 @@ export function syncFilterBarUI(
       showTags = combined.slice(0, 12);
     }
     if (showTags.length) {
+      const hiddenCount = hashTok === undefined ? Math.max(0, combined.length - showTags.length) : 0;
+      const moreBtn = hiddenCount
+        ? `<button type="button" class="tag-sug-btn" data-action="open-tags-sheet">+${hiddenCount} more</button>`
+        : "";
+      const manageBtn = `<button type="button" class="tag-sug-btn" data-action="open-tags-sheet" title="Open Tag Manager">Manage</button>`;
       picker.innerHTML =
         `<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Tags</span>` +
         showTags
@@ -1064,7 +1069,9 @@ export function syncFilterBarUI(
             const active = app.filterState.tags.includes(x.tag);
             return `<button type="button" class="tag-sug-btn${active ? " active" : ""}" data-action="toggle-tag-filter" data-tag="${escapeHtml(x.tag)}">#${escapeHtml(x.tag)} (${x.count})</button>`;
           })
-          .join("");
+          .join("") +
+        moreBtn +
+        manageBtn;
       picker.classList.add("open");
     } else {
       picker.classList.remove("open");

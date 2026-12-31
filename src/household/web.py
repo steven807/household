@@ -251,6 +251,12 @@ class AgentResetRequest(BaseModel):
     sender: str = "Shared"
 
 
+class TagRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    new_tag: str
+    actor: str = "Shared"
+
+
 class TimezoneUpdate(BaseModel):
     timezone: str
     scope: str | None = None
@@ -908,12 +914,31 @@ def create_app(
         scope: str | None = Query(default=None),
         include_shared: bool = Query(default=True),
         include_done: bool = Query(default=False),
+        sort: str = Query(default="count_desc"),
     ) -> list[dict[str, Any]]:
         return get_engine().list_tags(
             scope=scope,
             include_shared=include_shared,
             include_done=include_done,
+            sort=sort,
         )
+
+    @app.patch("/api/tags/{tag}")
+    def api_rename_tag(tag: str, body: TagRename) -> dict[str, Any]:
+        try:
+            return get_engine().rename_tag(tag, body.new_tag, actor=body.actor)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/tags/{tag}")
+    def api_delete_tag(
+        tag: str,
+        actor: str = Query(default="Shared"),
+    ) -> dict[str, Any]:
+        try:
+            return get_engine().delete_tag(tag, actor=actor)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/tasks")
     def api_list_tasks(

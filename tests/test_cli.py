@@ -476,3 +476,23 @@ def test_cli_task_list_no_project_filter(tmp_path: Path, capsys: object) -> None
     assert main(["--db", db, "--json", "task", "list", "--project", "none"]) == 0
     by_arg = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
     assert [t["id"] for t in by_arg] == [standalone["id"]]
+
+
+def test_cli_tag_list_rename_and_delete(tmp_path: Path, capsys: object) -> None:
+    db = str(tmp_path / "cli_tag_mgr.db")
+    assert main(["--db", db, "--json", "task", "add", "Pay rent", "--tag", "money"]) == 0
+    _ = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert main(["--db", db, "--json", "task", "add", "Review 401k", "--tag", "finance"]) == 0
+    _ = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+
+    assert main(["--db", db, "--json", "tag", "list", "--sort", "alpha"]) == 0
+    tags = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert [t["tag"] for t in tags] == ["finance", "money"]
+
+    assert main(["--db", db, "--json", "tag", "rename", "money", "finance"]) == 0
+    ren = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert ren["updated_tasks"] == 1
+
+    assert main(["--db", db, "--json", "tag", "delete", "finance"]) == 0
+    dele = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert dele["updated_tasks"] == 2

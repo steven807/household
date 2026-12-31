@@ -251,6 +251,16 @@
                 </span>
                 <span class="prefs-nav-chev" aria-hidden="true">›</span>
               </button>
+              <button type="button" class="prefs-nav-row" onclick="openTagsSheet()">
+                <span class="prefs-nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                </span>
+                <span class="prefs-nav-text">
+                  <span class="prefs-nav-title">Tags</span>
+                  <span class="prefs-nav-sub">Sort, rename, merge, or remove tags</span>
+                </span>
+                <span class="prefs-nav-chev" aria-hidden="true">›</span>
+              </button>
               <button type="button" class="prefs-nav-row" onclick="openQrModal()">
                 <span class="prefs-nav-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M19 14h2v2"/><path d="M14 19h2v2"/><path d="M19 19h2v2"/></svg>
@@ -429,6 +439,28 @@
     </div>
     <div class="scroll-area">
       <div id="trash-content" class="scroll-inner card-list"></div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Closeable Tag Manager Sheet -->
+  <div id="tags-sheet" class="chat-sheet" role="dialog" aria-label="Tags">
+    <div class="chat-header">
+      <h2 style="margin:0;font-size:17px;">Tags</h2>
+      <button class="primary-btn" type="button" onclick="closeTagsSheet()">Close</button>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--border);background:var(--surface);">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button id="tags-sort-fewest" type="button" class="pill" onclick="setTagsSort('count_asc')">Fewest</button>
+        <button id="tags-sort-most" type="button" class="pill active" onclick="setTagsSort('count_desc')">Most</button>
+        <button id="tags-sort-alpha" type="button" class="pill" onclick="setTagsSort('alpha')">A–Z</button>
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+        <input id="tags-include-done" type="checkbox" onchange="toggleTagsIncludeDone(this.checked)" />
+        Include done
+      </label>
+    </div>
+    <div class="scroll-area">
+      <div id="tags-content" class="scroll-inner card-list"></div>
     </div>
   </div>
 

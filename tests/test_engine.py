@@ -782,7 +782,7 @@ def test_task_tags_normalization_filtering_counts_and_export(
 
     # list_tags returns counts sorted by count desc then alpha
     counts = engine.list_tags(scope="Alice")
-    assert counts == [
+    assert [{"tag": c["tag"], "count": c["count"]} for c in counts] == [
         {"tag": "distribute", "count": 2},
         {"tag": "docs", "count": 1},
         {"tag": "public-release", "count": 1},
@@ -1232,3 +1232,40 @@ def test_migration_v9_retires_cancelled_tasks_to_trash(tmp_path: Path) -> None:
         assert conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"] == 9
     finally:
         conn.close()
+
+
+def test_tag_list_rename_merge_and_delete_across_all_non_deleted(engine: HouseholdEngine) -> None:
+    t1 = engine.create_task("Pay electric", scope="Shared", tags=["money", "bills"])
+    t2 = engine.create_task("Check budget", scope="Shared", tags=["money", "finance"])
+    t3 = engine.create_task("Old tax task", scope="Shared", tags=["legacy"])
+    engine.complete_task(t3["id"])
+    t_del = engine.create_task("Deleted task", scope="Shared", tags=["money"])
+    engine.delete_task(t_del["id"])
+
+    # Default list excludes done-only tags
+    open_tags = engine.list_tags(sort="count_asc")
+    assert {x["tag"] for x in open_tags} == {"bills", "finance", "money"}
+    assert open_tags[-1]["tag"] == "money"
+    assert open_tags[-1]["open_count"] == 2
+
+    # Including done exposes legacy tag
+    all_tags = engine.list_tags(include_done=True, sort="alpha")
+    assert [x["tag"] for x in all_tags] == ["bills", "finance", "legacy", "money"]
+
+    # Rename/merge money -> finance (t2 already has finance so deduplicates)
+    res = engine.rename_tag("#Money", "finance", actor="Alice")
+    assert res["merged"] is True
+    assert res["updated_tasks"] == 2
+    t1_after = engine.get_task(t1["id"])
+    t2_after = engine.get_task(t2["id"])
+    t_del_after = engine.get_task(t_del["id"], include_deleted=True)
+    assert t1_after is not None and t1_after["tags"] == ["finance", "bills"]
+    assert t2_after is not None and t2_after["tags"] == ["finance"]
+    # Deleted task untouched
+    assert t_del_after is not None and t_del_after["tags"] == ["money"]
+
+    # Delete legacy removes from completed task too
+    del_res = engine.delete_tag("legacy", actor="Alice")
+    assert del_res["updated_tasks"] == 1
+    t3_after = engine.get_task(t3["id"])
+    assert t3_after is not None and t3_after["tags"] == []

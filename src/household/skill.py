@@ -72,6 +72,14 @@ def build_skill_data() -> dict[str, Any]:
                 "update": "hh dep update <dep_id> [--description TEXT] [--query GMAIL_QUERY] [--until ISO]",
             },
         },
+        "tag": {
+            "summary": "List, rename/merge, or delete tags across all non-deleted tasks and projects",
+            "subcommands": {
+                "list": "hh tag list [--scope SCOPE] [--include-done] [--sort most|fewest|alpha]",
+                "rename": "hh tag rename <old_tag> <new_tag>",
+                "delete": "hh tag delete <tag>",
+            },
+        },
         "trash": {
             "summary": "View, restore, or purge soft-deleted tasks and projects",
             "subcommands": {
@@ -369,7 +377,9 @@ def build_http_skill_data(
         {"method": "POST", "path": "/api/tasks/{task_id}/dependencies", "summary": "Add blocker (`task`, `date`, or `email` when Gmail enabled)"},
         {"method": "PATCH", "path": "/api/dependencies/{dependency_id}", "summary": "Update blocker metadata or Gmail query"},
         {"method": "POST", "path": "/api/dependencies/{dependency_id}/resolve", "summary": "Resolve blocker (`satisfied` or `waived`)"},
-        {"method": "GET", "path": "/api/tags", "summary": "List tags with open-task counts"},
+        {"method": "GET", "path": "/api/tags", "summary": "List tags with open/done/project counts (`include_done`, `sort=count_desc|count_asc|alpha`)"},
+        {"method": "PATCH", "path": "/api/tags/{tag}", "summary": "Rename or merge a tag across all non-deleted tasks and projects"},
+        {"method": "DELETE", "path": "/api/tags/{tag}", "summary": "Remove a tag from all non-deleted tasks and projects"},
         {"method": "GET", "path": "/api/trash", "summary": "List soft-deleted projects and tasks"},
         {"method": "POST", "path": "/api/trash/empty", "summary": "Permanently purge Trash"},
         {"method": "GET", "path": "/api/activity", "summary": "Activity log"},

@@ -573,7 +573,11 @@ def test_task_tags_endpoints(tmp_path: Path) -> None:
     ).json()
     assert patched["tags"] == ["errand", "distribute"]
     tags2 = client.get("/api/tags").json()
-    assert tags2[0] == {"tag": "distribute", "count": 2}
+    assert tags2[0]["tag"] == "distribute"
+    assert tags2[0]["count"] == 2
+    assert tags2[0]["open_count"] == 2
+    assert tags2[0]["done_count"] == 0
+    assert tags2[0]["project_count"] == 0
 
 
 def test_configurable_members_and_scopes_api_and_notifications(
@@ -2047,3 +2051,24 @@ def test_api_list_tasks_no_project_filter(tmp_path: Path) -> None:
     none_res = client.get("/api/tasks?project_id=none")
     assert none_res.status_code == 200
     assert [t["id"] for t in none_res.json()] == [standalone["id"]]
+
+
+def test_api_tags_list_rename_and_delete(tmp_path: Path) -> None:
+    db_path = tmp_path / "tags.db"
+    client = TestClient(create_app(db_path=db_path))
+    client.post("/api/tasks", json={"title": "Buy bulbs", "tags": ["home", "errand"]})
+    client.post("/api/tasks", json={"title": "Done item", "tags": ["old"]})
+    done_t = client.get("/api/tasks?tag=old").json()[0]
+    client.post(f"/api/tasks/{done_t['id']}/complete", json={"actor": "Alice"})
+
+    res = client.get("/api/tags?sort=count_asc&include_done=true")
+    assert res.status_code == 200
+    assert {r["tag"] for r in res.json()} == {"home", "errand", "old"}
+
+    ren = client.patch("/api/tags/old", json={"new_tag": "archive", "actor": "Alice"})
+    assert ren.status_code == 200
+    assert ren.json()["updated_tasks"] == 1
+
+    dele = client.delete("/api/tags/archive?actor=Alice")
+    assert dele.status_code == 200
+    assert dele.json()["updated_tasks"] == 1
