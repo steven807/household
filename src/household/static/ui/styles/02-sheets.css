@@ -243,8 +243,10 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
+      gap: 6px;
+      flex: 1 1 100%;
+      min-width: 0;
+      max-width: 100%;
     }
     .filter-toggle-btn {
       border: 1px solid var(--border);
