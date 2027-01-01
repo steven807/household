@@ -5,7 +5,7 @@
 
 ## 1. Search & Context Hygiene (Do This First)
 - **Never read, glob, or grep:** `src/household/static/ui/dist/app.js` (~6,800-line compiled `esbuild` output — edit `ui/ts/*.ts` instead), `node_modules/`, `package-lock.json`, `uv.lock`, `data/`, or `exports/`. (`.rgignore` excludes these from `rg`.)
-- **Hotspot files — use targeted `rg` + line ranges, never full-file reads:** `engine.py` (2.5k), `monitor.py` (1.4k), `cli.py` (1.3k), `actions.ts` (1.2k), `web.py` (1.1k), `detail-modal.ts` (1k), `detail-tabs.ts` (880), `render.ts` (850), `01-base.css` (820), `02-sheets.css` (920).
+- **Hotspot files — use targeted `rg` + line ranges, never full-file reads:** `monitor.py` (1.4k), `cli.py` (1.3k), `actions.ts` (1.2k), `web.py` (1.1k), `detail-modal.ts` (1k), `detail-tabs.ts` (880), `render.ts` (850), `01-base.css` (820), `02-sheets.css` (920).
 
 ## 2. Docs Routing Table (Source of Truth)
 Read only the single doc that matches the task:
@@ -39,7 +39,7 @@ Read only the single doc that matches the task:
 - `src/household/config.py` — paths (`HOUSEHOLD_HOME`, `HOUSEHOLD_DB_PATH`, `HOUSEHOLD_AUTH_PATH`, `HOUSEHOLD_EXPORT_DIR`) and member/admin config.
 - `src/household/auth.py` — optional lightweight web auth (`data/web_auth.json`, `scrypt` + HMAC cookie, rate limiter, `--trust-tailnet`).
 - `src/household/db.py` — SQLite WAL connection, schema, `schema_migrations` (currently **v10**).
-- `src/household/engine.py` — `HouseholdEngine`: CRUD, `#tags`, checklists, Trash, stale-edit conflict checks, timezones, cycle detection, `next_actions()`, `complete_task()`, `move_project_scope()`.
+- `src/household/engine/` — `HouseholdEngine` package (`base.py`, `settings.py`, `enrichment.py`, `projects.py`, `tasks.py`, `dependencies.py`, `checklists.py`, `lifecycle.py`, `tags_trash.py`, `__init__.py`): CRUD, `#tags`, checklists, Trash, stale-edit conflict checks, timezones, cycle detection, `next_actions()`, `complete_task()`, `move_project_scope()`.
 - `src/household/types.py` — shared `TypedDict` models.
 - `src/household/exporter.py` — Markdown exporter (`exports/`).
 - `src/household/backup.py` — SQLite hot backups, `PRAGMA integrity_check`, rotation, restore.

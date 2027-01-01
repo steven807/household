@@ -57,7 +57,7 @@ flowchart TB
 
 ## 2. Core Components
 
-### Local State & Dependency Engine (`db.py`, `engine.py`, `engine_helpers.py`, `presence.py`, `auth.py`)
+### Local State & Dependency Engine (`db.py`, `engine/`, `engine_helpers.py`, `presence.py`, `auth.py`)
 - **Storage:** SQLite in WAL mode (`data/household.db`) with foreign keys and a 5s busy timeout so `hh-web`, `hh-mcp`, `hh` CLI, and the 15-minute cron monitor can safely read and write concurrently. Write paths that enforce optimistic concurrency or idempotency use `BEGIN IMMEDIATE` transactions, and a partial unique index (`idx_tasks_client_request_id` on `json_extract(metadata, '$.client_request_id')`) enforces idempotent offline task creation at the database layer.
 - **Modular Helpers:** Pure stateless helpers (timezones, date/recurrence math, tag/checklist normalization, priority rules) live in `engine_helpers.py`; place-based presence and Geofency webhook logic live in `presence.py`; optional web authentication lives in `auth.py`.
 - **Anti-Lock-In Schema:**
