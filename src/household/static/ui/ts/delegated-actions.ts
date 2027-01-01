@@ -51,6 +51,10 @@ import {
   toggleFilterShowLater,
   toggleGmailAuthDetails,
   toggleShowCompletedProjects,
+  openBrowseView,
+  setNextGroupMode,
+  setNextGroupsCollapsed,
+  toggleNextGroupCollapse,
 } from "./render";
 import { runToastAction } from "./state";
 
@@ -117,6 +121,18 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "toggle-show-completed-projects":
       toggleShowCompletedProjects();
+      return;
+    case "set-next-group":
+      setNextGroupMode(el.dataset.mode || "list");
+      return;
+    case "toggle-next-group-collapse":
+      toggleNextGroupCollapse(el.dataset.key || "");
+      return;
+    case "set-next-groups-collapsed":
+      setNextGroupsCollapsed(el.dataset.collapsed === "true");
+      return;
+    case "open-browse-view":
+      openBrowseView(el.dataset.view || "");
       return;
     case "open-cleanup-empty-projects":
       openCleanupEmptyProjectsConfirm(el.dataset.ids || "");

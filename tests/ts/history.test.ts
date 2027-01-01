@@ -94,10 +94,10 @@ describe("history.ts helpers", () => {
     assert.equal(isOverlaySentinel(null), false);
     assert.equal(isNavSnapshot({ hhNav: true, tab: "bogus", filter: emptyFilter() }), false);
 
-    const a = createNavSnapshot("projects", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
-    const b = createNavSnapshot("projects", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
-    const c = createNavSnapshot("projects", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "c"] });
-    const d = createNavSnapshot("lists", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
+    const a = createNavSnapshot("browse", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
+    const b = createNavSnapshot("browse", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
+    const c = createNavSnapshot("browse", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "c"] });
+    const d = createNavSnapshot("next", { ...emptyFilter(), open: true, projectId: "p-1", tags: ["a", "b"] });
 
     assert.equal(navSnapshotsEqual(a, b), true);
     assert.equal(navSnapshotsEqual(a, c), false);
@@ -139,8 +139,8 @@ describe("history.ts helpers", () => {
     controller.push();
     assert.equal(history.stack.length, 1);
 
-    // Switch to Projects tab
-    tab = "projects";
+    // Switch to Browse tab
+    tab = "browse";
     filter = emptyFilter();
     controller.push();
     assert.equal(history.stack.length, 2);
@@ -155,9 +155,9 @@ describe("history.ts helpers", () => {
     controller.replace();
     assert.equal(history.stack.length, 3);
 
-    // Back -> Projects tab
+    // Back -> Browse tab
     controller.handlePopState(history.back());
-    assert.equal(tab, "projects");
+    assert.equal(tab, "browse");
     assert.equal(filter.projectId, null);
     assert.equal(history.stack.length, 3);
 
@@ -166,13 +166,13 @@ describe("history.ts helpers", () => {
     assert.equal(tab, "next");
     assert.equal(history.stack.length, 3);
 
-    // Forward -> Projects tab
+    // Forward -> Browse tab
     controller.handlePopState(history.forward());
-    assert.equal(tab, "projects");
+    assert.equal(tab, "browse");
 
     // Forward -> Project p-42 with replaced search query
     controller.handlePopState(history.forward());
-    assert.equal(tab, "projects");
+    assert.equal(tab, "browse");
     assert.equal(filter.projectId, "p-42");
     assert.equal(filter.query, "paint");
     assert.equal(applied.length, 4);
@@ -180,7 +180,7 @@ describe("history.ts helpers", () => {
 
   it("coordinates overlay sentinels and avoids dead entries on direct navigation", () => {
     const history = new FakeHistory();
-    let tab: ActiveTab = "projects";
+    let tab: ActiveTab = "browse";
     let filter = emptyFilter();
     const overlays: string[] = [];
 
@@ -225,9 +225,9 @@ describe("history.ts helpers", () => {
     controller.push();
     assert.equal(history.stack.length, 2); // overwrote sentinel instead of stacking
 
-    // Single Back returns straight to Projects tab with no dead click
+    // Single Back returns straight to Browse tab with no dead click
     controller.handlePopState(history.back());
-    assert.equal(tab, "projects");
+    assert.equal(tab, "browse");
     assert.equal(filter.projectId, null);
   });
 
@@ -258,7 +258,7 @@ describe("history.ts helpers", () => {
     });
 
     controller.init();
-    tab = "projects";
+    tab = "browse";
     controller.push();
     assert.equal(history.stack.length, 2);
 
@@ -275,14 +275,14 @@ describe("history.ts helpers", () => {
 
     // Async popstate from popping the stale sentinel does not re-render or move tabs
     controller.handlePopState(history.state);
-    assert.equal(tab, "projects");
+    assert.equal(tab, "browse");
     assert.equal(appliedCount, 0);
 
     // One Back goes straight to Next; one Forward goes straight back to Projects
     controller.handlePopState(history.back());
     assert.equal(tab, "next");
     controller.handlePopState(history.forward());
-    assert.equal(tab, "projects");
+    assert.equal(tab, "browse");
   });
 
   it("queues a tab push if it happens while a stale sentinel back() is in flight", () => {
@@ -315,15 +315,15 @@ describe("history.ts helpers", () => {
     overlayOpen = false;
     controller.syncOverlaySentinel(); // triggers back() asynchronously
 
-    // User clicks Lists tab before popstate fires
-    tab = "lists";
+    // User clicks Browse tab before popstate fires
+    tab = "browse";
     controller.push();
 
     // Now the stale sentinel's popstate arrives
     controller.handlePopState(history.state);
     assert.equal(history.stack.length, 2);
     assert.equal(history.index, 1);
-    assert.equal(tab, "lists");
+    assert.equal(tab, "browse");
 
     // One Back returns straight to Next
     controller.handlePopState(history.back());

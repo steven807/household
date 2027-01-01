@@ -707,11 +707,9 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
     forcedKind ||
     (hasActiveFilter()
       ? "task"
-      : app.activeTab === "lists"
-        ? "list"
-        : app.activeTab === "projects"
-          ? "project"
-          : "task");
+      : app.activeTab === "browse"
+        ? "project"
+        : "task");
   const kind: "task" | "project" = uiKind === "project" || uiKind === "list" ? "project" : "task";
   detailState.target = { mode: "create", kind, id: null };
   byId("d-kind-wrap").style.display = "block";

@@ -6,7 +6,7 @@ export type ProjectStatus = "active" | "list" | "on_hold" | "completed";
 export type TaskStatus = "todo" | "in_progress" | "on_hold" | "done";
 export type DependencyType = "task" | "date" | "email" | "external";
 export type DependencyStatus = "pending" | "satisfied" | "waived";
-export type ActiveTab = "next" | "projects" | "lists";
+export type ActiveTab = "next" | "browse";
 export type DetailTabName = "notes" | "checklist" | "blockers" | "schedule";
 export type AgentStatus = "ok" | "error";
 

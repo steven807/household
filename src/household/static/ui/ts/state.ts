@@ -86,6 +86,7 @@ export const app = {
     "",
   activeTab: "next" as ActiveTab,
   compactMode: localStorage.getItem("hh_compact_mode") === "true",
+  nextGroupByProject: localStorage.getItem("hh_next_group") === "project",
   showIds: localStorage.getItem("hh_show_ids") === "true",
   placeShowAll: localStorage.getItem(PLACE_SHOW_ALL_KEY) === "true",
   personalOnly: localStorage.getItem(PERSONAL_ONLY_KEY) === "true",

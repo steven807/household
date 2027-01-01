@@ -27,7 +27,7 @@ interface HistoryLike {
   back?: () => void;
 }
 
-const VALID_TABS: ReadonlySet<string> = new Set(["next", "projects", "lists"]);
+const VALID_TABS: ReadonlySet<string> = new Set(["next", "browse"]);
 
 export function cloneFilterState(filter: FilterState): FilterState {
   return {

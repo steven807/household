@@ -791,6 +791,56 @@ export function render(): void {
               ? "Offline (no cached tasks here)."
               : "All clear! No unblocked tasks right now.",
       });
+    } else if (app.nextGroupByProject) {
+      // Group by project, ordered by each group's most urgent task (nextList is already
+      // urgency-sorted, so first appearance wins); tasks with no project go last.
+      type NextGroup = { key: string; projectId: string | null; title: string; scope?: string; items: Task[] };
+      const groups = new Map<string, NextGroup>();
+      for (const t of nextVisible) {
+        const key = t.project_id || NO_PROJECT_GROUP_KEY;
+        let g = groups.get(key);
+        if (!g) {
+          const proj = t.project_id ? projList.find((p) => p.id === t.project_id) : undefined;
+          g = {
+            key,
+            projectId: t.project_id || null,
+            title: t.project_id ? proj?.title || t.project_title || "Project" : "No project",
+            scope: proj?.scope,
+            items: [],
+          };
+          groups.set(key, g);
+        }
+        g.items.push(t);
+      }
+      const ordered = [...groups.values()].sort(
+        (a, b) => Number(a.key === NO_PROJECT_GROUP_KEY) - Number(b.key === NO_PROJECT_GROUP_KEY)
+      );
+      const allCollapsed = ordered.every((g) => nextCollapsedGroups.has(g.key));
+      const groupsHtml = ordered
+        .map((g) => {
+          const collapsed = nextCollapsedGroups.has(g.key);
+          const nDue = g.items.filter((t) => {
+            const diff = dueDayDiff(t.due_at);
+            return diff !== null && diff <= 0;
+          }).length;
+          const openBtn = g.projectId
+            ? `<button type="button" class="icon-btn next-group-open" data-action="open-project-tasks" data-id="${escapeHtml(g.projectId)}" aria-label="Open ${escapeHtml(g.title)}" title="Open project">›</button>`
+            : "";
+          return (
+            `<div class="next-group-header${collapsed ? " collapsed" : ""}">` +
+            `<button type="button" class="next-group-toggle" data-action="toggle-next-group-collapse" data-key="${escapeHtml(g.key)}" aria-expanded="${collapsed ? "false" : "true"}">` +
+            `<span class="next-group-caret" aria-hidden="true">${collapsed ? "▸" : "▾"}</span>` +
+            `<span class="next-group-title">${escapeHtml(g.title)}${g.projectId ? sharedTitleIcon(g.scope || "") : ""}</span>` +
+            (nDue ? `<span class="badge badge-warn">${nDue} due</span>` : "") +
+            `<span class="next-group-count">${g.items.length}</span>` +
+            `</button>` +
+            openBtn +
+            `</div>` +
+            (collapsed ? "" : g.items.map((t) => renderTaskCard(t, "next", { hideProject: true })).join(""))
+          );
+        })
+        .join("");
+      content.innerHTML = renderNextToolbar(allCollapsed) + groupsHtml;
     } else {
       const urgent: Task[] = [];
       const rest: Task[] = [];
@@ -803,7 +853,7 @@ export function render(): void {
         }
       }
       if (!urgent.length) {
-        content.innerHTML = nextVisible.map((t) => renderTaskCard(t, "next")).join("");
+        content.innerHTML = renderNextToolbar() + nextVisible.map((t) => renderTaskCard(t, "next")).join("");
       } else {
         urgent.sort((a, b) => (a.due_at || "").localeCompare(b.due_at || ""));
         const hasOverdue = urgent.some((t) => (dueDayDiff(t.due_at) ?? 0) < 0);
@@ -811,6 +861,7 @@ export function render(): void {
         const urgentTitle =
           hasOverdue && hasToday ? "Overdue & Due Today" : hasOverdue ? "Overdue" : "Due Today";
         content.innerHTML =
+          renderNextToolbar() +
           `<div class="proj-section-title overdue">${urgentTitle} (${urgent.length})</div>` +
           urgent.map((t) => renderTaskCard(t, "next")).join("") +
           (rest.length
@@ -820,21 +871,35 @@ export function render(): void {
       }
     }
   } else {
-    const isListTab = app.activeTab === "lists";
-    const hiddenSharedCount = app.personalOnly
-      ? projList.filter((p) => isSharedScope(p) && (isListTab ? p.status === "list" : p.status !== "list")).length
-      : 0;
-    syncScopeFilterBanner(hiddenSharedCount, isListTab ? "list" : "project");
+    // Browse: quick views, Lists, then Projects by status.
+    const hiddenSharedCount = app.personalOnly ? projList.filter((p) => isSharedScope(p)).length : 0;
+    syncScopeFilterBanner(hiddenSharedCount, "project");
     syncPlaceFilterBanner(0);
     const rawItems = projList.filter(matchScope);
     const allTasks = app.stateCache.allTasks || [];
-    const hasStandaloneOnHold =
-      !isListTab && allTasks.some((t) => !t.project_id && t.status === "on_hold" && matchScope(t));
+    const scopedOpen = [...nextList, ...blockedList].filter(matchScope);
+    const nUpcoming = scopedOpen.filter((t) => {
+      const diff = dueDayDiff(t.due_at);
+      return diff !== null && diff <= 7;
+    }).length;
+    const nBlocked = blockedList.filter(matchScope).length;
+    const nNoProject = scopedOpen.filter((t) => !t.project_id).length;
+    const viewTile = (view: string, label: string, count: number | null): string =>
+      `<button type="button" class="browse-view-btn" data-action="open-browse-view" data-view="${view}">` +
+      `<span class="browse-view-label">${label}</span>` +
+      (count !== null ? `<span class="browse-view-count">${count}</span>` : "") +
+      `</button>`;
+    const viewsHtml =
+      `<div class="browse-views">` +
+      viewTile("upcoming", "Upcoming", nUpcoming) +
+      viewTile("blocked", "Blocked", nBlocked) +
+      viewTile("no-project", "No project", nNoProject) +
+      viewTile("done", "Done", null) +
+      `</div>`;
+    const hasStandaloneOnHold = allTasks.some((t) => !t.project_id && t.status === "on_hold" && matchScope(t));
     if (!rawItems.length && !hasStandaloneOnHold) {
       content.innerHTML =
-        app.activeTab === "lists"
-          ? `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`
-          : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+        viewsHtml + `<div class="empty">No projects or lists yet. Tap <strong>+</strong> to create one.</div>`;
       return;
     }
     const items = sortProjects(rawItems, allTasks);
@@ -898,14 +963,6 @@ export function render(): void {
     const listProjs = items.filter((p) => p.status === "list");
     const onHoldProjs = items.filter((p) => p.status === "on_hold");
     const completedProjs = items.filter((p) => p.status === "completed");
-    if (app.activeTab === "lists") {
-      if (!listProjs.length) {
-        content.innerHTML = `<div class="empty">No lists yet — tap "+ Add" to create one for movies, books, restaurants, or gift ideas.</div>`;
-        return;
-      }
-      content.innerHTML = listProjs.map(renderProjectCard).join("");
-      return;
-    }
     const emptyActiveProjs = canFlagEmpty
       ? activeProjs.filter((p) => {
           if (p._queued) return false;
@@ -916,7 +973,12 @@ export function render(): void {
     const standaloneOnHoldTasks = allTasks.filter(
       (t) => !t.project_id && t.status === "on_hold" && matchScope(t)
     );
-    const sections: string[] = [];
+    const sections: string[] = [viewsHtml];
+    if (listProjs.length) {
+      sections.push(
+        `<div class="proj-section-title">Lists (${listProjs.length})</div>` + listProjs.map(renderProjectCard).join("")
+      );
+    }
     if (emptyActiveProjs.length) {
       const idsAttr = escapeHtml(emptyActiveProjs.map((p) => p.id).join(","));
       const bannerText =
@@ -929,9 +991,8 @@ export function render(): void {
     }
     if (activeProjs.length) {
       sections.push(
-        (blockedProjs.length || onHoldProjs.length || standaloneOnHoldTasks.length || completedProjs.length
-          ? `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>`
-          : "") + activeProjs.map(renderProjectCard).join("")
+        `<div class="proj-section-title">Active Projects (${activeProjs.length})</div>` +
+          activeProjs.map(renderProjectCard).join("")
       );
     }
     if (blockedProjs.length) {
@@ -960,9 +1021,7 @@ export function render(): void {
           (showCompletedProjects ? completedProjs.map(renderProjectCard).join("") : "")
       );
     }
-    content.innerHTML = sections.length
-      ? sections.join("")
-      : `<div class="empty">No projects yet. Tap "+ Add" to create one.</div>`;
+    content.innerHTML = sections.join("");
   }
 }
 
@@ -1463,7 +1522,7 @@ export function syncTabHighlights(): void {
       !app.filterState.includeDone &&
       app.filterState.query.trim() === "#"
     );
-  (["next", "projects", "lists"] as const).forEach((t) => {
+  (["next", "browse"] as const).forEach((t) => {
     const el = maybeById(`tab-${t}`);
     if (el) el.classList.toggle("active", !filtering && t === app.activeTab);
   });
@@ -1484,6 +1543,70 @@ export function openProjectTasks(projectId: string): void {
 }
 
 let showCompletedProjects = false;
+
+// ---- Next view: group-by-project mode ----
+const NEXT_GROUP_KEY = "hh_next_group";
+const NEXT_COLLAPSED_KEY = "hh_next_collapsed";
+const NO_PROJECT_GROUP_KEY = "__none__";
+const nextCollapsedGroups: Set<string> = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NEXT_COLLAPSED_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set<string>();
+  }
+})();
+
+function saveNextCollapsed(): void {
+  localStorage.setItem(NEXT_COLLAPSED_KEY, JSON.stringify([...nextCollapsedGroups]));
+}
+
+function renderNextToolbar(allCollapsed: boolean | null = null): string {
+  const grouped = app.nextGroupByProject;
+  return (
+    `<div class="next-toolbar">` +
+    `<div class="seg-toggle" role="group" aria-label="Next layout">` +
+    `<button type="button" class="seg-btn${grouped ? "" : " active"}" data-action="set-next-group" data-mode="list" aria-pressed="${grouped ? "false" : "true"}">List</button>` +
+    `<button type="button" class="seg-btn${grouped ? " active" : ""}" data-action="set-next-group" data-mode="project" aria-pressed="${grouped ? "true" : "false"}">By project</button>` +
+    `</div>` +
+    (grouped && allCollapsed !== null
+      ? `<button type="button" class="mini-btn" data-action="set-next-groups-collapsed" data-collapsed="${allCollapsed ? "false" : "true"}">${allCollapsed ? "Expand all" : "Collapse all"}</button>`
+      : "") +
+    `</div>`
+  );
+}
+
+export function setNextGroupMode(mode: string): void {
+  app.nextGroupByProject = mode === "project";
+  localStorage.setItem(NEXT_GROUP_KEY, app.nextGroupByProject ? "project" : "list");
+  render();
+}
+
+export function toggleNextGroupCollapse(key: string): void {
+  if (!key) return;
+  if (nextCollapsedGroups.has(key)) nextCollapsedGroups.delete(key);
+  else nextCollapsedGroups.add(key);
+  saveNextCollapsed();
+  render();
+}
+
+export function setNextGroupsCollapsed(collapsed: boolean): void {
+  nextCollapsedGroups.clear();
+  if (collapsed) {
+    for (const t of app.stateCache.nextActions || []) nextCollapsedGroups.add(t.project_id || NO_PROJECT_GROUP_KEY);
+  }
+  saveNextCollapsed();
+  render();
+}
+
+export function openBrowseView(view: string): void {
+  if (view === "upcoming") toggleFilterUpcoming();
+  else if (view === "blocked") toggleFilterBlocked();
+  else if (view === "done") toggleFilterDone();
+  else if (view === "no-project") toggleFilterNoProject();
+  const sa = maybeById("scroll-area");
+  if (sa) sa.scrollTop = 0;
+}
 
 export function toggleShowCompletedProjects(): void {
   showCompletedProjects = !showCompletedProjects;
