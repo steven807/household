@@ -546,6 +546,13 @@ export function render(): void {
     if (searchGroups.length) {
       const notes = (t.metadata && t.metadata.notes) || "";
       const blockerText = (t.blockers || []).map((b) => b.description || "").join(" ");
+      const checklistText =
+        t.metadata && Array.isArray(t.metadata.checklist)
+          ? t.metadata.checklist
+              .map((item) => (item && typeof item.text === "string" ? item.text : ""))
+              .filter(Boolean)
+              .join(" · ")
+          : "";
       const tagText = getTaskTags(t)
         .map((x) => `#${x}`)
         .join(" ");
@@ -556,6 +563,7 @@ export function render(): void {
         { text: t.project_title || "", weight: 45, isTitle: false },
         { text: t.description, weight: 50, isTitle: false },
         { text: notes, weight: 35, isTitle: false },
+        { text: checklistText, weight: 32, isTitle: false },
         { text: blockerText, weight: 30, isTitle: false },
       ]);
       if (!res) return false;
