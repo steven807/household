@@ -783,7 +783,9 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   const tagAddInp = maybeInputEl("d-tag-input");
   if (tagAddInp) tagAddInp.value = "";
   hideTagSuggestions();
-  inputEl("d-checklist-new").value = "";
+  const chkNew = textareaEl("d-checklist-new");
+  chkNew.value = "";
+  chkNew.style.height = "";
   renderDetailChecklist();
   setDetailTab("notes");
   updateDetailTabBadges();
@@ -928,7 +930,9 @@ export function openDetailModal(
     const tagEditInp = maybeInputEl("d-tag-input");
     if (tagEditInp) tagEditInp.value = "";
     hideTagSuggestions();
-    inputEl("d-checklist-new").value = "";
+    const chkEdit = textareaEl("d-checklist-new");
+    chkEdit.value = "";
+    chkEdit.style.height = "";
     renderDetailChecklist();
     updateDetailTabBadges();
 

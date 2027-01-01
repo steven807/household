@@ -8,7 +8,8 @@ import {
   buildDependencyUpdatePayload,
   buildTaskCreatePayload,
 } from "./payloads";
-import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, selectEl, textareaEl } from "./dom";
+import { byId, inputEl, maybeButtonEl, maybeById, maybeInputEl, maybeTextareaEl, selectEl, textareaEl } from "./dom";
+import { parseChecklistInput } from "./checklist-parser";
 import {
   blockerLabelHtml,
   blockerStateNoteHtml,
@@ -367,11 +368,11 @@ export function renderDetailChecklist(): void {
   document.querySelectorAll<HTMLButtonElement>("#d-checklist-mode-seg .detail-tab").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cmode === (detailState.checklistOrdered ? "ordered" : "unordered"));
   });
-  const newInp = maybeInputEl("d-checklist-new");
+  const newInp = maybeTextareaEl("d-checklist-new");
   if (newInp) {
     newInp.placeholder = detailState.checklistOrdered
-      ? "Add step(s), comma-separated..."
-      : "Add item(s), comma-separated...";
+      ? "Add step(s) or paste a list..."
+      : "Add item(s) or paste a list...";
   }
   const doneCount = detailState.checklist.filter((i) => i.done).length;
   const uncheckedCount = detailState.checklist.filter((i) => !i.done && i.text.trim()).length;
@@ -409,7 +410,7 @@ export function renderDetailChecklist(): void {
     }
   }
   if (!detailState.checklist.length) {
-    box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above to add one (or comma-separate several).</div>`;
+    box.innerHTML = `<div style="font-size:13px;color:var(--muted);padding:6px 0;">No checklist items yet. Type above, comma-separate, or paste a list.</div>`;
     return;
   }
   const indexed = detailState.checklist.map((item, idx) => ({ item, idx }));
@@ -522,14 +523,15 @@ export function moveChecklistItem(idx: number, delta: number): void {
 }
 
 export function addChecklistItem(): void {
-  const inp = inputEl("d-checklist-new");
-  const raw = inp.value.trim();
-  if (!raw) return;
-  const parts = raw
-    .split(/[,\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const inp = textareaEl("d-checklist-new");
+  const raw = inp.value;
+  const { items: parts, looksNumbered } = parseChecklistInput(raw);
+  if (!parts.length) return;
   const ops: ChecklistOp[] = [];
+  if (looksNumbered && detailState.checklist.length === 0 && !detailState.checklistOrdered) {
+    detailState.checklistOrdered = true;
+    ops.push({ op: "set_ordered", ordered: true });
+  }
   for (const text of parts) {
     const existing = detailState.checklist.find((i) => i.text.toLowerCase() === text.toLowerCase());
     if (existing) {
@@ -544,6 +546,7 @@ export function addChecklistItem(): void {
     }
   }
   inp.value = "";
+  inp.style.height = "";
   if (ops.length) {
     renderDetailChecklist();
     persistChecklistOps(ops);

@@ -689,9 +689,9 @@
               <button type="button" class="detail-tab active" data-cmode="unordered" onclick="toggleChecklistOrdered(false)">• Items</button>
               <button type="button" class="detail-tab" data-cmode="ordered" onclick="toggleChecklistOrdered(true)">1. Steps</button>
             </div>
-            <div style="display:flex;gap:6px;margin-bottom:12px;">
-              <input id="d-checklist-new" type="text" placeholder="Add item(s), comma-separated..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addChecklistItem(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
-              <button type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="addChecklistItem()">+ Add</button>
+            <div style="display:flex;gap:6px;margin-bottom:12px;align-items:flex-end;">
+              <textarea id="d-checklist-new" rows="1" placeholder="Add item(s) or paste a list..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" oninput="autoGrow(this, 160)" onkeydown="if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); addChecklistItem(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);resize:none;overflow-y:auto;font-family:inherit;line-height:1.35;"></textarea>
+              <button type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;min-height:40px;" onclick="addChecklistItem()">+ Add</button>
             </div>
             <div id="d-checklist-items" style="margin-bottom:8px;"></div>
             <div id="d-checklist-autosave-hint" style="display:none;font-size:11px;color:var(--muted);margin-bottom:4px;">Checklist changes save automatically.</div>
