@@ -42,6 +42,7 @@ from household.gmail_client import (
     should_ignore_email,
 )
 from household.notifications import NotificationService
+from household.warnings import gmail_auth_warning_key, resolve_warning_tasks
 
 
 class GmailSearcher(Protocol):
@@ -361,6 +362,13 @@ def check_email_blockers(
                     now_iso=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                     member=member_key,
                 )
+                if not dry_run:
+                    resolve_warning_tasks(
+                        engine,
+                        gmail_auth_warning_key(member_key),
+                        reason="Gmail access restored",
+                        actor="gmail-monitor",
+                    )
 
     return {
         "pending_email_blockers": len(pending),
@@ -1053,7 +1061,36 @@ def run_inbox_scan(
     )
 
     processed_ids = get_processed_email_ids(engine, target_member)
-    raw_messages = gmail.search_messages(query, max_results=max_results, include_body=True)
+    try:
+        raw_messages = gmail.search_messages(query, max_results=max_results, include_body=True)
+    except GmailAuthError as exc:
+        _maybe_send_gmail_auth_alert(
+            engine,
+            notifier,
+            error_message=str(exc),
+            alert_scope=target_member,
+            cooldown_hours=24.0,
+            now=now,
+            dry_run=dry_run,
+            member=target_member,
+        )
+        raise
+
+    last_auth = _last_gmail_auth_event(engine, member=target_member)
+    if last_auth is not None and last_auth[0] == "auth_alert_sent" and not dry_run:
+        _log_gmail_auth_event(
+            engine,
+            "auth_recovered",
+            now_iso=now_iso,
+            member=target_member,
+            details={"source": "inbox-scan"},
+        )
+        resolve_warning_tasks(
+            engine,
+            gmail_auth_warning_key(target_member),
+            reason="Gmail access restored",
+            actor="inbox-scan",
+        )
 
     skipped_processed = 0
     skipped_filtered: list[dict[str, str]] = []

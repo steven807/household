@@ -998,3 +998,42 @@ def test_reminder_monitor_clears_past_defer_dates(tmp_path: Path) -> None:
     assert eng.get_task(t_past["id"])["defer_until"] is None  # type: ignore[index]
     assert eng.get_project(p_past["id"])["defer_until"] is None  # type: ignore[index]
     assert eng.get_task(t_today["id"])["defer_until"] == "2026-12-31"  # type: ignore[index]
+
+
+def test_inbox_scan_sends_auth_alert_and_auto_resolves_warning_task(tmp_path: Path) -> None:
+    from household.monitor import run_inbox_scan
+    from household.warnings import list_active_warnings, track_warning_as_task
+
+    eng = HouseholdEngine(db_path=tmp_path / "inbox_warn.db")
+    gmail = _AuthFailingGmail(fail=True)
+    notifier = _FakeNotifier()
+    t0 = datetime(2026, 12, 31, 15, 30, tzinfo=timezone.utc)
+
+    with pytest.raises(GmailAuthError):
+        run_inbox_scan(eng, gmail, member="Alice", notifier=notifier, as_of=t0)  # type: ignore[arg-type]
+
+    assert len(notifier.sent) == 1
+    assert notifier.sent[0]["title"] == "Gmail Re-Auth Needed"
+    warnings = list_active_warnings(eng)
+    assert len(warnings) == 1
+    assert warnings[0]["key"] == "gmail_auth:alice"
+    assert warnings[0]["acknowledged"] is False
+
+    tracked = track_warning_as_task(eng, "gmail_auth:alice", actor="Alice")
+    assert tracked["created"] is True
+    task_id = tracked["task"]["id"]
+
+    # Recover via inbox scan -> logs auth_recovered and auto-completes linked task
+    gmail.fail = False
+    run_inbox_scan(
+        eng,
+        gmail,
+        member="Alice",
+        notifier=notifier,  # type: ignore[arg-type]
+        as_of=t0 + timedelta(hours=1),
+    )
+    assert list_active_warnings(eng) == []
+    task = eng.get_task(task_id)
+    assert task is not None
+    assert task["status"] == "done"
+    assert "Auto-resolved: Gmail access restored" in str((task.get("metadata") or {}).get("notes") or "")

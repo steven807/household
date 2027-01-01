@@ -130,42 +130,73 @@ export async function copyGmailAuthCmd(cmd: string): Promise<void> {
 export function renderGmailAuthBanner(): void {
   const banner = maybeById("gmail-auth-banner");
   const errors = app.stateCache.gmailAuthErrors || [];
+  const rawWarnings = app.stateCache.systemWarnings;
+  const warnings =
+    Array.isArray(rawWarnings) && rawWarnings.length > 0
+      ? rawWarnings
+      : errors.map((e) => ({
+          key: e.member && e.member !== "Household" ? `gmail_auth:${e.member.toLowerCase()}` : "gmail_auth",
+          kind: "gmail_auth",
+          severity: "warning",
+          member: e.member,
+          scope: e.member,
+          title: `Gmail disconnected (${e.member})`,
+          message:
+            (e.blocked_count || 0) > 0
+              ? `${e.blocked_count} email-blocked task${e.blocked_count === 1 ? "" : "s"} can't auto-unblock until reconnected.`
+              : "Email blocker checks can't run until reconnected.",
+          detail: e.error,
+          since: e.since,
+          blocked_count: e.blocked_count || 0,
+          command: e.member && e.member !== "Household" ? `hh gmail auth --member ${e.member}` : "hh gmail auth",
+          acknowledged: false,
+          task_id: null,
+          task_title: null,
+        }));
   if (banner) {
-    if (!errors.length) {
+    if (!warnings.length) {
+      banner.className = "gmail-auth-banner";
       banner.style.display = "none";
       banner.innerHTML = "";
     } else {
-      const names = errors.map((e) => e.member).join(", ");
-      const blockedCount = errors.reduce((max, e) => Math.max(max, e.blocked_count || 0), 0);
-      const impact =
-        blockedCount > 0
-          ? `${blockedCount} email-blocked task${blockedCount === 1 ? "" : "s"} can't auto-unblock until reconnected.`
-          : "Email blocker checks can't run until reconnected.";
-      const detailRows = errors
-        .map((e) => {
-          const cmd = e.member && e.member !== "Household" ? `hh gmail auth --member ${e.member}` : "hh gmail auth";
-          const safeCmdAttr = escapeHtml(cmd).replace(/'/g, "&#39;");
-          return `<div class="gmail-auth-cmd-row">
-            <span style="font-weight:600;">${escapeHtml(e.member)}:</span>
-            <code class="gmail-auth-cmd">${escapeHtml(cmd)}</code>
-            <button type="button" class="mini-btn" style="padding:3px 8px;font-size:11px;" data-action="copy-gmail-auth-cmd" data-cmd="${safeCmdAttr}">Copy</button>
-          </div>`;
+      const hasUnacked = warnings.some((w) => !w.acknowledged);
+      banner.className = hasUnacked ? "gmail-auth-banner" : "gmail-auth-banner is-compact";
+      const itemsHtml = warnings
+        .map((w) => {
+          const safeKey = escapeHtml(w.key);
+          const safeCmdAttr = escapeHtml(w.command || "").replace(/'/g, "&#39;");
+          const detailsBlock =
+            gmailAuthDetailsOpen && w.command
+              ? `<div class="gmail-auth-details">
+                  <div>Re-authorize on the Household server:</div>
+                  <div class="gmail-auth-cmd-row">
+                    <span style="font-weight:600;">${escapeHtml(w.member)}:</span>
+                    <code class="gmail-auth-cmd">${escapeHtml(w.command)}</code>
+                    <button type="button" class="mini-btn" style="padding:3px 8px;font-size:11px;" data-action="copy-gmail-auth-cmd" data-cmd="${safeCmdAttr}">Copy</button>
+                  </div>
+                </div>`
+              : "";
+          if (w.acknowledged) {
+            const safeTaskId = escapeHtml(w.task_id || "");
+            const trackedLabel = w.task_title ? `Tracked: ${w.task_title}` : "Tracked as task";
+            return `<div class="system-warning-pill-row">
+              <button type="button" class="system-warning-pill" data-action="open-warning-task" data-id="${safeTaskId}" title="${escapeHtml(w.message)}">
+                <span class="system-warning-pill-dot" aria-hidden="true"></span>
+                <span><strong>${escapeHtml(w.title)}</strong> · ${escapeHtml(trackedLabel)}</span>
+              </button>
+              <button type="button" class="mini-btn" style="padding:3px 8px;font-size:11px;white-space:nowrap;" data-action="toggle-gmail-auth-details">${gmailAuthDetailsOpen ? "Hide" : "How to fix"}</button>
+            </div>${detailsBlock}`;
+          }
+          return `<div class="gmail-auth-banner-row">
+            <span><strong>${escapeHtml(w.title)}</strong> — ${escapeHtml(w.message)}</span>
+            <div class="system-warning-actions">
+              <button type="button" class="mini-btn primary-warn-btn" style="padding:4px 9px;font-size:11px;white-space:nowrap;" data-action="track-system-warning" data-key="${safeKey}">Track as task</button>
+              <button type="button" class="mini-btn" style="padding:4px 9px;font-size:11px;white-space:nowrap;" data-action="toggle-gmail-auth-details">${gmailAuthDetailsOpen ? "Hide" : "How to fix"}</button>
+            </div>
+          </div>${detailsBlock}`;
         })
         .join("");
-      banner.innerHTML = `<div class="gmail-auth-banner-inner">
-        <div class="gmail-auth-banner-row">
-          <span><strong>Gmail disconnected (${escapeHtml(names)})</strong> — ${escapeHtml(impact)}</span>
-          <button type="button" class="mini-btn" style="padding:4px 9px;font-size:11px;white-space:nowrap;" data-action="toggle-gmail-auth-details">${gmailAuthDetailsOpen ? "Hide" : "How to fix"}</button>
-        </div>
-        ${
-          gmailAuthDetailsOpen
-            ? `<div class="gmail-auth-details">
-                <div>Re-authorize on the Household server:</div>
-                ${detailRows}
-              </div>`
-            : ""
-        }
-      </div>`;
+      banner.innerHTML = `<div class="gmail-auth-banner-inner">${itemsHtml}</div>`;
       banner.style.display = "block";
     }
   }

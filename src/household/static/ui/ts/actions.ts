@@ -63,13 +63,14 @@ let refreshSeq = 0;
 export async function refresh(): Promise<void> {
   const seq = ++refreshSeq;
   try {
-    const [projects, allTasks, presenceRows, gmailHealth] = await Promise.all([
+    const [projects, allTasks, presenceRows, gmailHealth, warningsResp] = await Promise.all([
       api<Project[]>("/api/projects"),
       api<Task[]>("/api/tasks"),
       api<PresenceEntry[]>("/api/presence").catch(() => null),
       isFeatureEnabled("gmail")
         ? api<{ errors?: GmailAuthErrorInfo[] }>("/api/gmail/health").catch(() => null)
         : Promise.resolve({ errors: [] }),
+      api<{ warnings?: import("./types").SystemWarningInfo[] }>("/api/warnings").catch(() => null),
     ]);
     if (seq !== refreshSeq) return;
     const { nextActions, blockedTasks, completedTasks } = deriveTaskLists(allTasks);
@@ -84,6 +85,10 @@ export async function refresh(): Promise<void> {
         gmailHealth !== null && Array.isArray(gmailHealth.errors)
           ? gmailHealth.errors
           : app.stateCache.gmailAuthErrors || [],
+      systemWarnings:
+        warningsResp !== null && Array.isArray(warningsResp.warnings)
+          ? warningsResp.warnings
+          : app.stateCache.systemWarnings || [],
       lastSyncedAt: new Date().toISOString(),
     };
     saveCache();
@@ -130,6 +135,22 @@ export async function syncAndRefresh(showFeedback = false): Promise<void> {
   }
   if (showFeedback) {
     toast(app.isOffline ? "Still offline — server unreachable" : "Refreshed");
+  }
+}
+
+export async function trackWarningAsTask(warningKey: string): Promise<void> {
+  if (!warningKey) return;
+  try {
+    const actor = encodeURIComponent(app.activeUser || "system-warning");
+    const res = await api<{ created?: boolean; task?: { id?: string; title?: string } }>(
+      `/api/warnings/${encodeURIComponent(warningKey)}/track?actor=${actor}`,
+      { method: "POST" }
+    );
+    await refresh();
+    const title = res?.task?.title || "Task";
+    toast(res?.created ? `Tracked as task: ${title}` : `Already tracked: ${title}`);
+  } catch (err) {
+    toast(`Could not track warning: ${(err as Error).message}`);
   }
 }
 

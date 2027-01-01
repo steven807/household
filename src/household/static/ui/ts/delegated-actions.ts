@@ -16,6 +16,7 @@ import {
   setActiveUser,
   setHelpTab,
   setManualPresence,
+  trackWarningAsTask,
 } from "./actions";
 import {
   openCleanupEmptyProjectsConfirm,
@@ -231,6 +232,16 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "copy-gmail-auth-cmd":
       void copyGmailAuthCmd(el.dataset.cmd || "");
+      return;
+    case "track-system-warning":
+      void trackWarningAsTask(el.dataset.key || "");
+      return;
+    case "open-warning-task":
+      if (el.dataset.id) {
+        openDetailModal("task", el.dataset.id);
+      } else {
+        toggleGmailAuthDetails();
+      }
       return;
     default:
       return;

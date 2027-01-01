@@ -1419,25 +1419,18 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     def _gmail_auth_entity_id(member: str | None) -> str:
-        return f"gmail_auth:{member.lower()}" if member else "gmail_auth"
+        from household.warnings import gmail_auth_warning_key
+
+        return gmail_auth_warning_key(member)
 
     def _latest_gmail_auth_row(member: str | None) -> tuple[str, str, str] | None:
-        from household.db import connect
+        from household.warnings import latest_gmail_auth_row
 
-        entity_id = _gmail_auth_entity_id(member)
-        with connect(get_engine().db_path) as conn:
-            row = conn.execute(
-                "SELECT action, details, created_at FROM activity_log "
-                "WHERE entity_type = 'system' AND entity_id = ? "
-                "ORDER BY id DESC LIMIT 1",
-                (entity_id,),
-            ).fetchone()
-        if not row:
-            return None
-        return str(row["action"]), str(row["details"] or "{}"), str(row["created_at"] or "")
+        return latest_gmail_auth_row(get_engine(), member)
 
     def _record_gmail_auth_status(member: str | None, *, ok: bool, error: str | None = None) -> None:
         from household.db import connect
+        from household.warnings import resolve_warning_tasks
 
         last = _latest_gmail_auth_row(member)
         last_action = last[0] if last else None
@@ -1452,49 +1445,57 @@ def create_app(
             action = "auth_alert_sent"
             details = {"error": error or "Gmail OAuth failed", "source": "test-query"}
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        entity_id = _gmail_auth_entity_id(member)
         with connect(get_engine().db_path) as conn:
             conn.execute(
                 "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
                 "VALUES ('system', ?, ?, 'gmail-web', ?, ?)",
-                (_gmail_auth_entity_id(member), action, json.dumps(details, sort_keys=True), now_iso),
+                (entity_id, action, json.dumps(details, sort_keys=True), now_iso),
             )
+        if ok:
+            resolve_warning_tasks(
+                get_engine(),
+                entity_id,
+                reason="Gmail access restored",
+                actor="gmail-web",
+            )
+
+    @app.get("/api/warnings")
+    def api_list_warnings() -> dict[str, Any]:
+        """Return currently active system warnings (no external API calls)."""
+        from household.warnings import list_active_warnings
+
+        return {"warnings": list_active_warnings(get_engine())}
+
+    @app.post("/api/warnings/{warning_key:path}/track")
+    def api_track_warning(warning_key: str, actor: str | None = Query(default=None)) -> dict[str, Any]:
+        """Acknowledge an active system warning by creating or returning its linked task."""
+        from household.warnings import track_warning_as_task
+
+        try:
+            return track_warning_as_task(
+                get_engine(),
+                warning_key,
+                actor=(actor or "").strip() or "system-warning",
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/gmail/health")
     def api_gmail_health() -> dict[str, Any]:
         """Return persistent Gmail OAuth failure alerts derived from activity_log (no Gmail API calls)."""
-        from household.config import get_members
+        from household.warnings import list_active_warnings
 
-        members = get_members()
-        errors: list[dict[str, Any]] = []
-        blocked_count = 0
-        for task in get_engine().list_tasks():
-            if task.get("status") not in ("todo", "in_progress", "on_hold"):
-                continue
-            blockers = task.get("blockers") or []
-            if any(b.get("dep_type") == "email" and b.get("status") == "pending" for b in blockers):
-                blocked_count += 1
-        seen_members: set[str] = set()
-        candidates: list[str | None] = list(members) if members else [None]
-        for member in candidates:
-            key = (member or "").lower()
-            if key in seen_members:
-                continue
-            seen_members.add(key)
-            last = _latest_gmail_auth_row(member)
-            if not last or last[0] != "auth_alert_sent":
-                continue
-            try:
-                details = json.loads(last[1])
-            except Exception:
-                details = {}
-            errors.append(
-                {
-                    "member": member or "Household",
-                    "error": str(details.get("error") or "Gmail OAuth token expired or revoked."),
-                    "since": last[2],
-                    "blocked_count": blocked_count,
-                }
-            )
+        errors = [
+            {
+                "member": w["member"],
+                "error": w["detail"],
+                "since": w["since"],
+                "blocked_count": w["blocked_count"],
+            }
+            for w in list_active_warnings(get_engine())
+            if w["kind"] == "gmail_auth"
+        ]
         return {"errors": errors}
 
     @app.get("/api/gmail/test-query")

@@ -223,6 +223,23 @@ export interface GmailAuthErrorInfo {
   blocked_count: number;
 }
 
+export interface SystemWarningInfo {
+  key: string;
+  kind: string;
+  severity: "warning" | "error" | string;
+  member: string;
+  scope: string;
+  title: string;
+  message: string;
+  detail: string;
+  since: string;
+  blocked_count: number;
+  command: string;
+  acknowledged: boolean;
+  task_id: string | null;
+  task_title: string | null;
+}
+
 export interface StateCache {
   projects: Project[];
   allTasks: Task[];
@@ -231,6 +248,7 @@ export interface StateCache {
   completedTasks: Task[];
   presence?: PresenceEntry[];
   gmailAuthErrors?: GmailAuthErrorInfo[];
+  systemWarnings?: SystemWarningInfo[];
   lastSyncedAt: string | null;
 }
 

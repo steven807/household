@@ -2095,3 +2095,66 @@ def test_api_project_dependencies_endpoint(tmp_path: Path) -> None:
         json={"status": "completed", "actor": "Alice"},
     )
     assert {t["id"]: t for t in client.get("/api/tasks").json()}[c2["id"]]["is_actionable"] is True
+
+
+def test_system_warnings_track_and_auto_resolve(tmp_path: Path) -> None:
+    import json
+
+    from household.db import connect
+    from household.engine import HouseholdEngine
+    from household.warnings import resolve_warning_tasks
+
+    db_path = tmp_path / "warnings.db"
+    client = TestClient(create_app(db_path=db_path))
+
+    assert client.get("/api/warnings").json() == {"warnings": []}
+    assert client.post("/api/warnings/gmail_auth:alice/track").status_code == 404
+
+    with connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+            "VALUES ('system', 'gmail_auth:alice', 'auth_alert_sent', 'gmail-monitor', ?, '2026-12-31T15:30:00Z')",
+            (json.dumps({"error": "invalid_grant: Token expired"}),),
+        )
+
+    w_resp = client.get("/api/warnings")
+    assert w_resp.status_code == 200
+    warnings = w_resp.json()["warnings"]
+    assert len(warnings) == 1
+    assert warnings[0]["key"] == "gmail_auth:alice"
+    assert warnings[0]["acknowledged"] is False
+    assert warnings[0]["task_id"] is None
+
+    # Track as task (creates once)
+    t1 = client.post("/api/warnings/gmail_auth:alice/track?actor=Alice")
+    assert t1.status_code == 200
+    body1 = t1.json()
+    assert body1["created"] is True
+    assert body1["warning"]["acknowledged"] is True
+    task_id = body1["task"]["id"]
+    assert body1["task"]["tags"] == ["system"]
+
+    # Second track call is idempotent
+    t2 = client.post("/api/warnings/gmail_auth:alice/track?actor=Alice")
+    assert t2.status_code == 200
+    assert t2.json()["created"] is False
+    assert t2.json()["task"]["id"] == task_id
+
+    # GET /api/warnings reflects acknowledged state
+    w_acked = client.get("/api/warnings").json()["warnings"]
+    assert len(w_acked) == 1
+    assert w_acked[0]["acknowledged"] is True
+    assert w_acked[0]["task_id"] == task_id
+
+    # Recovery clears warning and auto-completes linked task
+    eng = HouseholdEngine(db_path=db_path)
+    with connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO activity_log (entity_type, entity_id, action, actor, details, created_at) "
+            "VALUES ('system', 'gmail_auth:alice', 'auth_recovered', 'gmail-web', '{}', '2026-12-31T16:00:00Z')"
+        )
+    resolved = resolve_warning_tasks(eng, "gmail_auth:alice", reason="Gmail access restored")
+    assert len(resolved) == 1
+    assert resolved[0]["task"] is not None
+    assert resolved[0]["task"]["status"] == "done"
+    assert client.get("/api/warnings").json() == {"warnings": []}
