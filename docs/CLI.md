@@ -17,21 +17,13 @@ Run directly from the repository virtual environment (or add `<repo>/.venv/bin` 
 docker compose exec household hh next
 ```
 
-### Docker Compose — Full Stack (`deploy/docker-compose.nas.yml`)
+### Docker Compose — Full Stack (`deploy/docker-compose.yml`)
 ```sh
-docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next
+docker compose --env-file .env -f deploy/docker-compose.yml exec household hh next
 ```
-- **Synology DSM:** `/var/run/docker.sock` is owned by `root`, so prefix with `sudo /usr/local/bin/docker`:
-  ```sh
-  sudo /usr/local/bin/docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household hh next
-  ```
 - **Handy shell alias** (add to `~/.bashrc`, `~/.zshrc`, or `~/.profile`):
   ```sh
-  # Linux / macOS Docker:
-  alias hh='docker compose --env-file ~/household/.env -f ~/household/deploy/docker-compose.nas.yml exec household hh'
-
-  # Synology DSM (replace <container> with the household container name from `sudo /usr/local/bin/docker ps`):
-  alias hh='sudo /usr/local/bin/docker exec -i <container> hh'
+  alias hh='docker compose --env-file ~/household/.env -f ~/household/deploy/docker-compose.yml exec household hh'
   ```
 
 *(Inside Docker, `HOUSEHOLD_HOME=/data` is already configured, so `hh` automatically uses the live database at `/data/data/household.db` without needing `--db`.)*

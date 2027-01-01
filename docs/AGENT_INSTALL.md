@@ -51,7 +51,7 @@ Household itself is **completely model-agnostic** — it only speaks standard MC
    openclaw gateway restart
    ```
 
-### Option B: Switch models in Docker (`deploy/docker-compose.nas.yml`)
+### Option B: Switch models in Docker (`deploy/docker-compose.yml`)
 1. After first boot creates `openclaw-state/openclaw.json`, edit `openclaw-state/openclaw.json` to change `agents.defaults.model.primary`, `agents.defaults.models`, and `agents.defaults.modelPolicy.allow` to your preferred provider (e.g. `anthropic/*` or `openai/*`).
 2. **Important Docker limitation:** `deploy/docker-entrypoint-full.sh` only starts the OpenClaw gateway when `GEMINI_API_KEY` is non-empty, and overwrites `openclaw-state/.env` with `GEMINI_API_KEY=...` on every container start. For non-Gemini providers in Docker, either use Option C (direct MCP / external OpenClaw gateway) or customize `deploy/docker-entrypoint-full.sh` to load your provider key instead of overwriting `.env`.
 

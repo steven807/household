@@ -1,11 +1,11 @@
-# Full-stack Docker Compose for Synology NAS / self-hosted Docker hosts:
+# Full-stack Docker Compose for self-hosted Docker hosts:
 #   - tailscale:  Dedicated Tailscale HTTPS sidecar (https://<TS_HOSTNAME>.<tailnet>.ts.net)
 #   - household:  hh-web + PWA + minimal OpenClaw Agent (cloud Gemini + hh-mcp)
 #   - scheduler:  Zero-LLM reminders, Morning Briefing, email blocker monitor, & daily SQLite backups
 #
 # Quick start:
-#   1. Copy deploy/env.nas.example -> .env and fill in TS_AUTHKEY, TS_HOSTNAME, GEMINI_API_KEY
-#   2. docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d --build
+#   1. Copy deploy/env.example -> .env and fill in TS_AUTHKEY, TS_HOSTNAME, GEMINI_API_KEY
+#   2. docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
 
 services:
   tailscale:
@@ -41,7 +41,7 @@ services:
       OPENCLAW_MODEL: "${OPENCLAW_MODEL:-google/gemini-4-hydrogen}"
       OPENCLAW_FALLBACK_MODEL: "${OPENCLAW_FALLBACK_MODEL:-google/gemini-4-neon}"
     volumes:
-      - ../nas-data:/data
+      - ../docker-data:/data
       - ../openclaw-state:/home/household/.openclaw
       - ../src/household/static:/usr/local/lib/python3.13/site-packages/household/static:ro
       - ../docs:/app/docs:ro
@@ -71,7 +71,7 @@ services:
       HOUSEHOLD_INBOX_SCAN_MEMBER: "${HOUSEHOLD_INBOX_SCAN_MEMBER:-}"
       HOUSEHOLD_INBOX_SCAN_TIME: "${HOUSEHOLD_INBOX_SCAN_TIME:-07:30}"
     volumes:
-      - ../nas-data:/data
+      - ../docker-data:/data
       - ../openclaw-state:/home/household/.openclaw
     mem_limit: 256m
     restart: unless-stopped

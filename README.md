@@ -4,7 +4,7 @@
 
 > **Note:** This entire application — code, tests, UI, and documentation — was written by AI (specifically **Gemini 4 Helium/Neon**) under human direction.
 
-A self-hosted, local-first task manager and dependency engine for a 1..N-member household—with optional AI agent support ([OpenClaw](https://github.com/openclaw/openclaw) MCP or external agents via REST API) and strictly read-only Gmail blocker monitoring. Your data stays in a single local SQLite database on your own Linux, macOS, or Docker/NAS host, exposed over your private [Tailscale](https://tailscale.com/) network to a zero-CDN Progressive Web App (PWA).
+A self-hosted, local-first task manager and dependency engine for a 1..N-member household—with optional AI agent support ([OpenClaw](https://github.com/openclaw/openclaw) MCP or external agents via REST API) and strictly read-only Gmail blocker monitoring. Your data stays in a single local SQLite database on your own Linux, macOS, or Docker host, exposed over your private [Tailscale](https://tailscale.com/) network to a zero-CDN Progressive Web App (PWA).
 
 ## Highlights
 
@@ -48,12 +48,12 @@ tailscale serve --bg 8787
 
 - **[Overview](docs/OVERVIEW.md)** — design philosophy, core capabilities, and intentional trade-offs.
 - **[Architecture](docs/ARCHITECTURE.md)** — system diagram, SQLite schema, security/privacy model, and background monitors.
-- **[Installation Hub & Gotchas](docs/INSTALL.md)** — choose between **[Docker / NAS](docs/INSTALL-DOCKER.md)** and **[Native Linux / macOS](docs/INSTALL-NATIVE.md)**, plus shared phone PWA, read-only Gmail, and production guardrails.
+- **[Installation Hub & Gotchas](docs/INSTALL.md)** — choose between **[Docker](docs/INSTALL-DOCKER.md)** and **[Native Linux / macOS](docs/INSTALL-NATIVE.md)**, plus shared phone PWA, read-only Gmail, and production guardrails.
 - **[Phone Setup Guide (iOS & Android)](docs/PHONE_SETUP.md)** — 2-minute Home Screen PWA + Tailscale + push notification guide for household members.
 - **[Walkthroughs](docs/WALKTHROUGHS.md)** — step-by-step hands-on guides from first launch through dependencies, checklists, lists, scheduling, and the AI agent.
 - **[User Guide](docs/USER_GUIDE.md)** — complete reference to the web and mobile app.
 - **[Power User Guide](docs/POWER_USER.md)** — practical shortcuts, workflows, and CLI/automation tips.
-- **[CLI Guide (`hh`)](docs/CLI.md)** — everyday task/project/dependency commands, Docker/Synology invocation, backups, and monitors.
+- **[CLI Guide (`hh`)](docs/CLI.md)** — everyday task/project/dependency commands, Docker invocation, backups, and monitors.
 - **[Administration & Ops Guide](docs/ADMIN.md)** — backups & safe restore, upgrades, managing members/timezones, logs, key rotation, and host migration.
 - **[AI Agent Guide](docs/AGENT.md)** — everyday uses, zero-LLM vs. AI automation, and privacy/safety tips (also browsable in-app).
 - **[AI Agent Installation & Configuration](docs/AGENT_INSTALL.md)** — connecting an existing OpenClaw install, using non-Gemini models (Claude, OpenAI, Ollama, or direct MCP), and customizing tool profiles.

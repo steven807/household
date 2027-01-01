@@ -11,7 +11,7 @@ Many individual features here exist somewhere else—Apple Reminders has shared 
 - **Real Dependency Graphs & Automatic Unblocking:** Tasks can wait on *other tasks* (within or across projects, with cycle protection), future dates, or incoming emails. The main **Next** screen hides everything that's blocked so you only see what you can actually act on right now—while **Browse → Blocked** shows everything that's waiting and why, so nothing disappears into a black hole. Completing a prerequisite or receiving an expected email automatically unlocks downstream tasks and alerts the right phone.
 - **Transitive Due-Date & Priority Awareness:** If Task A blocks Task B, which blocks Task C (high priority or due Dec 1), the engine walks the entire chain and flags if A or B has a lower priority, is missing a due date, or is due too late—helpful soft warnings without ever blocking you from saving.
 - **Email-as-a-Blocker (Strictly Read-Only, Zero-LLM):** Connected via Google's `gmail.readonly` OAuth scope (physically incapable of sending, trashing, or modifying mail). Instead of just forwarding emails to create tasks, a deterministic background monitor checks pending email blockers every 15 minutes with zero LLM tokens and alerts the right phone when an expected reply lands. You can also ask the Agent to triage your inbox interactively.
-- **Local-First Data with Optional AI Agent:** Sensitive household info (finances, insurance, estate planning) stays in a single local SQLite database on your own Linux, macOS, or NAS host, exposed only over your private Tailscale network. The optional **Agent** (OpenClaw talking to that local database and read-only Gmail) knows who is speaking and updates every device live as it works. *(Note: the default Gemini backend runs in Google's cloud under Tier 1 paid API privacy terms; see [AGENT_INSTALL.md](AGENT_INSTALL.md) for local Ollama or other providers.)*
+- **Local-First Data with Optional AI Agent:** Sensitive household info (finances, insurance, estate planning) stays in a single local SQLite database on your own Linux, macOS, or Docker host, exposed only over your private Tailscale network. The optional **Agent** (OpenClaw talking to that local database and read-only Gmail) knows who is speaking and updates every device live as it works. *(Note: the default Gemini backend runs in Google's cloud under Tier 1 paid API privacy terms; see [AGENT_INSTALL.md](AGENT_INSTALL.md) for local Ollama or other providers.)*
 - **Tuned for a Household, Not a Company:** Independent project-vs-task **Who** assignment (`Alice`, `Bob`, or `Shared`) lets a `Shared` project (like *Insurance Claim* or *Home Maintenance*) stay visible to everyone while individual tasks stay assigned to whoever owns the next step—with no workspaces, seats, or Jira-style ceremony.
 
 *Because it's self-hosted and you own the code, you can also adapt or extend it anytime without waiting on a vendor's roadmap.*
@@ -48,7 +48,7 @@ Many individual features here exist somewhere else—Apple Reminders has shared 
 
 ## Architecture at a Glance
 
-Everything runs locally on a single host (Linux, macOS, or Docker/NAS) with **no cloud hosting, no task-app subscription, and no app-store developer fee**—every infrastructure dependency in the stack is free (the only paid component is the LLM backend used for optional AI chat):
+Everything runs locally on a single host (Linux, macOS, or Docker) with **no cloud hosting, no task-app subscription, and no app-store developer fee**—every infrastructure dependency in the stack is free (the only paid component is the LLM backend used for optional AI chat):
 
 - **Single Local Database & Engine (Python + SQLite):** All projects, tasks, dependencies, checklists, notes, and audit history live in one local SQLite file (`WAL` mode). A shared Python engine powers three interfaces:
   - **Web & Mobile PWA (`FastAPI`):** Serves the self-contained PWA, REST API, live Server-Sent Events (SSE) updates, and native Web Push alerts (iOS APNs & Android FCM using standard VAPID keys—no developer account or app store required).
@@ -56,7 +56,7 @@ Everything runs locally on a single host (Linux, macOS, or Docker/NAS) with **no
   - **Command-Line Tool (`hh`):** Fast terminal interface and entry point for background monitors and Markdown exports.
 - **Private Network (`Tailscale` VPN):** The web server binds strictly to `127.0.0.1` and is never exposed to the public internet. **Tailscale** (free personal plan) creates an encrypted peer-to-peer mesh VPN between your host and iOS/Android phones and provides automatic HTTPS (`tailscale serve`), so the app works seamlessly over Wi-Fi or cellular with zero port-forwarding or cloud proxies.
 - **Local AI Gateway & Zero-LLM Monitors (`OpenClaw` + Google Gemini, or Built-In Scheduler):** OpenClaw runs as a background service (or in Docker), connecting the app's **Agent** screen to **Google Gemini** (via a Google AI Studio API key with a configurable monthly spend cap) + local MCP tools. Four lightweight background jobs—15-minute read-only Gmail blocker checks, 5-minute task reminders, 5-minute Morning Briefing checks, and daily verified SQLite hot backups (14-day rotation)—all run locally with **zero LLM tokens** (either as OpenClaw command crons or via the built-in `hh monitor loop` scheduler), so AI usage only happens when you actively chat with the Agent (or run the optional daily inbox scan).
-- **Always-On Hardware Is Useful, Not Required:** An always-on machine (like a NAS, Raspberry Pi, spare Linux box, or Mac mini) gives you 24/7 live sync and continuous email monitoring—but because the PWA launches instantaneously from local cache and queues edits offline, even a laptop that sleeps when closed works smoothly day-to-day.
+- **Always-On Hardware Is Useful, Not Required:** An always-on machine (like a Raspberry Pi, spare Linux box, or Mac mini) gives you 24/7 live sync and continuous email monitoring—but because the PWA launches instantaneously from local cache and queues edits offline, even a laptop that sleeps when closed works smoothly day-to-day.
 
 ---
 
@@ -74,7 +74,7 @@ Everything runs locally on a single host (Linux, macOS, or Docker/NAS) with **no
 ## Built to Grow
 
 - **Extensible by design:** Flexible JSON metadata columns make it easy to prototype new features without rigid schema lock-in, and on-demand **Markdown exports** generate plain-text snapshots of Next Actions and every project for browsing or Obsidian.
-- **One-file migration:** Moving from a laptop prototype to a dedicated always-on NAS or Linux/Mac server is essentially a single SQLite database copy.
+- **One-file migration:** Moving from a laptop prototype to a dedicated always-on Linux or Mac server is essentially a single SQLite database copy.
 
 ---
 

@@ -2,11 +2,11 @@
 
 > **TL;DR — What to expect & how long it takes:**
 > - **Quick local trial (Docker):** ~2 minutes — one command, no accounts or API keys (`http://localhost:8787`).
-> - **Full private server (Docker/NAS or Native Linux/macOS):** ~10–15 minutes — install Household + free Tailscale HTTPS (optional: add a Gemini or other LLM API key for the conversational AI Agent — see [AGENT_INSTALL.md](AGENT_INSTALL.md)).
+> - **Full private server (Docker or Native Linux/macOS):** ~10–15 minutes — install Household + free Tailscale HTTPS (optional: add a Gemini or other LLM API key for the conversational AI Agent — see [AGENT_INSTALL.md](AGENT_INSTALL.md)).
 > - **Each phone (iOS or Android):** ~2 minutes — install Tailscale, add to Home Screen, tap **Enable Alerts**.
 > - **Optional read-only Gmail:** +5–10 minutes one-time Google Cloud OAuth setup.
 
-Household runs on **Linux, macOS, or Docker/NAS** with zero cloud hosting requirements. *(For ongoing day-2 maintenance — backups, restores, upgrades, logs, and host migration — see [ADMIN.md](ADMIN.md).)*
+Household runs on **Linux, macOS, or Docker** with zero cloud hosting requirements. *(For ongoing day-2 maintenance — backups, restores, upgrades, logs, and host migration — see [ADMIN.md](ADMIN.md).)*
 
 ## How the Install Guides Fit Together
 
@@ -19,7 +19,7 @@ flowchart TD
     QT --> DONE1["Open http://localhost:8787"]
     Q -- "No (full server)" --> TS["Step 1 (this page): Set up free Tailscale HTTPS"]
     TS --> PATH{"Step 2: Choose platform"}
-    PATH -- "Docker / NAS" --> DOCK["INSTALL-DOCKER.md: Option 2 Full Stack"]
+    PATH -- "Docker" --> DOCK["INSTALL-DOCKER.md: Option 2 Full Stack"]
     PATH -- "Native Linux / macOS" --> NAT["INSTALL-NATIVE.md"]
     DOCK --> BACK["Step 3 (back here): Add phones & push alerts"]
     NAT --> BACK
@@ -31,7 +31,7 @@ flowchart TD
 
 | Method | Best For | Guide |
 | --- | --- | --- |
-| **Docker / Docker Compose** | Fastest 1-command trial, Synology / QNAP NAS, or headless Linux servers (includes an optional bundled Tailscale HTTPS container, built-in scheduler, and optional OpenClaw AI agent) | **[INSTALL-DOCKER.md](INSTALL-DOCKER.md)** |
+| **Docker / Docker Compose** | Fastest 1-command trial or headless Linux servers (includes an optional bundled Tailscale HTTPS container, built-in scheduler, and optional OpenClaw AI agent) | **[INSTALL-DOCKER.md](INSTALL-DOCKER.md)** |
 | **Native Host (Linux / macOS)** | Direct install via the `uv` Python package manager, `hh init`, and `systemd` (Linux) / `LaunchAgent` (macOS) background services | **[INSTALL-NATIVE.md](INSTALL-NATIVE.md)** |
 
 3. **Step 3 (come back to this page):** Finish with [Phone App (PWA) & Push Alerts](#phone-app-pwa--push-alerts-ios--android) (and optionally [VPN-free work-phone auth](#optional-reaching-household-without-a-vpn-tailscale-funnel--lightweight-auth) or [Read-Only Gmail](#strictly-read-only-gmail-integration-optional)).
@@ -61,7 +61,7 @@ If a device cannot install Tailscale or a VPN (for example, a managed work phone
 
 1. **Enable web auth *before* turning on Funnel:**
    ```sh
-   # Native (or prefix with `docker compose --env-file .env -f deploy/docker-compose.nas.yml exec household`)
+   # Native (or prefix with `docker compose --env-file .env -f deploy/docker-compose.yml exec household`)
    hh web auth enable --passphrase "your-memorable-passphrase" --trust-tailnet
    ```
    - **Choose your own passphrase *(recommended)*:** Passing `--passphrase` with a memorable 3–4 word phrase (8+ characters) is easy to remember and type on a phone, while staying well protected by `scrypt` hashing and login rate-limiting. *(If you omit `--passphrase`, Household auto-generates a random high-entropy token — great if you plan to paste it or use the one-tap `#token=...` link, though less convenient to type by hand.)*
@@ -71,7 +71,7 @@ If a device cannot install Tailscale or a VPN (for example, a managed work phone
 2. **Enable Funnel on Tailscale:**
    - Enable **Funnel** once in the [Tailscale Admin Console → Access Controls](https://login.tailscale.com/admin/acls) if not already enabled.
    - **Native host:** run `tailscale funnel --bg 8787`.
-   - **Docker / NAS full stack:** set `TS_SERVE_CONFIG_FILE=./tailscale-funnel.json` in `.env` and recreate the `tailscale` container (`docker compose --env-file .env -f deploy/docker-compose.nas.yml up -d tailscale`).
+   - **Docker full stack:** set `TS_SERVE_CONFIG_FILE=./tailscale-funnel.json` in `.env` and recreate the `tailscale` container (`docker compose --env-file .env -f deploy/docker-compose.yml up -d tailscale`).
 3. **Sign in once on the non-VPN phone:**
    - Open `https://<your-host>.<your-tailnet>.ts.net` (or paste the one-tap `#token=<passphrase>` link printed by `hh web auth enable`) and enter the household passphrase.
    - The passphrase itself is **never stored on the phone** — `hh-web` sets an `HttpOnly; SameSite=Lax; Secure` HMAC-signed session cookie (30-day TTL with automatic sliding renewal) and rate-limits failed login attempts.
@@ -128,7 +128,7 @@ Only **one** Google Cloud project and OAuth client (`data/gmail_credentials.json
    ```
    - Each member signs into their own Google account in the browser window. *(On the unverified personal app warning screen, click **Advanced → Go to `<app>` (unsafe) → Continue**.)*
    - Tokens are saved separately as `data/gmail_token_<member>.json` with `0600` permissions.
-   - **Headless server or Docker/NAS (without Python on the server):** Clone the repo on a laptop, run `uv sync`, save `data/gmail_credentials.json`, run `.venv/bin/hh gmail auth --member <Name>`, and copy `gmail_credentials.json` + `gmail_token_<name>.json` (plus any `gmail_policy.json`) into your server's `data/` directory (or `nas-data/data/` for Docker). For Docker, make sure UID `1000` inside the container can read and refresh the token files (`sudo chown 1000:1000 nas-data/data/gmail_*.json` on Linux, or `chmod 666 nas-data/data/gmail_token_*.json && chmod 644 nas-data/data/gmail_credentials.json nas-data/data/gmail_policy.json` on Synology).
+   - **Headless server or Docker (without Python on the server):** Clone the repo on a laptop, run `uv sync`, save `data/gmail_credentials.json`, run `.venv/bin/hh gmail auth --member <Name>`, and copy `gmail_credentials.json` + `gmail_token_<name>.json` (plus any `gmail_policy.json`) into your server's `data/` directory (or `docker-data/data/` for Docker). For Docker, make sure UID `1000` inside the container can read and refresh the token files (`sudo chown 1000:1000 docker-data/data/gmail_*.json`).
 5. Verify who is connected:
    ```sh
    hh gmail status

@@ -16,6 +16,6 @@ exports/
 .DS_Store
 node_modules/
 .env
-nas-data/
+docker-data/
 tailscale-state/
 openclaw-state/

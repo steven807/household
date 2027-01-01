@@ -1,6 +1,6 @@
 # Household — System Architecture
 
-A private, local-first household task, dependency, and personal agent system for 1..N household members, running on Linux, macOS, or Docker/NAS and accessible exclusively over Tailscale.
+A private, local-first household task, dependency, and personal agent system for 1..N household members, running on Linux, macOS, or Docker and accessible exclusively over Tailscale.
 
 ---
 
@@ -124,4 +124,4 @@ flowchart TB
 - **OpenClaw Gateway:** LaunchAgent `ai.openclaw.gateway` (`openclaw status`, `openclaw gateway restart`, `openclaw logs --limit 40`).
 - **Household Web Dashboard:** LaunchAgent `com.household.web` (`launchctl kickstart -k "gui/$(id -u)/com.household.web"`, logs at `~/Library/Logs/household-web.log`).
 - **Tailscale Serve:** Persists across sleep, Wi-Fi changes, and reboots (`/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status`).
-- **Automated setup:** See [INSTALL.md](INSTALL.md) (hub + shared setup), [INSTALL-DOCKER.md](INSTALL-DOCKER.md) for Docker / Synology NAS, or [INSTALL-NATIVE.md](INSTALL-NATIVE.md) (`.venv/bin/hh init` + `.venv/bin/hh web start`) for native Linux and macOS host setup.
+- **Automated setup:** See [INSTALL.md](INSTALL.md) (hub + shared setup), [INSTALL-DOCKER.md](INSTALL-DOCKER.md) for Docker, or [INSTALL-NATIVE.md](INSTALL-NATIVE.md) (`.venv/bin/hh init` + `.venv/bin/hh web start`) for native Linux and macOS host setup.

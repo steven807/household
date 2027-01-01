@@ -6,7 +6,7 @@
 
 This guide covers a native installation of **Household** directly on a **Linux or macOS** host (without Docker).
 
-> **Looking for Docker / Synology NAS?** See [INSTALL-DOCKER.md](INSTALL-DOCKER.md). For shared setup (phone PWA, read-only Gmail, and production gotchas), see [INSTALL.md](INSTALL.md).
+> **Looking for Docker?** See [INSTALL-DOCKER.md](INSTALL-DOCKER.md). For shared setup (phone PWA, read-only Gmail, and production gotchas), see [INSTALL.md](INSTALL.md).
 
 ---
 

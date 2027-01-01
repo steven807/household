@@ -12,10 +12,10 @@ Read only the single doc that matches the task:
 - `docs/OVERVIEW.md` — philosophy, core features, intentional trade-offs.
 - `docs/ARCHITECTURE.md` — system diagram, SQLite schema, security/privacy model, runtime services.
 - `docs/INSTALL.md` — install hub (flowchart, Tailscale, Funnel + web auth, Phone PWA, read-only Gmail, gotchas).
-- `docs/INSTALL-DOCKER.md` — Docker Quick Try & full NAS/Compose stack.
+- `docs/INSTALL-DOCKER.md` — Docker Quick Try & full Compose stack.
 - `docs/INSTALL-NATIVE.md` — native Linux/macOS install (`uv`, `hh init`, systemd/LaunchAgent).
 - `docs/ADMIN.md` — day-2 ops (backups, restores, upgrades, logs, credentials, migration).
-- `docs/CLI.md` — `hh` CLI usage & Docker/Synology invocation.
+- `docs/CLI.md` — `hh` CLI usage & Docker invocation.
 - `docs/AGENT.md` — user-facing Agent guide (also served in-app at `/api/docs/agent`).
 - `docs/AGENT_INSTALL.md` — admin Agent setup (existing OpenClaw, non-Gemini models, direct MCP).
 - `docs/EXTERNAL_AGENTS.md` — connecting external AI agents via Bearer API tokens, `/api/skill`, `/llms.txt`, and `/openapi.json`.

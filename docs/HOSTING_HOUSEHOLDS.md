@@ -85,6 +85,6 @@ Changes to `"features"` take effect immediately on the next `/api/config` fetch 
 
 ## Hosting Options at a Glance
 
-- **Home Mac mini / Linux box / NAS:** Free, you own the hardware, depends on home power and internet.
+- **Home Mac mini / Linux box:** Free, you own the hardware, depends on home power and internet.
 - **Small VPS (\$4–\$10/month):** Always-on data-center uptime and clean separation from your home network; managed much like a local Linux host over SSH.
 - **Managed app hosts (Railway / Render / Fly.io):** Handle HTTPS, restarts, and persistent volumes through a web dashboard (typically ~\$5–\$10/month per always-on app).
