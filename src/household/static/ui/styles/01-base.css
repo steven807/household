@@ -1161,6 +1161,18 @@
       background: transparent;
       color: var(--muted);
     }
+    .next-at-risk {
+      margin: 6px 0 10px;
+      padding: 2px 10px 8px;
+      border: 1px solid var(--warn-border);
+      border-left: 3px solid var(--danger);
+      border-radius: 12px;
+      background: var(--warn-bg);
+    }
+    .next-at-risk .next-group-header.at-risk { margin: 2px 0 6px; }
+    .next-at-risk .next-group-header.at-risk.collapsed { margin: 2px 0; border-bottom: none; }
+    .next-at-risk .next-group-header.at-risk .next-group-title { color: var(--warn-text); }
+    .next-at-risk .card:last-child { margin-bottom: 0; }
 
     /* ---- Browse: quick view tiles ---- */
     .browse-views {

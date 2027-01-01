@@ -819,21 +819,36 @@ export function render(): void {
     const awayCount = scopeMatched.filter(isTaskAway).length;
     const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
     const hiddenCount = scopeMatched.length - nextVisible.length;
+    const atRiskBlocked = sortBlockedTasks(
+      blockedList.filter((t) => {
+        if (!matchScope(t)) return false;
+        const diff = dueDayDiff(t.due_at);
+        return diff !== null && diff <= 1;
+      })
+    ).sort((a, b) => (a.due_at || "").localeCompare(b.due_at || ""));
+    const atRiskHtml = atRiskBlocked.length
+      ? renderAtRiskBlockedSection(
+          atRiskBlocked,
+          atRiskBlocked.map((t) => renderTaskCard(t, "blocked")).join("")
+        )
+      : "";
     syncScopeFilterBanner(app.personalOnly ? nextList.filter(isSharedScope).length : 0, "task");
     syncPlaceFilterBanner(awayCount);
     const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
     if (!nextVisible.length && isBrandNew) {
       content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" data-action="open-help-sheet" data-slug="walkthroughs">New here? Open the 5-minute walkthrough →</button></div></div>`;
     } else if (!nextVisible.length) {
-      content.innerHTML = renderGroupedTaskList({
-        next: nextVisible,
-        emptyText:
-          hiddenCount > 0
-            ? `${hiddenCount} location-restricted task${hiddenCount === 1 ? "" : "s"} hidden — tap "Show all" above.`
-            : app.isOffline
-              ? "Offline (no cached tasks here)."
-              : "All clear! No unblocked tasks right now.",
-      });
+      content.innerHTML =
+        atRiskHtml +
+        renderGroupedTaskList({
+          next: nextVisible,
+          emptyText:
+            hiddenCount > 0
+              ? `${hiddenCount} location-restricted task${hiddenCount === 1 ? "" : "s"} hidden — tap "Show all" above.`
+              : app.isOffline
+                ? "Offline (no cached tasks here)."
+                : "All clear! No unblocked tasks right now.",
+        });
     } else if (app.nextGroupByProject) {
       // Group by project, ordered by each group's most urgent task (nextList is already
       // urgency-sorted, so first appearance wins); tasks with no project go last.
@@ -883,7 +898,7 @@ export function render(): void {
           );
         })
         .join("");
-      content.innerHTML = renderNextToolbar(allCollapsed) + groupsHtml;
+      content.innerHTML = renderNextToolbar(allCollapsed) + atRiskHtml + groupsHtml;
     } else {
       const urgent: Task[] = [];
       const rest: Task[] = [];
@@ -896,7 +911,8 @@ export function render(): void {
         }
       }
       if (!urgent.length) {
-        content.innerHTML = renderNextToolbar() + nextVisible.map((t) => renderTaskCard(t, "next")).join("");
+        content.innerHTML =
+          renderNextToolbar() + atRiskHtml + nextVisible.map((t) => renderTaskCard(t, "next")).join("");
       } else {
         urgent.sort((a, b) => (a.due_at || "").localeCompare(b.due_at || ""));
         const hasOverdue = urgent.some((t) => (dueDayDiff(t.due_at) ?? 0) < 0);
@@ -907,6 +923,7 @@ export function render(): void {
           renderNextToolbar() +
           `<div class="proj-section-title overdue">${urgentTitle} (${urgent.length})</div>` +
           urgent.map((t) => renderTaskCard(t, "next")).join("") +
+          atRiskHtml +
           (rest.length
             ? `<div class="proj-section-title">Next (${rest.length})</div>` +
               rest.map((t) => renderTaskCard(t, "next")).join("")
@@ -1669,6 +1686,7 @@ let showCompletedProjects = false;
 const NEXT_GROUP_KEY = "hh_next_group";
 const NEXT_COLLAPSED_KEY = "hh_next_collapsed";
 const NO_PROJECT_GROUP_KEY = "__none__";
+const AT_RISK_GROUP_KEY = "__at_risk__";
 const nextCollapsedGroups: Set<string> = (() => {
   try {
     const raw = JSON.parse(localStorage.getItem(NEXT_COLLAPSED_KEY) || "[]");
@@ -1711,8 +1729,32 @@ export function toggleNextGroupCollapse(key: string): void {
   render();
 }
 
+function renderAtRiskBlockedSection(items: Task[], cardsHtml: string): string {
+  if (!items.length) return "";
+  const collapsed = nextCollapsedGroups.has(AT_RISK_GROUP_KEY);
+  const nOverdue = items.filter((t) => (dueDayDiff(t.due_at) ?? 0) < 0).length;
+  const title = nOverdue > 0 ? "At risk · blocked" : "Due soon · blocked";
+  const overdueBadge =
+    nOverdue > 0 ? `<span class="badge badge-due-overdue">${nOverdue} overdue</span>` : "";
+  return (
+    `<div class="next-at-risk">` +
+    `<div class="next-group-header at-risk${collapsed ? " collapsed" : ""}">` +
+    `<button type="button" class="next-group-toggle" data-action="toggle-next-group-collapse" data-key="${AT_RISK_GROUP_KEY}" aria-expanded="${collapsed ? "false" : "true"}">` +
+    `<span class="next-group-caret" aria-hidden="true">${collapsed ? "▸" : "▾"}</span>` +
+    `<span class="next-group-title">${title}</span>` +
+    overdueBadge +
+    `<span class="next-group-count">${items.length}</span>` +
+    `</button>` +
+    `</div>` +
+    (collapsed ? "" : cardsHtml) +
+    `</div>`
+  );
+}
+
 export function setNextGroupsCollapsed(collapsed: boolean): void {
+  const keepAtRisk = nextCollapsedGroups.has(AT_RISK_GROUP_KEY);
   nextCollapsedGroups.clear();
+  if (keepAtRisk) nextCollapsedGroups.add(AT_RISK_GROUP_KEY);
   if (collapsed) {
     for (const t of app.stateCache.nextActions || []) nextCollapsedGroups.add(t.project_id || NO_PROJECT_GROUP_KEY);
   }
