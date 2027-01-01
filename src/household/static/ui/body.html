@@ -33,7 +33,7 @@
         <div class="filter-input-wrap" onclick="document.getElementById('filter-input').focus()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted);flex-shrink:0;"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
           <span id="filter-chips" style="display:contents;"></span>
-          <input id="filter-input" type="search" placeholder='Search, "phrase", a | b, or #tag...' autocomplete="off"
+          <input id="filter-input" type="search" placeholder='Search, "phrase", a | b, or #tag...' autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true"
             oninput="onFilterInput(this.value)"
             onkeydown="handleFilterInputKeydown(event)" />
           <button id="filter-clear-btn" type="button" class="filter-chip-close" onclick="event.stopPropagation(); clearAllFilters()" aria-label="Clear search and filters" title="Clear">×</button>
@@ -57,7 +57,7 @@
         </div>
       </div>
       <form id="inline-quick-add-form" class="quick-add-row" style="display:none;" onsubmit="event.preventDefault(); submitInlineQuickAdd()">
-        <input id="inline-quick-add" type="text" placeholder="" autocomplete="off"
+        <input id="inline-quick-add" type="text" placeholder="" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true"
           oninput="renderQuickAddTagPicker()"
           onkeydown="handleQuickAddKeydown(event)"
           onkeyup="if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') renderQuickAddTagPicker()"
@@ -114,7 +114,7 @@
     <div class="chat-footer">
       <div class="assistant-inner">
         <form class="assistant-form" onsubmit="sendAgentMessage(event, 'chat-input')">
-          <textarea id="chat-input" rows="1" enterkeyhint="send" placeholder="Message Agent..." autocomplete="off" oninput="autoGrow(this)" onkeydown="handleChatKeydown(event, 'chat-input')"></textarea>
+          <textarea id="chat-input" rows="1" enterkeyhint="send" placeholder="Message Agent..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" oninput="autoGrow(this)" onkeydown="handleChatKeydown(event, 'chat-input')"></textarea>
           <button id="chat-send" class="primary-btn" type="submit">Send</button>
         </form>
       </div>
@@ -492,7 +492,7 @@
           <div id="d-warnings" class="warn-box"></div>
           <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px;">
             <button id="d-complete-btn" type="button" class="check-btn detail-check-btn" style="display:none;" onclick="toggleCompleteFromDetail()" aria-label="Mark done" title="Mark done" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></button>
-            <textarea id="d-title" class="detail-title-input" rows="1" style="flex:1;min-width:0;margin-bottom:0;" required placeholder="What needs to happen?" oninput="autoGrow(this, 220)" onkeydown="if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); }"></textarea>
+            <textarea id="d-title" class="detail-title-input" rows="1" style="flex:1;min-width:0;margin-bottom:0;" required placeholder="What needs to happen?" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" oninput="autoGrow(this, 220)" onkeydown="if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); }"></textarea>
             <button id="d-downstream-btn" type="button" class="mini-btn" style="display:none;padding:7px 10px;font-size:13px;border-radius:999px;" onclick="toggleDownstreamPanel()" title="Show tasks waiting on this task"></button>
           </div>
           <div id="d-downstream-panel" class="downstream-panel">
@@ -543,7 +543,7 @@
             </div>
             <div class="qp-item" style="grid-column:1 / -1;">
               <label for="dp-tags">Tags (inherited by tasks)</label>
-              <input id="dp-tags" type="text" placeholder="#finance, #home..." autocomplete="off" />
+              <input id="dp-tags" type="text" placeholder="#finance, #home..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" />
             </div>
             <div class="qp-item" style="grid-column:1 / -1;">
               <label for="dp-repeat-freq">Repeat</label>
@@ -654,7 +654,7 @@
                 <label for="d-tag-input">Tags</label>
                 <div id="d-tag-editor" class="tag-editor" onclick="document.getElementById('d-tag-input').focus()">
                   <span id="d-tag-chips" style="display:contents;"></span>
-                  <input id="d-tag-input" type="text" placeholder="+ #tag..." autocomplete="off"
+                  <input id="d-tag-input" type="text" placeholder="+ #tag..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true"
                     oninput="renderTagSuggestions(true)"
                     onfocus="renderTagSuggestions(true)"
                     onblur="setTimeout(hideTagSuggestions, 160)"
@@ -693,7 +693,7 @@
               <button type="button" class="detail-tab" data-cmode="ordered" onclick="toggleChecklistOrdered(true)">1. Steps</button>
             </div>
             <div style="display:flex;gap:6px;margin-bottom:12px;">
-              <input id="d-checklist-new" type="text" placeholder="Add item(s), comma-separated..." autocomplete="off" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addChecklistItem(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
+              <input id="d-checklist-new" type="text" placeholder="Add item(s), comma-separated..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" onkeydown="if (event.key === 'Enter') { event.preventDefault(); addChecklistItem(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
               <button type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="addChecklistItem()">+ Add</button>
             </div>
             <div id="d-checklist-items" style="margin-bottom:8px;"></div>
@@ -715,7 +715,7 @@
             </div>
             <div id="b-task-wrap" style="margin-bottom:12px;">
               <div style="display:flex;gap:6px;">
-                <input id="b-task-search" type="search" placeholder="Search or create prerequisite task..." autocomplete="off" oninput="onBlockerTaskSearchInput()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
+                <input id="b-task-search" type="search" placeholder="Search or create prerequisite task..." autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" oninput="onBlockerTaskSearchInput()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
                 <button id="b-add-task-btn" type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="submitAddBlocker()">+ Add</button>
               </div>
               <div id="b-task-selected" style="display:none;margin-top:6px;font-size:13px;font-weight:600;color:var(--accent-text);"></div>
@@ -741,10 +741,10 @@
               <div id="b-email-auth-warn" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);font-size:12px;line-height:1.4;"></div>
               <button id="b-email-ask-agent-btn" type="button" class="mini-btn" style="width:100%;padding:9px;margin-bottom:8px;background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent-text);" onclick="askOpenClawForEmailBlocker()">Ask Agent to set up email blocker…</button>
               <div class="field" style="margin-bottom:6px;">
-                <input id="b-email-desc" type="text" placeholder="Waiting for email (e.g. Reply from adjuster)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" />
+                <input id="b-email-desc" type="text" placeholder="Waiting for email (e.g. Reply from adjuster)" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" />
               </div>
               <div style="display:flex;gap:6px;">
-                <input id="b-email-query" type="text" placeholder="Optional Gmail query (e.g. from:adjuster@firm.com)" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
+                <input id="b-email-query" type="text" placeholder="Optional Gmail query (e.g. from:adjuster@firm.com)" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitAddBlocker(); }" style="flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 11px;font-size:16px;min-height:40px;color:var(--text);" />
                 <button id="b-email-test-btn" type="button" class="mini-btn" style="padding:8px 11px;white-space:nowrap;" onclick="testEmailBlockerQuery()">Test</button>
                 <button id="b-add-email-btn" type="button" class="primary-btn" style="padding:8px 14px;white-space:nowrap;" onclick="submitAddBlocker()">+ Add</button>
               </div>
