@@ -2,10 +2,14 @@
   <header>
     <div class="header-inner">
       <span id="conn-dot" class="conn-dot" style="flex-shrink:0;margin-right:0;" title="Connected"></span>
-      <button id="search-btn" class="icon-btn header-action-btn header-search-btn" type="button" onclick="toggleFilterBar()" aria-label="Find tasks and views" title="Find">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
-        <span>Search</span>
-      </button>
+      <div id="search-btn" class="header-search-wrap" onclick="document.getElementById('filter-input').focus()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted);flex-shrink:0;" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+        <input id="filter-input" type="search" placeholder='Search, "phrase", or #tag...' autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true"
+          onfocus="onFilterFocus()"
+          oninput="onFilterInput(this.value)"
+          onkeydown="handleFilterInputKeydown(event)" />
+        <button id="filter-clear-btn" type="button" class="filter-chip-close header-search-clear" style="display:none;" onclick="event.stopPropagation(); clearAllFilters()" aria-label="Clear search and filters" title="Clear">×</button>
+      </div>
       <button id="chat-btn" class="icon-btn header-icon-btn" type="button" onclick="openChatSheet()" aria-label="Open Agent" title="Agent">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
         <span id="agent-dot" class="agent-dot header-icon-dot" title="Agent ready"></span><span id="chat-btn-label" class="sr-only">Agent</span>
@@ -29,15 +33,8 @@
     <div class="scroll-inner">
       <div id="ptr-indicator" class="ptr-indicator">Pull down to refresh</div>
       <div id="subview-header" class="subview-header" style="display:none;"></div>
-      <div id="filter-bar" class="filter-bar" role="region" aria-label="Search and filters">
-        <div class="filter-input-wrap" onclick="document.getElementById('filter-input').focus()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted);flex-shrink:0;"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
-          <span id="filter-chips" style="display:contents;"></span>
-          <input id="filter-input" type="search" placeholder='Search, "phrase", a | b, or #tag...' autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true"
-            oninput="onFilterInput(this.value)"
-            onkeydown="handleFilterInputKeydown(event)" />
-          <button id="filter-clear-btn" type="button" class="filter-chip-close" onclick="event.stopPropagation(); clearAllFilters()" aria-label="Clear search and filters" title="Clear">×</button>
-        </div>
+      <div id="filter-bar" class="filter-bar" role="region" aria-label="Search filters">
+        <div id="filter-chips" class="filter-chips-row"></div>
         <div class="filter-bar-actions">
           <button id="filter-done-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterDone()" title="Show or include completed tasks">Include done</button>
         </div>

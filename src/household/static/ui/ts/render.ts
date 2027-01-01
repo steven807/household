@@ -1099,7 +1099,14 @@ export function syncFilterBarUI(
   bar.classList.toggle("active", visible);
   const searchBtn = maybeById("search-btn");
   if (searchBtn) searchBtn.classList.toggle("active", visible);
-  if (!visible) return;
+  const clearBtn = maybeById("filter-clear-btn");
+  if (clearBtn) clearBtn.style.display = visible ? "inline-flex" : "none";
+  if (!visible) {
+    if (inp && document.activeElement !== inp && inp.value !== app.filterState.query) {
+      inp.value = app.filterState.query;
+    }
+    return;
+  }
 
   const chipHtml: string[] = [];
   if (app.filterState.projectId && !hasSubView()) {
@@ -1217,6 +1224,14 @@ export function syncFilterBarUI(
       picker.innerHTML = "";
     }
   }
+}
+
+export function onFilterFocus(): void {
+  if (app.filterState.open) return;
+  app.filterState.open = true;
+  syncTabHighlights();
+  render();
+  replaceNavState();
 }
 
 export function toggleFilterBar(): void {

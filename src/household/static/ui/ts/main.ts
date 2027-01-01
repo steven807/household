@@ -134,6 +134,7 @@ import {
   clearAllFilters,
   copyGmailAuthCmd,
   handleFilterInputKeydown,
+  onFilterFocus,
   onFilterInput,
   openProjectTasks,
   removeProjectFilter,
@@ -156,6 +157,7 @@ const WINDOW_HANDLERS = {
   // Navigation, tabs & filters
   setTab,
   toggleFilterBar,
+  onFilterFocus,
   onFilterInput,
   handleFilterInputKeydown,
   toggleFilterBlocked,
