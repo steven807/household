@@ -819,12 +819,26 @@ export function render(): void {
     const awayCount = scopeMatched.filter(isTaskAway).length;
     const nextVisible = scopeMatched.filter((t) => !isTaskHiddenByPlace(t));
     const hiddenCount = scopeMatched.length - nextVisible.length;
+    const isAtRiskBlockedTask = (t: Task): boolean => {
+      const diff = dueDayDiff(t.due_at);
+      if (diff === null || diff > 1) return false;
+      const dueYmd = (t.due_at || "").trim().slice(0, 10);
+      const activeBlockers = (t.blockers || []).filter(
+        (b) => !b.is_satisfied && b.status !== "satisfied"
+      );
+      if (!activeBlockers.length) return false;
+      return activeBlockers.some((b) => {
+        const dt = String(b.dep_type || "").toLowerCase();
+        if (dt === "defer" || dt === "date") {
+          const unlockYmd = String(b.unlock_at || "").trim().slice(0, 10);
+          // Deferred/date-blocked until on or before due date is intentional, not at risk.
+          return Boolean(unlockYmd && dueYmd && unlockYmd > dueYmd);
+        }
+        return true;
+      });
+    };
     const atRiskBlocked = sortBlockedTasks(
-      blockedList.filter((t) => {
-        if (!matchScope(t)) return false;
-        const diff = dueDayDiff(t.due_at);
-        return diff !== null && diff <= 1;
-      })
+      blockedList.filter((t) => matchScope(t) && isAtRiskBlockedTask(t))
     ).sort((a, b) => (a.due_at || "").localeCompare(b.due_at || ""));
     const atRiskHtml = atRiskBlocked.length
       ? renderAtRiskBlockedSection(
