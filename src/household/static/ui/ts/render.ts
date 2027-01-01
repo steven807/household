@@ -606,6 +606,7 @@ export function render(): void {
           ? [...nextList.filter(matchScope), ...blockedList.filter(matchScope)]
           : nextList.filter(matchScope);
   const viewTags = collectTagsFromTasks(tagPool);
+  syncSubViewHeader(activeProj);
   syncFilterBarUI(projList, visibleBlockedCount, visibleDoneCount, viewTags);
 
   if (hasActiveFilter()) {
@@ -884,6 +885,7 @@ export function render(): void {
     }).length;
     const nBlocked = blockedList.filter(matchScope).length;
     const nNoProject = scopedOpen.filter((t) => !t.project_id).length;
+    const nDone = doneList.filter(matchScope).length;
     const viewTile = (view: string, label: string, count: number | null): string =>
       `<button type="button" class="browse-view-btn" data-action="open-browse-view" data-view="${view}">` +
       `<span class="browse-view-label">${label}</span>` +
@@ -894,7 +896,7 @@ export function render(): void {
       viewTile("upcoming", "Upcoming", nUpcoming) +
       viewTile("blocked", "Blocked", nBlocked) +
       viewTile("no-project", "No project", nNoProject) +
-      viewTile("done", "Done", null) +
+      viewTile("done", "Done", nDone) +
       `</div>`;
     const hasStandaloneOnHold = allTasks.some((t) => !t.project_id && t.status === "on_hold" && matchScope(t));
     if (!rawItems.length && !hasStandaloneOnHold) {
@@ -1025,6 +1027,56 @@ export function render(): void {
   }
 }
 
+function hasSearchFilter(): boolean {
+  return Boolean(app.filterState.query.trim() || app.filterState.tags.length > 0 || app.filterState.scope);
+}
+
+function hasSubView(): boolean {
+  if (
+    app.filterState.projectId ||
+    app.filterState.upcoming ||
+    app.filterState.blockedOnly ||
+    app.filterState.noProject
+  ) {
+    return true;
+  }
+  return Boolean(app.filterState.includeDone && !app.filterState.open && !hasSearchFilter());
+}
+
+function syncSubViewHeader(activeProj: Project | null): void {
+  const el = maybeById("subview-header");
+  if (!el) return;
+  if (!hasSubView()) {
+    el.style.display = "none";
+    el.innerHTML = "";
+    return;
+  }
+  const backLabel = app.activeTab === "browse" ? "Browse" : "Next";
+  let titleHtml = "";
+  let rightHtml = "";
+  if (activeProj) {
+    const isList = activeProj.status === "list";
+    titleHtml = `${escapeHtml(activeProj.title)}${idTag(activeProj.id)}${sharedTitleIcon(activeProj.scope)}`;
+    rightHtml = `<button class="icon-btn subview-edit-btn" type="button" data-action="open-detail" data-kind="project" data-id="${escapeHtml(activeProj.id)}" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
+  } else if (app.filterState.upcoming) {
+    titleHtml = "Upcoming";
+  } else if (app.filterState.blockedOnly) {
+    titleHtml = "Blocked";
+  } else if (app.filterState.noProject) {
+    titleHtml = "No project";
+  } else if (app.filterState.includeDone) {
+    titleHtml = "Done";
+  }
+  el.innerHTML =
+    `<button type="button" class="subview-back-btn" data-action="exit-subview" aria-label="Back to ${backLabel}">` +
+    `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>` +
+    `<span>${backLabel}</span>` +
+    `</button>` +
+    `<div class="subview-title">${titleHtml}</div>` +
+    rightHtml;
+  el.style.display = "flex";
+}
+
 export function syncFilterBarUI(
   projList: Project[] = app.stateCache.projects || [],
   blockedCount = 0,
@@ -1043,14 +1095,14 @@ export function syncFilterBarUI(
   const picker = maybeById("filter-tag-picker");
   if (!bar) return;
 
-  const visible = app.filterState.open || hasActiveFilter();
+  const visible = app.filterState.open || hasSearchFilter();
   bar.classList.toggle("active", visible);
   const searchBtn = maybeById("search-btn");
   if (searchBtn) searchBtn.classList.toggle("active", visible);
   if (!visible) return;
 
   const chipHtml: string[] = [];
-  if (app.filterState.projectId) {
+  if (app.filterState.projectId && !hasSubView()) {
     const proj = projList.find((p) => p.id === app.filterState.projectId);
     const label = proj ? proj.title : app.filterState.projectId;
     chipHtml.push(
@@ -1082,7 +1134,7 @@ export function syncFilterBarUI(
     blockedBtn.classList.toggle("active", Boolean(app.filterState.blockedOnly));
   }
   if (doneBtn) {
-    doneBtn.textContent = doneCount ? `Done (${doneCount})` : "Done";
+    doneBtn.textContent = doneCount ? `Include done (${doneCount})` : "Include done";
     doneBtn.style.display = "";
     doneBtn.classList.toggle("active", Boolean(app.filterState.includeDone));
   }
@@ -1168,7 +1220,7 @@ export function syncFilterBarUI(
 }
 
 export function toggleFilterBar(): void {
-  if (app.filterState.open && !hasActiveFilter()) {
+  if (app.filterState.open && !hasSearchFilter()) {
     app.filterState.open = false;
     syncTabHighlights();
     render();
@@ -1354,12 +1406,30 @@ export function removeTagFilter(slug: string): void {
 }
 
 export function clearAllFilters(): void {
+  if ((app.filterState.open || hasSearchFilter()) && hasSubView()) {
+    app.filterState.query = "";
+    app.filterState.tags = [];
+    app.filterState.scope = null;
+    app.filterState.open = false;
+  } else {
+    app.filterState = defaultFilterState();
+  }
+  const inp = maybeInputEl("filter-input");
+  if (inp) inp.value = "";
+  syncTabHighlights();
+  render();
+  pushNavState();
+}
+
+export function exitSubView(): void {
   app.filterState = defaultFilterState();
   const inp = maybeInputEl("filter-input");
   if (inp) inp.value = "";
   syncTabHighlights();
   render();
   pushNavState();
+  const sa = maybeById("scroll-area");
+  if (sa) sa.scrollTop = 0;
 }
 
 /**
@@ -1511,28 +1581,22 @@ export function scoreItemSearch(
 }
 
 export function syncTabHighlights(): void {
-  const filtering =
-    hasActiveFilter() &&
+  const globalSearch =
+    !hasSubView() &&
+    hasSearchFilter() &&
     !(
-      !app.filterState.projectId &&
-      !app.filterState.noProject &&
       !app.filterState.tags.length &&
-      !app.filterState.upcoming &&
-      !app.filterState.blockedOnly &&
-      !app.filterState.includeDone &&
+      !app.filterState.scope &&
       app.filterState.query.trim() === "#"
     );
   (["next", "browse"] as const).forEach((t) => {
     const el = maybeById(`tab-${t}`);
-    if (el) el.classList.toggle("active", !filtering && t === app.activeTab);
+    if (el) el.classList.toggle("active", !globalSearch && t === app.activeTab);
   });
 }
 
 export function openProjectTasks(projectId: string): void {
-  app.filterState.open = true;
-  app.filterState.projectId = projectId;
-  app.filterState.noProject = false;
-  app.filterState.query = "";
+  app.filterState = { ...defaultFilterState(), projectId };
   const inp = maybeInputEl("filter-input");
   if (inp) inp.value = "";
   syncTabHighlights();
@@ -1600,10 +1664,17 @@ export function setNextGroupsCollapsed(collapsed: boolean): void {
 }
 
 export function openBrowseView(view: string): void {
-  if (view === "upcoming") toggleFilterUpcoming();
-  else if (view === "blocked") toggleFilterBlocked();
-  else if (view === "done") toggleFilterDone();
-  else if (view === "no-project") toggleFilterNoProject();
+  app.filterState = defaultFilterState();
+  if (view === "upcoming") app.filterState.upcoming = true;
+  else if (view === "blocked") app.filterState.blockedOnly = true;
+  else if (view === "done") app.filterState.includeDone = true;
+  else if (view === "no-project") app.filterState.noProject = true;
+  else return;
+  const inp = maybeInputEl("filter-input");
+  if (inp) inp.value = "";
+  syncTabHighlights();
+  render();
+  pushNavState();
   const sa = maybeById("scroll-area");
   if (sa) sa.scrollTop = 0;
 }

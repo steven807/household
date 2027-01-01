@@ -1093,3 +1093,45 @@
     }
     .browse-view-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
     .browse-view-count { font-size: 17px; font-weight: 700; color: var(--accent-text); }
+
+    /* ---- Sub-view header (Browse views & Projects/Lists) ---- */
+    .subview-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 10px;
+      padding: 2px 0 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .subview-back-btn {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      border: none;
+      background: transparent;
+      color: var(--accent-text);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 4px 6px 4px 0;
+      cursor: pointer;
+    }
+    .subview-title {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .subview-edit-btn {
+      flex-shrink: 0;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+    }

@@ -28,6 +28,7 @@
   <div id="scroll-area" class="scroll-area">
     <div class="scroll-inner">
       <div id="ptr-indicator" class="ptr-indicator">Pull down to refresh</div>
+      <div id="subview-header" class="subview-header" style="display:none;"></div>
       <div id="filter-bar" class="filter-bar" role="region" aria-label="Search and filters">
         <div class="filter-input-wrap" onclick="document.getElementById('filter-input').focus()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted);flex-shrink:0;"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
@@ -38,11 +39,7 @@
           <button id="filter-clear-btn" type="button" class="filter-chip-close" onclick="event.stopPropagation(); clearAllFilters()" aria-label="Clear search and filters" title="Clear">×</button>
         </div>
         <div class="filter-bar-actions">
-          <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted);margin-right:2px;">Views</span>
-          <button id="filter-upcoming-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterUpcoming()" title="Show tasks grouped by due date">Upcoming</button>
-          <button id="filter-blocked-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterBlocked()" title="Show blocked tasks">Blocked</button>
-          <button id="filter-done-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterDone()" title="Show or include completed tasks">Done</button>
-          <button id="filter-no-project-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterNoProject()" title="Show only tasks with no project">No project</button>
+          <button id="filter-done-btn" type="button" class="filter-toggle-btn" onclick="toggleFilterDone()" title="Show or include completed tasks">Include done</button>
         </div>
         <div id="filter-scope-picker" class="filter-tag-picker"></div>
         <div id="filter-tag-picker" class="filter-tag-picker"></div>

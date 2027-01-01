@@ -43,6 +43,7 @@ import { maybeInputEl } from "./dom";
 import { openDownstreamFromCard, openTagView, quickWaiveBlocker, toggleTagFilter } from "./format";
 import {
   copyGmailAuthCmd,
+  exitSubView,
   openProjectTasks,
   removeProjectFilter,
   removeScopeFilter,
@@ -133,6 +134,9 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "open-browse-view":
       openBrowseView(el.dataset.view || "");
+      return;
+    case "exit-subview":
+      exitSubView();
       return;
     case "open-cleanup-empty-projects":
       openCleanupEmptyProjectsConfirm(el.dataset.ids || "");
