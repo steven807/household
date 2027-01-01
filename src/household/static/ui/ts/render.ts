@@ -131,7 +131,8 @@ export function renderGmailAuthBanner(): void {
   const banner = maybeById("gmail-auth-banner");
   const errors = app.stateCache.gmailAuthErrors || [];
   const rawWarnings = app.stateCache.systemWarnings;
-  const warnings =
+  const activeUserLow = (app.activeUser || "").toLowerCase();
+  const warnings = (
     Array.isArray(rawWarnings) && rawWarnings.length > 0
       ? rawWarnings
       : errors.map((e) => ({
@@ -140,6 +141,7 @@ export function renderGmailAuthBanner(): void {
           severity: "warning",
           member: e.member,
           scope: e.member,
+          visible_to: undefined as string[] | undefined,
           title: `Gmail disconnected (${e.member})`,
           message:
             (e.blocked_count || 0) > 0
@@ -152,7 +154,11 @@ export function renderGmailAuthBanner(): void {
           acknowledged: false,
           task_id: null,
           task_title: null,
-        }));
+        }))
+  ).filter((w) => {
+    if (!activeUserLow || !Array.isArray(w.visible_to) || !w.visible_to.length) return true;
+    return w.visible_to.some((v) => v.toLowerCase() === activeUserLow);
+  });
   if (banner) {
     if (!warnings.length) {
       banner.className = "gmail-auth-banner";
@@ -165,10 +171,15 @@ export function renderGmailAuthBanner(): void {
         .map((w) => {
           const safeKey = escapeHtml(w.key);
           const safeCmdAttr = escapeHtml(w.command || "").replace(/'/g, "&#39;");
+          const detailsHeading =
+            w.kind === "gmail_auth"
+              ? "Re-authorize on the Household server:"
+              : "Run on the Household server:";
           const detailsBlock =
             gmailAuthDetailsOpen && w.command
               ? `<div class="gmail-auth-details">
-                  <div>Re-authorize on the Household server:</div>
+                  <div>${detailsHeading}</div>
+                  ${w.detail && w.kind !== "gmail_auth" ? `<div style="opacity:0.9;word-break:break-word;">${escapeHtml(w.detail)}</div>` : ""}
                   <div class="gmail-auth-cmd-row">
                     <span style="font-weight:600;">${escapeHtml(w.member)}:</span>
                     <code class="gmail-auth-cmd">${escapeHtml(w.command)}</code>

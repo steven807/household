@@ -1461,11 +1461,11 @@ def create_app(
             )
 
     @app.get("/api/warnings")
-    def api_list_warnings() -> dict[str, Any]:
+    def api_list_warnings(member: str | None = Query(default=None)) -> dict[str, Any]:
         """Return currently active system warnings (no external API calls)."""
         from household.warnings import list_active_warnings
 
-        return {"warnings": list_active_warnings(get_engine())}
+        return {"warnings": list_active_warnings(get_engine(), member=member)}
 
     @app.post("/api/warnings/{warning_key:path}/track")
     def api_track_warning(warning_key: str, actor: str | None = Query(default=None)) -> dict[str, Any]:
@@ -1543,17 +1543,25 @@ def create_app(
 
     @app.post("/api/agent")
     async def api_agent(body: AgentMessage) -> dict[str, Any]:
+        from household.warnings import record_agent_status
+
         try:
             reply = await runner(body.message, body.sender)
+            record_agent_status(get_engine(), ok=True, sender=body.sender)
             return {"sender": body.sender, "reply": reply}
         except asyncio.TimeoutError as exc:
+            record_agent_status(
+                get_engine(), ok=False, error="OpenClaw timed out", sender=body.sender
+            )
             raise HTTPException(status_code=504, detail="OpenClaw timed out") from exc
         except RuntimeError as exc:
             msg = str(exc)
             if "not enabled" in msg.lower():
                 raise HTTPException(status_code=502, detail=msg) from exc
+            record_agent_status(get_engine(), ok=False, error=msg, sender=body.sender)
             raise HTTPException(status_code=502, detail="Agent request failed") from exc
         except Exception as exc:
+            record_agent_status(get_engine(), ok=False, error=str(exc), sender=body.sender)
             raise HTTPException(status_code=502, detail="Agent request failed") from exc
 
     @app.post("/api/agent/reset")

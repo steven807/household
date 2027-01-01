@@ -145,6 +145,19 @@ def run_backup(
             pass
 
     remaining = list_backups(db_path=src_path, backup_dir=bdir)
+    # Auto-resolve any open stale-backup warning task once a fresh verified backup completes.
+    try:
+        from household.engine import HouseholdEngine
+        from household.warnings import resolve_warning_tasks
+
+        resolve_warning_tasks(
+            HouseholdEngine(db_path=src_path),
+            "backup_stale",
+            reason="Verified SQLite backup completed",
+            actor="backup",
+        )
+    except Exception:
+        pass
     return {
         "backup_path": str(dest_path),
         "name": dest_path.name,

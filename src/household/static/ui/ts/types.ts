@@ -229,6 +229,7 @@ export interface SystemWarningInfo {
   severity: "warning" | "error" | string;
   member: string;
   scope: string;
+  visible_to?: string[];
   title: string;
   message: string;
   detail: string;

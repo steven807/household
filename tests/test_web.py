@@ -2158,3 +2158,82 @@ def test_system_warnings_track_and_auto_resolve(tmp_path: Path) -> None:
     assert resolved[0]["task"] is not None
     assert resolved[0]["task"]["status"] == "done"
     assert client.get("/api/warnings").json() == {"warnings": []}
+
+
+def test_all_warning_sources_and_visibility_filtering(tmp_path: Path) -> None:
+    import os
+    from datetime import datetime, timedelta, timezone
+
+    from household.backup import run_backup
+    from household.config import get_admin
+    from household.engine import HouseholdEngine
+    from household.warnings import (
+        list_active_warnings,
+        record_inbox_scan_status,
+        record_monitor_heartbeat,
+        track_warning_as_task,
+    )
+
+    db_path = tmp_path / "all_warns.db"
+    eng = HouseholdEngine(db_path=db_path)
+    admin = get_admin()
+    other_member = "NonAdminTester"
+
+    # Fresh DB with no backups and no heartbeats -> zero warnings
+    assert list_active_warnings(eng) == []
+
+    # 1. Stale backup warning
+    bk = run_backup(db_path=db_path)
+    old_ts = (datetime.now(timezone.utc) - timedelta(hours=60)).timestamp()
+    os.utime(bk["backup_path"], (old_ts, old_ts))
+    assert any(w["key"] == "backup_stale" for w in list_active_warnings(eng))
+    assert not any(w["key"] == "backup_stale" for w in list_active_warnings(eng, member=other_member))
+    bk_tracked = track_warning_as_task(eng, "backup_stale", actor=admin)
+    run_backup(db_path=db_path)
+    assert not any(w["key"] == "backup_stale" for w in list_active_warnings(eng))
+    assert eng.get_task(bk_tracked["task"]["id"])["status"] == "done"  # type: ignore[index]
+
+    # 2. Stalled monitor warning
+    stale_dt = datetime.now(timezone.utc) - timedelta(hours=8)
+    record_monitor_heartbeat(eng, source="email-monitor", now=stale_dt)
+    assert any(w["key"] == "monitor_stale" for w in list_active_warnings(eng))
+    mon_tracked = track_warning_as_task(eng, "monitor_stale", actor=admin)
+    record_monitor_heartbeat(eng, source="email-monitor", now=datetime.now(timezone.utc))
+    assert not any(w["key"] == "monitor_stale" for w in list_active_warnings(eng))
+    assert eng.get_task(mon_tracked["task"]["id"])["status"] == "done"  # type: ignore[index]
+
+    # 3. Non-OAuth inbox scan failure warning
+    record_inbox_scan_status(eng, "Alice", ok=False, error="Gemini quota exceeded")
+    assert any(w["key"] == "inbox_scan_error:alice" for w in list_active_warnings(eng))
+    assert any(w["key"] == "inbox_scan_error:alice" for w in list_active_warnings(eng, member="Alice"))
+    assert not any(w["key"] == "inbox_scan_error:alice" for w in list_active_warnings(eng, member=other_member))
+    scan_tracked = track_warning_as_task(eng, "inbox_scan_error:alice", actor=admin)
+    record_inbox_scan_status(eng, "Alice", ok=True)
+    assert not any(w["key"] == "inbox_scan_error:alice" for w in list_active_warnings(eng))
+    assert eng.get_task(scan_tracked["task"]["id"])["status"] == "done"  # type: ignore[index]
+
+    # 4. Agent failure triggered by another member is visible to admin and auto-resolves on success
+    should_fail = True
+
+    async def fake_runner(message: str, sender: str) -> str:
+        if should_fail:
+            raise RuntimeError("OpenClaw exited with code 1: quota exceeded")
+        return "ok"
+
+    client = TestClient(create_app(db_path=db_path, openclaw_runner=fake_runner))
+    r_fail = client.post("/api/agent", json={"message": "hi", "sender": other_member})
+    assert r_fail.status_code == 502
+
+    admin_warns = client.get(f"/api/warnings?member={admin}").json()["warnings"]
+    assert any(w["key"] == "agent_error" for w in admin_warns)
+    other_warns = client.get(f"/api/warnings?member={other_member}").json()["warnings"]
+    assert not any(w["key"] == "agent_error" for w in other_warns)
+
+    ag_tracked = client.post(f"/api/warnings/agent_error/track?actor={admin}").json()
+    assert ag_tracked["created"] is True
+
+    should_fail = False
+    r_ok = client.post("/api/agent", json={"message": "hi", "sender": admin})
+    assert r_ok.status_code == 200
+    assert not any(w["key"] == "agent_error" for w in client.get("/api/warnings").json()["warnings"])
+    assert eng.get_task(ag_tracked["task"]["id"])["status"] == "done"  # type: ignore[index]

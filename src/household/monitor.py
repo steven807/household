@@ -42,7 +42,12 @@ from household.gmail_client import (
     should_ignore_email,
 )
 from household.notifications import NotificationService
-from household.warnings import gmail_auth_warning_key, resolve_warning_tasks
+from household.warnings import (
+    gmail_auth_warning_key,
+    record_inbox_scan_status,
+    record_monitor_heartbeat,
+    resolve_warning_tasks,
+)
 
 
 class GmailSearcher(Protocol):
@@ -351,6 +356,7 @@ def check_email_blockers(
                 notifications_sent += push_res.get("sent", 0)
 
     if not dry_run:
+        record_monitor_heartbeat(engine, source="email-monitor", now=now)
         for member_key, _, _ in healthy_clients:
             if member_key in failed_members:
                 continue
@@ -445,6 +451,8 @@ def check_task_reminders(
         dry_run=dry_run,
         actor="reminder-monitor",
     )
+    if not dry_run:
+        record_monitor_heartbeat(engine, source="reminder-monitor", now=now)
     tasks = engine.list_tasks(as_of=now)
 
     fired: list[dict[str, Any]] = []
@@ -1075,6 +1083,12 @@ def run_inbox_scan(
             member=target_member,
         )
         raise
+    except Exception as exc:
+        if not dry_run:
+            record_inbox_scan_status(
+                engine, target_member, ok=False, error=str(exc), now_iso=now_iso
+            )
+        raise
 
     last_auth = _last_gmail_auth_event(engine, member=target_member)
     if last_auth is not None and last_auth[0] == "auth_alert_sent" and not dry_run:
@@ -1118,8 +1132,10 @@ def run_inbox_scan(
         candidates.append(cleaned_msg)
 
     if not candidates:
-        if not dry_run and filtered_records:
-            record_processed_emails(engine, target_member, filtered_records, now_iso=now_iso)
+        if not dry_run:
+            if filtered_records:
+                record_processed_emails(engine, target_member, filtered_records, now_iso=now_iso)
+            record_inbox_scan_status(engine, target_member, ok=True, now_iso=now_iso)
         return {
             "member": target_member,
             "query": query,
@@ -1149,8 +1165,15 @@ def run_inbox_scan(
         today_iso=today_iso,
     )
     extractor = llm_extractor or (lambda p: _default_openclaw_extractor(p, member=target_member))
-    raw_reply = extractor(prompt)
-    extracted = _parse_llm_tasks_json(raw_reply)
+    try:
+        raw_reply = extractor(prompt)
+        extracted = _parse_llm_tasks_json(raw_reply)
+    except Exception as exc:
+        if not dry_run:
+            record_inbox_scan_status(
+                engine, target_member, ok=False, error=str(exc), now_iso=now_iso
+            )
+        raise
 
     msg_by_id = {str(m["id"]): m for m in candidates}
     proposed: list[dict[str, Any]] = []
@@ -1231,6 +1254,7 @@ def run_inbox_scan(
         mid = str(m["id"])
         all_records.append((mid, str(m.get("subject", "")), tasks_by_msg.get(mid, [])))
     record_processed_emails(engine, target_member, all_records, now_iso=now_iso)
+    record_inbox_scan_status(engine, target_member, ok=True, now_iso=now_iso)
 
     with connect(engine.db_path) as conn:
         conn.execute(
