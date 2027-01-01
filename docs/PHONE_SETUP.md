@@ -51,9 +51,9 @@ This is a one-time, ~2-minute setup to put the private **Household** app on your
 ## Everyday Use
 - **Next:** Shows only tasks that are ready right now (high-priority and due-soon items highlighted at the top).
 - **Projects & Lists:** Tap any project or list card to open its items; tap the pencil icon to edit the project or list itself. Tap any task to view or edit its notes, checklist, tags, due date, repeat schedule, or blockers.
-- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done — an **Undo** banner appears briefly if you tapped by mistake, or you can view and tap a green checkmark under **Find → Done** to reopen it anytime.
-- **+ Add & Quick-Add:** Tap **+ Add** in the top bar to add a task, project, or list (or use the quick-add row at the top of any open project or list). New items default to you under **Who**, or `Shared` when added inside a `Shared` project.
-- **Find:** Tap **Find** in the top bar to search, narrow by project or `#tag`, or switch to **Upcoming**, **Blocked**, or **Done** views.
+- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done — an **Undo** banner appears briefly if you tapped by mistake, or you can view and tap a green checkmark under **Browse → Done** to reopen it anytime.
+- **`+` & Quick-Add:** Tap the floating **`+`** button in the bottom-right corner to add a task, project, or list (or use the quick-add row at the top of any open project or list). New items default to you under **Who**, or `Shared` when added inside a `Shared` project.
+- **Search & Browse:** Use the **Search** bar at the top to search or filter by **Who** and `#tags`, and **Browse** in the bottom bar for **Upcoming**, **Blocked**, **No project**, **Done**, **Lists**, and **Projects**.
 - **Past Alerts:** Open **⚙ Preferences → Alerts → Past Alerts** anytime to read full, untruncated past notifications and Morning Briefings.
 - **Agent:** Tap **Agent** in the top bar to ask or instruct the AI assistant in plain English. Examples:
   - *"Add a shared task to schedule the roof inspection"*

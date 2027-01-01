@@ -1,6 +1,6 @@
 # Using the AI Agent in Household
 
-Household works completely on its own with **zero AI required**. When your server has the optional **Agent** enabled, every household member gets a private, context-aware assistant right inside the **Agent** tab that can read and update your tasks, projects, lists, checklists, and blockers directly.
+Household works completely on its own with **zero AI required**. When your server has the optional **Agent** enabled, every household member gets a private, context-aware assistant right inside the **Agent** sheet (the chat icon in the top bar) that can read and update your tasks, projects, lists, checklists, and blockers directly.
 
 ---
 

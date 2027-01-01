@@ -781,7 +781,7 @@ export function render(): void {
     syncPlaceFilterBanner(awayCount);
     const isBrandNew = !app.isOffline && (app.stateCache.allTasks || []).length === 0 && projList.length === 0;
     if (!nextVisible.length && isBrandNew) {
-      content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+ Add</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" data-action="open-help-sheet" data-slug="walkthroughs">New here? Open the 5-minute walkthrough →</button></div></div>`;
+      content.innerHTML = `<div class="empty">No tasks yet — tap <strong>+</strong> to get started.<div style="margin-top:10px;"><button type="button" class="mini-btn" data-action="open-help-sheet" data-slug="walkthroughs">New here? Open the 5-minute walkthrough →</button></div></div>`;
     } else if (!nextVisible.length) {
       content.innerHTML = renderGroupedTaskList({
         next: nextVisible,

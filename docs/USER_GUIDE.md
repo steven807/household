@@ -9,16 +9,18 @@ This guide is a complete reference to the Household web and mobile app. If you'r
 ## Navigation & Core Views
 
 ### Bottom Tabs
-- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Defer until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top.
-- **Projects:** Shows your projects with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card to edit the project's title, **Who**, priority, type, status, or notes.
-- **Lists:** Holds non-todo collections (*Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas*) so they stay organized without cluttering **Next**, **Blocked**, or your **Morning Briefing**. Tap **+ Add** from the **Lists** tab to create a new list right away.
-- **Prefs:** Device member identity, list density, scope filter, push alerts, Morning Briefing, Developer tools, and Trash.
+- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Defer until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top. Switch between **List** and **By project** at the top of Next to view tasks flat or grouped under collapsible project headers (with **Collapse all / Expand all** and a `›` shortcut to open any project).
+- **Browse:** Your hub for views, lists, and projects:
+  - **Quick views:** **Upcoming**, **Blocked**, **No project**, and **Done** tiles at the top with live counts. Tapping any tile opens it as a focused view with a **`‹ Browse`** back header.
+  - **Lists:** Holds non-todo collections (*Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas*) pinned above projects so they stay handy without cluttering **Next**, **Blocked**, or your **Morning Briefing**.
+  - **Projects:** Shows your projects grouped by status (**Active**, **Blocked**, **On Hold**, **Completed**) with open-task counts. Tap a project card to open its tasks (with the inline quick-add bar at the top); tap the **pencil icon** on a card (or inside the project header) to edit its title, **Who**, priority, type, status, or notes.
 
-### Top Bar
+### Top Bar & Floating `+` Button
 - **Connection dot:** Green when live-synced with your Household server; orange when offline.
-- **Find:** Opens the search bar, `#tag` filter chips, and **Upcoming / Blocked / Done** views.
-- **Agent:** Opens the optional conversational AI assistant (see the [Agent Guide](AGENT.md)).
-- **+ Add:** Creates a new **Task**, **Project**, or **List** from anywhere.
+- **Search bar:** Type to search across tasks, notes, checklists, projects, and lists, or focus it to filter by **Who**, `#tags`, and **Include done** (works globally or inside any open Browse view or project).
+- **Agent icon:** Opens the optional conversational AI assistant with a live status dot (see the [Agent Guide](AGENT.md)).
+- **Preferences (`⚙`):** Device member identity, list density, scope filter, push alerts, Morning Briefing, Developer tools, Trash, and built-in Help guides.
+- **Floating `+` button:** Bottom-right button to create a new **Task**, **Project**, or **List** from anywhere (defaults to **Task** on Next or inside a project, and **Project** on Browse).
 
 ---
 
@@ -37,9 +39,8 @@ Tasks work completely fine on their own with no project at all — you never hav
 **Lists** are for open-ended collections of things you want to track without turning them into to-do items. Items inside a List never appear in **Next**, **Blocked**, or your **Morning Briefing**, so your actionable views stay focused.
 
 ### Creating & Managing Lists
-- **From the Lists tab:** Open **Lists** in the bottom bar and tap **+ Add** (it automatically defaults to **Add List**).
-- **From anywhere:** Tap **+ Add** in the top bar and switch the dropdown from **Task** to **List**.
-- **Adding items:** Open any List and type into the inline quick-add bar at the top (typing `#` autocompletes existing `#tags`). Tap any item to add **Notes** (links, recommendations, addresses) or check it off when watched/visited/bought.
+- **Creating a list:** Tap the floating **`+`** button from anywhere and switch the type dropdown to **List**.
+- **Adding items:** Open any List from **Browse** and type into the inline quick-add bar at the top (typing `#` autocompletes existing `#tags`). Tap any item to add **Notes** (links, recommendations, addresses) or check it off when watched/visited/bought.
 - **Switching between List and Project:** Tap the **pencil icon** on any List or Project card and change **Type** (`List` ↔ `Project`) anytime.
 
 ### Popular Shared Household Lists
@@ -57,22 +58,27 @@ Setting **Who** to `Shared` makes a List visible and editable by everyone in the
 
 ## Working with Tasks
 
-- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Find → Done** and tap a green checkmark to reopen it anytime.
+- **Completing & Undoing:** Tap the circular **checkmark** on the right side of any task to mark it done (it turns green). An **Undo** toast appears briefly if you tapped by mistake, or you can open **Browse → Done** and tap a green checkmark to reopen it anytime.
 - **Inline Quick-Add:** Inside any open project or list, type directly into the quick-add row at the top to add items rapidly. Type `#` to autocomplete existing `#tags` right inside the title.
 - **Who (Household Members + `Shared`):** Every task, project, and list is assigned to a specific household member or to `Shared` via the **Who** field. New tasks default to you — or `Shared` when added inside a `Shared` project. You can reassign a project and its tasks together from the project edit sheet.
 
 ---
 
-## Find, Search & Views
+## Search, Filters & Views
 
-Tap **Find** in the top bar to combine any of the following at once:
+### Search & Filters (Top Bar)
+Tap the **Search** bar in the top bar to narrow tasks globally or within any open Browse view or project:
 
-- **Search & Chips:** Type text to search titles, notes, and checklist items. Tap a `#tag` suggestion (or any `#tag` pill on a task card) to add it as a filter chip — you can stack multiple `#tags` and a **Project / List** chip together.
-- **Views:**
-  - **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
-  - **Blocked:** Shows tasks waiting on another task, an incoming email, or a future date/deferral — sorted by **task** blockers first, then **email/external**, then **date/defer** (earliest → latest by unlock date). Includes visual flags if a prerequisite task or its project is on hold or deleted, and tapping a task blocker jumps straight to that prerequisite.
-  - **Done:** Shows completed tasks (or includes completed tasks alongside your current filter) so you can review or reopen them.
-  - **Personal:** Hides `Shared` tasks, projects, and lists across **Next**, **Projects**, **Lists**, opened projects, and **Find** (also available under **Preferences → General → Display → Scope**). When at least one shared item is hidden, a compact banner at the top shows the count with a 1-tap **Show shared** button.
+- **Free-text & `#tags`:** Type text to search titles, notes, and checklist items (plain-text search also surfaces matching Projects and Lists). Tap a `#tag` suggestion — or any `#tag` pill on a task card — to add it as a filter chip; you can stack multiple `#tags` together.
+- **Who & Include done:** Filter by a specific household member (or `Shared`), or toggle **Include done** to include completed tasks in your search results. Tap **×** to clear search and filters (when inside a Browse view or project, clearing search keeps you in that view).
+
+### Browse Views
+Open **Browse** in the bottom bar for dedicated views:
+
+- **Upcoming:** Groups scheduled tasks chronologically by due date. Items due more than 7 days out are tucked into a collapsible **Later** section so your immediate week stays focused.
+- **Blocked:** Shows tasks waiting on another task, an incoming email, or a future date/deferral — sorted by **task** blockers first, then **email/external**, then **date/defer** (earliest → latest by unlock date). Includes visual flags if a prerequisite task or its project is on hold or deleted, and tapping a task blocker jumps straight to that prerequisite.
+- **No project:** Shows standalone open tasks that aren't assigned to any project.
+- **Done:** Shows completed tasks so you can review or reopen them.
 
 ---
 
@@ -116,7 +122,7 @@ Household gives you a few distinct ways to work with time so your **Next** list 
 
 ### `Defer until` vs. `Due by` vs. `Remind me at`
 - **`Defer until` (start date / snooze, top grid):** Use this when you *can't* or *don't want to* act on a task yet — for example, tap **Tomorrow** to clear it off today's list without creating a fake deadline. The task stays out of **Next** until that morning, when it reappears automatically.
-- **`Due by` (deadline, Schedule tab):** Use this for a real deadline (like *"Pay property tax"* or *"Return library books"*). Tasks with a **Due by** date also show up in **Find → Upcoming**, grouped by date (with anything more than 7 days away tucked into **Later**).
+- **`Due by` (deadline, Schedule tab):** Use this for a real deadline (like *"Pay property tax"* or *"Return library books"*). Tasks with a **Due by** date also show up in **Browse → Upcoming**, grouped by date (with anything more than 7 days away tucked into **Later**).
 - **`Remind me at` (exact nudge, Schedule tab):** Use this when you want a push alert on your phone at a specific date and time (like *"Call the dentist"* Monday at 9:00 AM).
 - **Tip — you can combine them:** A task due on Friday can have **Defer until** set to Wednesday so you don't stare at it on Monday, and still get plenty of time to finish it before Friday. Or check **Also due then** under **Defer until** when a task is both deferred and due the same day.
 
@@ -152,7 +158,7 @@ Preferences is organized into **4 tabs** (**General**, **Alerts**, **Tools**, **
     - **Filtering on Next:** Filters based on *your* current presence (not another member's). If your location is unknown, all tasks stay visible; when tasks are hidden, a compact banner at the top shows the count with a 1-tap **Show all** / **Hide** toggle.
     - **Manual override:** Tap **At \<Place\>** (e.g., **At Home**) / **Away** when online (never queued offline, and skipped if a newer Geofency webhook arrived).
 - **Display:**
-  - **Scope (`All` / `Personal`):** Choose **All** *(default)* to see your personal items and `Shared` items together, or **Personal** to hide `Shared` tasks, projects, and lists everywhere (including inside opened projects). Saved per device and mirrored by the **Personal** toggle in **Find**. When shared items are hidden, a banner shows the count with a 1-tap **Show shared** button.
+  - **Scope (`All` / `Personal`):** Choose **All** *(default)* to see your personal items and `Shared` items together, or **Personal** to hide `Shared` tasks, projects, and lists everywhere (including inside opened projects). Saved per device. When shared items are hidden, a banner shows the count with a 1-tap **Show shared** button.
   - **Density (`Detailed` / `Compact`):**
     - **Detailed** *(default)* shows the first line of **Notes**, project/due/blocker details, and full-size cards.
     - **Compact** hides the Notes preview line and extra badges, moves checklist progress and project counts inline next to titles, and shrinks spacing so you can scan long lists at a glance.
