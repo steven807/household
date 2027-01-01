@@ -4401,6 +4401,95 @@ class HouseholdEngine:
                 )
         return out
 
+    def clear_past_defer_dates(
+        self,
+        *,
+        as_of: datetime | None = None,
+        dry_run: bool = False,
+        actor: str = "system",
+    ) -> dict[str, Any]:
+        """Clear `defer_until` on open tasks and projects once the date is strictly in the past.
+
+        Keeps `defer_until == local_today` intact so Morning Briefing can still report
+        "Newly Visible Today" items on the day they unlock; clears dates from yesterday
+        or earlier (in each item's scope timezone). Completed and trashed items are
+        left untouched so history and recurring-project roll shifts stay intact.
+        """
+        now = as_of or utc_now()
+        now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        cleared_task_ids: list[str] = []
+        cleared_project_ids: list[str] = []
+
+        with self._conn() as conn:
+            task_rows = conn.execute(
+                "SELECT id, scope, defer_until FROM tasks "
+                "WHERE deleted_at IS NULL "
+                "AND status != 'done' "
+                "AND defer_until IS NOT NULL "
+                "AND TRIM(defer_until) != ''"
+            ).fetchall()
+            for row in task_rows:
+                raw_defer = str(row["defer_until"] or "").strip()
+                task_tz = self._resolve_tz_in_conn(conn, row["scope"])
+                defer_dt = parse_iso(raw_defer, tz=task_tz)
+                if defer_dt is None:
+                    continue
+                local_today = now.astimezone(task_tz).date()
+                if defer_dt.astimezone(task_tz).date() < local_today:
+                    cleared_task_ids.append(row["id"])
+                    if not dry_run:
+                        conn.execute(
+                            "UPDATE tasks SET defer_until = NULL, updated_at = ? WHERE id = ?",
+                            (now_iso, row["id"]),
+                        )
+                        self._log(
+                            conn,
+                            "task",
+                            row["id"],
+                            "defer_cleared",
+                            actor=actor,
+                            details={"previous_defer_until": raw_defer},
+                        )
+
+            proj_rows = conn.execute(
+                "SELECT id, scope, metadata FROM projects "
+                "WHERE deleted_at IS NULL AND status != 'completed'"
+            ).fetchall()
+            for row in proj_rows:
+                meta = _loads_json(row["metadata"])
+                raw_defer = str(meta.get("defer_until") or "").strip()
+                if not raw_defer:
+                    continue
+                proj_tz = self._resolve_tz_in_conn(conn, row["scope"])
+                defer_dt = parse_iso(raw_defer, tz=proj_tz)
+                if defer_dt is None:
+                    continue
+                local_today = now.astimezone(proj_tz).date()
+                if defer_dt.astimezone(proj_tz).date() < local_today:
+                    cleared_project_ids.append(row["id"])
+                    if not dry_run:
+                        meta.pop("defer_until", None)
+                        conn.execute(
+                            "UPDATE projects SET metadata = ?, updated_at = ? WHERE id = ?",
+                            (_dumps_json(meta), now_iso, row["id"]),
+                        )
+                        self._log(
+                            conn,
+                            "project",
+                            row["id"],
+                            "defer_cleared",
+                            actor=actor,
+                            details={"previous_defer_until": raw_defer},
+                        )
+
+        return {
+            "cleared_tasks": cleared_task_ids,
+            "cleared_projects": cleared_project_ids,
+            "cleared_task_count": len(cleared_task_ids),
+            "cleared_project_count": len(cleared_project_ids),
+            "dry_run": dry_run,
+        }
+
     def _row_to_dep(self, row: sqlite3.Row) -> DependencyDict:
         keys = row.keys()
         return {

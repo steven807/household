@@ -978,3 +978,23 @@ def test_morning_briefing_surfaces_project_defer_unlocking_today(tmp_path: Path)
     )
     assert on_day["total"] == 1
     assert [i["id"] for i in on_day["sections"]["new_today"]] == [t["id"]]
+
+
+def test_reminder_monitor_clears_past_defer_dates(tmp_path: Path) -> None:
+    eng = HouseholdEngine(db_path=tmp_path / "rem_defer_clear.db")
+    t_past = eng.create_task("Stale defer", scope="Alice", defer_until="2026-12-24")
+    p_past = eng.create_project("Stale proj defer", scope="Alice", defer_until="2026-12-24")
+    t_today = eng.create_task("Today defer", scope="Alice", defer_until="2026-12-31")
+
+    now = datetime(2026, 12, 31, 16, 0, tzinfo=timezone.utc)
+    dry = check_task_reminders(eng, dry_run=True, as_of=now)
+    assert dry["cleared_defer_tasks"] == 1
+    assert dry["cleared_defer_projects"] == 1
+    assert eng.get_task(t_past["id"])["defer_until"] == "2026-12-24"  # type: ignore[index]
+
+    res = check_task_reminders(eng, dry_run=False, as_of=now)
+    assert res["cleared_defer_tasks"] == 1
+    assert res["cleared_defer_projects"] == 1
+    assert eng.get_task(t_past["id"])["defer_until"] is None  # type: ignore[index]
+    assert eng.get_project(p_past["id"])["defer_until"] is None  # type: ignore[index]
+    assert eng.get_task(t_today["id"])["defer_until"] == "2026-12-31"  # type: ignore[index]

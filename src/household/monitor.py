@@ -432,6 +432,11 @@ def check_task_reminders(
     """
     now = as_of or utc_now()
     now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    defer_cleanup = engine.clear_past_defer_dates(
+        as_of=now,
+        dry_run=dry_run,
+        actor="reminder-monitor",
+    )
     tasks = engine.list_tasks(as_of=now)
 
     fired: list[dict[str, Any]] = []
@@ -545,6 +550,8 @@ def check_task_reminders(
         "triggered_count": len(fired),
         "triggered": fired,
         "notifications_sent": notifications_sent,
+        "cleared_defer_tasks": defer_cleanup["cleared_task_count"],
+        "cleared_defer_projects": defer_cleanup["cleared_project_count"],
         "errors": errors,
         "dry_run": dry_run,
     }

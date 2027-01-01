@@ -1500,6 +1500,59 @@ def test_project_blockers_inheritance_cycles_and_lossless_explode(
     assert down_done is not None and down_done["is_actionable"] is True
 
 
+def test_clear_past_defer_dates_tasks_projects_and_boundaries(engine: HouseholdEngine) -> None:
+    t_past = engine.create_task("Past defer", scope="Alice", defer_until="2026-12-24")
+    t_today = engine.create_task("Today defer", scope="Alice", defer_until="2026-12-31")
+    t_future = engine.create_task("Future defer", scope="Alice", defer_until="2027-01-05")
+    t_done = engine.create_task("Done past defer", scope="Alice", defer_until="2026-12-20")
+    engine.complete_task(t_done["id"])
+
+    p_past = engine.create_project("Past proj", scope="Alice", defer_until="2026-12-24")
+    p_today = engine.create_project("Today proj", scope="Alice", defer_until="2026-12-31")
+    p_done = engine.create_project("Done proj", scope="Alice", defer_until="2026-12-20")
+    engine.update_project(p_done["id"], status="completed")
+
+    # 2026-12-31 16:00 UTC (08:00 PST in America/Los_Angeles)
+    now = datetime(2026, 12, 31, 16, 0, tzinfo=timezone.utc)
+
+    dry = engine.clear_past_defer_dates(as_of=now, dry_run=True)
+    assert dry["cleared_tasks"] == [t_past["id"]]
+    assert dry["cleared_projects"] == [p_past["id"]]
+    assert engine.get_task(t_past["id"])["defer_until"] == "2026-12-24"  # type: ignore[index]
+    assert engine.get_project(p_past["id"])["defer_until"] == "2026-12-24"  # type: ignore[index]
+
+    res = engine.clear_past_defer_dates(as_of=now)
+    assert res["cleared_task_count"] == 1
+    assert res["cleared_project_count"] == 1
+    assert engine.get_task(t_past["id"])["defer_until"] is None  # type: ignore[index]
+    assert engine.get_task(t_today["id"])["defer_until"] == "2026-12-31"  # type: ignore[index]
+    assert engine.get_task(t_future["id"])["defer_until"] == "2027-01-05"  # type: ignore[index]
+    assert engine.get_task(t_done["id"])["defer_until"] == "2026-12-20"  # type: ignore[index]
+    assert engine.get_project(p_past["id"])["defer_until"] is None  # type: ignore[index]
+    assert engine.get_project(p_today["id"])["defer_until"] == "2026-12-31"  # type: ignore[index]
+    assert engine.get_project(p_done["id"])["defer_until"] == "2026-12-20"  # type: ignore[index]
+
+    # Idempotent on second run
+    again = engine.clear_past_defer_dates(as_of=now)
+    assert again["cleared_task_count"] == 0
+    assert again["cleared_project_count"] == 0
+
+
+def test_clear_past_defer_dates_respects_scope_timezone(engine: HouseholdEngine) -> None:
+    engine.set_timezone("America/Los_Angeles", scope="Alice")  # UTC-8
+    engine.set_timezone("Europe/Paris", scope="Bob")  # UTC+1
+
+    t_alice = engine.create_task("LA task", scope="Alice", defer_until="2026-12-31")
+    t_bob = engine.create_task("Paris task", scope="Bob", defer_until="2026-12-31")
+
+    # 2026-12-31 23:30 UTC -> 2026-12-31 15:30 in LA (today), 2027-01-01 00:30 in Paris (past)
+    now = datetime(2026, 12, 31, 23, 30, tzinfo=timezone.utc)
+    res = engine.clear_past_defer_dates(as_of=now)
+    assert res["cleared_tasks"] == [t_bob["id"]]
+    assert engine.get_task(t_alice["id"])["defer_until"] == "2026-12-31"  # type: ignore[index]
+    assert engine.get_task(t_bob["id"])["defer_until"] is None  # type: ignore[index]
+
+
 def test_migration_v10_rebuilds_dependencies_table(tmp_path: Path) -> None:
     from household.db import connect, init_db
 

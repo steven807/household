@@ -881,9 +881,12 @@ export function openDetailModal(
     if (dStatusEditEl) dStatusEditEl.value = taskItem.status === "on_hold" ? "on_hold" : "todo";
     syncPlaceControls(taskItem.place || "inherit", null);
     syncListItemChrome(isListTask);
-    inputEl("d-defer").value = (taskItem.defer_until || "").slice(0, 10);
+    const today = localYmdOffset(0);
+    const rawTaskDefer = (taskItem.defer_until || "").slice(0, 10);
+    const activeTaskDefer = rawTaskDefer && rawTaskDefer >= today ? rawTaskDefer : "";
+    inputEl("d-defer").value = activeTaskDefer;
     inputEl("d-due").value = (taskItem.due_at || "").slice(0, 10);
-    deferManuallyEdited = Boolean(taskItem.defer_until);
+    deferManuallyEdited = Boolean(activeTaskDefer);
     lastAutoSyncedDefer = "";
     const remindInputVal = isoToLocalInputValue(taskItem.remind_at);
     inputEl("d-remind").value = remindInputVal;
@@ -953,7 +956,11 @@ export function openDetailModal(
     const dpDueEdit = maybeInputEl("dp-due");
     if (dpDueEdit) dpDueEdit.value = (projItem.due_at || "").slice(0, 10);
     const dpDeferEdit = maybeInputEl("dp-defer");
-    if (dpDeferEdit) dpDeferEdit.value = (projItem.defer_until || "").slice(0, 10);
+    if (dpDeferEdit) {
+      const today = localYmdOffset(0);
+      const rawProjDefer = (projItem.defer_until || "").slice(0, 10);
+      dpDeferEdit.value = rawProjDefer && rawProjDefer >= today ? rawProjDefer : "";
+    }
     const dpTagsEdit = maybeInputEl("dp-tags");
     if (dpTagsEdit) {
       dpTagsEdit.value = Array.isArray(projItem.tags)
