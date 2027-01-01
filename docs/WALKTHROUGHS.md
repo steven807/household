@@ -25,7 +25,7 @@ Short, hands-on guides to help you get comfortable with Household's everyday flo
    - For scheduled work, tap **Browse → Upcoming** to see tasks grouped by due date.
 
 5. **Finish a task (and undo or reopen)**
-   - Switch to **Next** in the bottom bar (you can view tasks as a flat **List** or grouped **By project**) and tap the circular **checkmark** on the right side of *Buy mulch*.
+   - Switch to **Next** in the bottom bar (you can view tasks **By Task** or grouped **By Project**) and tap the circular **checkmark** on the right side of *Buy mulch*.
    - It turns green and slides off your **Next** list — a brief **Undo** banner appears at the bottom in case you tapped by mistake.
    - Want to reopen something you finished earlier? Tap **Browse → Done** and tap its green checkmark.
 

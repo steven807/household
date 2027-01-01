@@ -9,7 +9,7 @@ This guide is a complete reference to the Household web and mobile app. If you'r
 ## Navigation & Core Views
 
 ### Bottom Tabs
-- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Defer until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top. Switch between **List** and **By project** at the top of Next to view tasks flat or grouped under collapsible project headers (with **Collapse all / Expand all** and a `›` shortcut to open any project).
+- **Next:** Shows only tasks you can act on right now — open tasks in active projects (or no project) whose **Defer until** date has passed and whose blockers are all satisfied. High-priority and due-soon tasks are surfaced at the top. Switch between **By Task** and **By Project** at the top of Next to view tasks flat or grouped under collapsible project headers (with **Collapse all / Expand all** and a `›` shortcut to open any project).
 - **Browse:** Your hub for views, lists, and projects:
   - **Quick views:** **Upcoming**, **Blocked**, **No project**, and **Done** tiles at the top with live counts. Tapping any tile opens it as a focused view with a **`‹ Browse`** back header.
   - **Lists:** Holds non-todo collections (*Movies to Watch*, *Books*, *Restaurants*, *Gift Ideas*) pinned above projects so they stay handy without cluttering **Next**, **Blocked**, or your **Morning Briefing**.

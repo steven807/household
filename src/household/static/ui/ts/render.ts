@@ -1645,8 +1645,8 @@ function renderNextToolbar(allCollapsed: boolean | null = null): string {
   return (
     `<div class="next-toolbar">` +
     `<div class="seg-toggle" role="group" aria-label="Next layout">` +
-    `<button type="button" class="seg-btn${grouped ? "" : " active"}" data-action="set-next-group" data-mode="list" aria-pressed="${grouped ? "false" : "true"}">List</button>` +
-    `<button type="button" class="seg-btn${grouped ? " active" : ""}" data-action="set-next-group" data-mode="project" aria-pressed="${grouped ? "true" : "false"}">By project</button>` +
+    `<button type="button" class="seg-btn${grouped ? "" : " active"}" data-action="set-next-group" data-mode="list" aria-pressed="${grouped ? "false" : "true"}">By Task</button>` +
+    `<button type="button" class="seg-btn${grouped ? " active" : ""}" data-action="set-next-group" data-mode="project" aria-pressed="${grouped ? "true" : "false"}">By Project</button>` +
     `</div>` +
     (grouped && allCollapsed !== null
       ? `<button type="button" class="mini-btn" data-action="set-next-groups-collapsed" data-collapsed="${allCollapsed ? "false" : "true"}">${allCollapsed ? "Expand all" : "Collapse all"}</button>`
