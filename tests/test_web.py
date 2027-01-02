@@ -569,6 +569,16 @@ def test_push_share_deep_link(tmp_path: Path, monkeypatch: object) -> None:
     assert pushes[-1]["body"] == "Costco Run"
     assert pushes[-1]["url"] == f"/?project={lst['id']}"
 
+    # Self-push ("Open in app" from mobile browser) uses a friendly title
+    res_self = client.post(
+        "/api/push/share",
+        json={"kind": "task", "id": task["id"], "target_scope": "Alice", "actor": "Alice"},
+    )
+    assert res_self.status_code == 200
+    assert pushes[-1]["scope"] == "Alice"
+    assert pushes[-1]["title"] == "Open task in Household"
+    assert pushes[-1]["url"] == f"/?task={task['id']}"
+
     # Error handling
     r404 = client.post(
         "/api/push/share",

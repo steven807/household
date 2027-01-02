@@ -2,7 +2,7 @@
 
 import { hasLocalPushSubscription } from "./agent-live";
 import { openExportModal } from "./export-modal";
-import { openShareModal } from "./share";
+import { hideOpenInAppBanner, openShareModal } from "./share";
 import { clearBlocker, completeTask, refresh, reopenTask, updateProjectField } from "./actions";
 import {
   buildProjectCreatePayload,
@@ -795,6 +795,7 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   updateDetailTabBadges();
   syncUnifiedKind();
 
+  hideOpenInAppBanner();
   byId("detail-modal").classList.add("open");
   initialDraftSig = computeDetailDraftSig();
   resizeDetailHeaderFields();
@@ -1015,6 +1016,7 @@ export function openDetailModal(
   }
   syncBlockerContextControls();
   syncDetailSaveButtonLabel();
+  hideOpenInAppBanner();
   byId("detail-modal").classList.add("open");
   initialDraftSig = computeDetailDraftSig();
   resizeDetailHeaderFields();

@@ -64,7 +64,9 @@ import {
 import {
   closeShareModal,
   copyShareUrl,
+  hideOpenInAppBanner,
   nativeShareItem,
+  openCurrentItemInApp,
   openExportFromShareModal,
   sendSharePush,
 } from "./share";
@@ -216,7 +218,9 @@ const WINDOW_HANDLERS = {
   openShareFromDetailModal,
   closeShareModal,
   copyShareUrl,
+  hideOpenInAppBanner,
   nativeShareItem,
+  openCurrentItemInApp,
   sendSharePush,
   openExportFromShareModal,
   openExportModal,

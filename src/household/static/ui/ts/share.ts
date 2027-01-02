@@ -22,8 +22,103 @@ interface PushShareResponse {
 }
 
 let pendingDeepLink: DeepLinkTarget | null = null;
+let openInAppTarget: DeepLinkTarget | null = null;
 let activeShareTarget: { kind: "task" | "project"; id: string; title: string; url: string } | null =
   null;
+
+function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  if (nav && nav.standalone === true) return true;
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia("(display-mode: standalone)").matches;
+  }
+  return false;
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "") && !isStandalonePwa();
+}
+
+export function hideOpenInAppBanner(): void {
+  const banner = maybeById("d-open-in-app-banner");
+  if (banner) banner.style.display = "none";
+  openInAppTarget = null;
+}
+
+function showOpenInAppBanner(target: DeepLinkTarget): void {
+  const banner = maybeById("d-open-in-app-banner");
+  const textEl = maybeById("d-open-in-app-text");
+  const btnEl = maybeById("d-open-in-app-btn") as HTMLButtonElement | null;
+  if (!banner || !textEl || !btnEl) return;
+  openInAppTarget = target;
+  textEl.textContent = "Viewing in browser";
+  btnEl.textContent = "Open in app";
+  btnEl.disabled = false;
+  btnEl.style.display = "inline-flex";
+  banner.style.display = "flex";
+}
+
+export async function openCurrentItemInApp(): Promise<void> {
+  if (!openInAppTarget) return;
+  const target = openInAppTarget;
+  const me = (app.activeUser || "").trim();
+  const textEl = maybeById("d-open-in-app-text");
+  const btnEl = maybeById("d-open-in-app-btn") as HTMLButtonElement | null;
+  if (!me) {
+    toast("Select your name in Preferences first");
+    return;
+  }
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "Sending…";
+  }
+  try {
+    const res = await api<PushShareResponse>("/api/push/share", {
+      method: "POST",
+      body: JSON.stringify({
+        kind: target.kind,
+        id: target.id,
+        target_scope: me,
+        actor: me,
+        note: "",
+      }),
+    });
+    const sent = Number(res.sent || 0);
+    const matched = Number(res.matched_devices || 0);
+    if (sent > 0) {
+      if (textEl) textEl.textContent = "Notification sent — tap it to open in Household.";
+      if (btnEl) {
+        btnEl.textContent = "Resend";
+        btnEl.disabled = false;
+      }
+      toast("Tap the notification to open in Household");
+    } else if (matched === 0) {
+      if (textEl) textEl.textContent = `Push alerts aren't enabled for ${me} yet.`;
+      if (btnEl) {
+        btnEl.textContent = "Open in app";
+        btnEl.disabled = false;
+      }
+      toast(`Enable alerts for ${me} in the app first`);
+    } else {
+      if (textEl) textEl.textContent = "Could not send notification.";
+      if (btnEl) {
+        btnEl.textContent = "Retry";
+        btnEl.disabled = false;
+      }
+      toast("Push delivery failed");
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Could not send notification.";
+    if (textEl) textEl.textContent = msg;
+    if (btnEl) {
+      btnEl.textContent = "Retry";
+      btnEl.disabled = false;
+    }
+    toast(msg);
+  }
+}
 
 export function buildDeepLinkUrl(kind: "task" | "project", id: string): string {
   const origin =
@@ -98,6 +193,9 @@ export function openPendingDeepLinkIfReady(): boolean {
   pendingDeepLink = null;
   stripDeepLinkParamsFromLocation();
   openDetailModal(target.kind, target.id);
+  if (isMobileBrowser() && maybeById("detail-modal")?.classList.contains("open")) {
+    showOpenInAppBanner(target);
+  }
   return true;
 }
 

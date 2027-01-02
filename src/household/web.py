@@ -1685,7 +1685,17 @@ def create_app(
             if body.kind == "project" and item.get("status") == "list"
             else body.kind
         )
-        title = f"{sender_label} shared a {item_label}"
+        is_self_open = (
+            actor_clean is not None
+            and len(targets) == 1
+            and targets[0].lower() == actor_clean.lower()
+            and not body.note.strip()
+        )
+        title = (
+            f"Open {item_label} in Household"
+            if is_self_open
+            else f"{sender_label} shared a {item_label}"
+        )
         item_title = str(item.get("title") or item_label.title())
         note_clean = body.note.strip()
         body_text = f"{item_title} — {note_clean}" if note_clean else item_title
