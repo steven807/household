@@ -2,6 +2,7 @@
 
 import { hasLocalPushSubscription } from "./agent-live";
 import { openExportModal } from "./export-modal";
+import { openShareModal } from "./share";
 import { clearBlocker, completeTask, refresh, reopenTask, updateProjectField } from "./actions";
 import {
   buildProjectCreatePayload,
@@ -721,8 +722,8 @@ export function openAddModal(forcedKind: string | null = null, preselectedProjec
   renderDetailCompleteButton(false);
   const dpTasksBtn = maybeById("dp-tasks-btn");
   if (dpTasksBtn) dpTasksBtn.style.display = "none";
-  const dpExportBtn = maybeById("dp-export-btn");
-  if (dpExportBtn) dpExportBtn.style.display = "none";
+  const dShareBtn = maybeById("d-share-btn");
+  if (dShareBtn) dShareBtn.style.display = "none";
   byId("detail-heading").textContent = "Add";
   textareaEl("d-title").value = "";
   textareaEl("d-notes").value = "";
@@ -869,8 +870,8 @@ export function openDetailModal(
     detailPendingDoneState = isDone;
     renderDetailCompleteButton(!isQueuedCreate);
     if (dpTasksBtn) dpTasksBtn.style.display = "none";
-    const dpExportBtnTask = maybeById("dp-export-btn");
-    if (dpExportBtnTask) dpExportBtnTask.style.display = "none";
+    const dShareBtnTask = maybeById("d-share-btn");
+    if (dShareBtnTask) dShareBtnTask.style.display = !isQueuedCreate ? "inline-flex" : "none";
     taskQuickProps.style.display = "block";
     projMetaFields.style.display = "none";
     const projSel = selectEl("d-project");
@@ -981,9 +982,9 @@ export function openDetailModal(
     byId("dp-type-wrap").style.display = "block";
     byId("dp-type-wrap").style.gridColumn = isList ? "1 / -1" : "";
     byId("dp-status-wrap").style.display = isList ? "none" : "block";
-    const dpExportBtnProj = maybeById("dp-export-btn");
-    if (dpExportBtnProj) {
-      dpExportBtnProj.style.display = !isQueuedCreate ? "inline-flex" : "none";
+    const dShareBtnProj = maybeById("d-share-btn");
+    if (dShareBtnProj) {
+      dShareBtnProj.style.display = !isQueuedCreate ? "inline-flex" : "none";
     }
     if (dpTasksBtn) {
       if (!isQueuedCreate) {
@@ -1017,6 +1018,11 @@ export function openDetailModal(
   byId("detail-modal").classList.add("open");
   initialDraftSig = computeDetailDraftSig();
   resizeDetailHeaderFields();
+}
+
+export function openShareFromDetailModal(): void {
+  if (!detailState.target || detailState.target.mode !== "edit" || !detailState.target.id) return;
+  openShareModal(detailState.target.kind, detailState.target.id);
 }
 
 export function openExportFromProjectModal(): void {

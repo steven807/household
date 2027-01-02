@@ -11,8 +11,8 @@ import re
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable
-from urllib.parse import parse_qs
+from typing import Any, Awaitable, Callable, Literal
+from urllib.parse import parse_qs, quote
 from zoneinfo import ZoneInfo
 
 import uvicorn
@@ -37,7 +37,13 @@ from household.auth import (
     verify_passphrase,
     verify_session_token,
 )
-from household.config import bootstrap_config_from_env, get_household_config, get_members, resolve_member
+from household.config import (
+    bootstrap_config_from_env,
+    get_household_config,
+    get_members,
+    get_shared_scope,
+    resolve_member,
+)
 from household.engine import ConflictError, HouseholdEngine, slugify
 from household.exporter import ExportOptions, render_project_md
 from household.gmail_client import GmailAuthError, ReadOnlyGmailClient, build_effective_query
@@ -50,6 +56,7 @@ from household.notifications import (
     NotificationService,
     notify_task_assigned,
     notify_tasks_unblocked_by_completion,
+    other_member_scopes,
     update_vapid_subject,
 )
 from household.presence import (
@@ -297,6 +304,14 @@ class PushTestRequest(BaseModel):
     scope: str = "Shared"
     title: str = "Household Agent"
     body: str = "Notifications are working! Tap to open Next Actions."
+
+
+class PushShareRequest(BaseModel):
+    kind: Literal["task", "project"]
+    id: str = Field(..., min_length=1, max_length=64)
+    target_scope: str = Field(..., min_length=1, max_length=64)
+    actor: str = ""
+    note: str = Field(default="", max_length=240)
 
 
 # ------------------------------------------------------------------
@@ -1627,6 +1642,82 @@ def create_app(
     def api_push_test(body: PushTestRequest) -> JSONResponse:
         res = get_notifier().send_push(body.title, body.body, scope=body.scope, url="/")
         return JSONResponse(res)
+
+    @app.post("/api/push/share")
+    def api_push_share(body: PushShareRequest) -> JSONResponse:
+        item: dict[str, Any] | None
+        if body.kind == "task":
+            raw_task = get_engine().get_task(body.id)
+            item = dict(raw_task) if raw_task is not None else None
+        else:
+            raw_proj = get_engine().get_project(body.id)
+            item = dict(raw_proj) if raw_proj is not None else None
+        if item is None:
+            raise HTTPException(status_code=404, detail=f"{body.kind.title()} not found")
+
+        actor_clean = resolve_member(body.actor) if body.actor.strip() else None
+        sender_label = actor_clean or "Someone"
+        shared_scope = get_shared_scope()
+        target_raw = body.target_scope.strip()
+        if shared_scope and target_raw.lower() == shared_scope.lower():
+            targets = other_member_scopes(actor_clean) if actor_clean else list(get_members())
+        else:
+            matched_member = resolve_member(target_raw)
+            if not matched_member:
+                raise HTTPException(status_code=400, detail="Unknown household member")
+            targets = [matched_member]
+
+        if not targets:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "url": f"/?{body.kind}={quote(str(item['id']), safe='')}",
+                    "targets": [],
+                    "sent": 0,
+                    "matched_devices": 0,
+                    "errors": ["No recipient found"],
+                },
+                status_code=400,
+            )
+
+        item_label = (
+            "list"
+            if body.kind == "project" and item.get("status") == "list"
+            else body.kind
+        )
+        title = f"{sender_label} shared a {item_label}"
+        item_title = str(item.get("title") or item_label.title())
+        note_clean = body.note.strip()
+        body_text = f"{item_title} — {note_clean}" if note_clean else item_title
+        deep_url = f"/?{body.kind}={quote(str(item['id']), safe='')}"
+
+        notifier = get_notifier()
+        total_sent = 0
+        total_matched = 0
+        all_errors: list[str] = []
+        for target in targets:
+            res = notifier.send_push(
+                title=title,
+                body=body_text,
+                scope=target,
+                url=deep_url,
+            )
+            total_sent += int(res.get("sent") or 0)
+            total_matched += int(res.get("matched_devices") or 0)
+            errs = res.get("errors")
+            if isinstance(errs, list):
+                all_errors.extend(str(e) for e in errs)
+
+        return JSONResponse(
+            {
+                "ok": total_sent > 0,
+                "url": deep_url,
+                "targets": targets,
+                "sent": total_sent,
+                "matched_devices": total_matched,
+                "errors": all_errors,
+            }
+        )
 
     return app
 

@@ -462,7 +462,7 @@ def test_cross_user_assignment_and_unblock_notifications(
     def fake_send_push(
         self: object, title: str, body: str, *, scope: str = "Shared", url: str = "/"
     ) -> dict[str, object]:
-        pushes.append({"title": title, "body": body, "scope": scope})
+        pushes.append({"title": title, "body": body, "scope": scope, "url": url})
         return {"scope": scope, "matched_devices": 1, "sent": 1, "removed_expired": 0, "errors": []}
 
     monkeypatch.setattr("household.notifications.NotificationService.send_push", fake_send_push)  # type: ignore[attr-defined]
@@ -484,6 +484,7 @@ def test_cross_user_assignment_and_unblock_notifications(
     assert len(pushes) == 2
     assert pushes[-1]["scope"] == "Bob"
     assert pushes[-1]["title"] == "New Shared Task from Alice"
+    assert pushes[-1]["url"].startswith("/?task=")
 
     # 4. Bob reassigns a task to Alice -> notifies Alice
     client.patch(
@@ -508,7 +509,77 @@ def test_cross_user_assignment_and_unblock_notifications(
     assert pushes[-1]["scope"] == "Bob"
     assert pushes[-1]["title"] == "Task Unblocked"
     assert "Make espresso" in pushes[-1]["body"]
+    assert pushes[-1]["url"] == f"/?task={t_blocked_j['id']}"
     assert "Buy coffee" in pushes[-1]["body"]
+
+
+def test_push_share_deep_link(tmp_path: Path, monkeypatch: object) -> None:
+    client = _make_client(tmp_path)
+    pushes: list[dict[str, str]] = []
+
+    def fake_send_push(
+        self: object, title: str, body: str, *, scope: str = "Shared", url: str = "/"
+    ) -> dict[str, object]:
+        pushes.append({"title": title, "body": body, "scope": scope, "url": url})
+        return {"scope": scope, "matched_devices": 1, "sent": 1, "removed_expired": 0, "errors": []}
+
+    monkeypatch.setattr("household.notifications.NotificationService.send_push", fake_send_push)  # type: ignore[attr-defined]
+
+    task = client.post(
+        "/api/tasks", json={"title": "Book dentist", "scope": "Shared", "actor": "Alice"}
+    ).json()
+    pushes.clear()
+
+    # Share task with Bob + optional note
+    res = client.post(
+        "/api/push/share",
+        json={
+            "kind": "task",
+            "id": task["id"],
+            "target_scope": "Bob",
+            "actor": "Alice",
+            "note": "Tuesday afternoon?",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert data["sent"] == 1
+    assert data["url"] == f"/?task={task['id']}"
+    assert len(pushes) == 1
+    assert pushes[0]["scope"] == "Bob"
+    assert pushes[0]["title"] == "Alice shared a task"
+    assert pushes[0]["body"] == "Book dentist — Tuesday afternoon?"
+    assert task["id"] not in pushes[0]["title"]
+    assert task["id"] not in pushes[0]["body"]
+    assert pushes[0]["url"] == f"/?task={task['id']}"
+
+    # Share list with Bob
+    lst = client.post(
+        "/api/projects",
+        json={"title": "Costco Run", "scope": "Shared", "status": "list", "actor": "Alice"},
+    ).json()
+    res_list = client.post(
+        "/api/push/share",
+        json={"kind": "project", "id": lst["id"], "target_scope": "Bob", "actor": "Alice"},
+    )
+    assert res_list.status_code == 200
+    assert res_list.json()["url"] == f"/?project={lst['id']}"
+    assert pushes[-1]["title"] == "Alice shared a list"
+    assert pushes[-1]["body"] == "Costco Run"
+    assert pushes[-1]["url"] == f"/?project={lst['id']}"
+
+    # Error handling
+    r404 = client.post(
+        "/api/push/share",
+        json={"kind": "task", "id": "t-does-not-exist", "target_scope": "Bob", "actor": "Alice"},
+    )
+    assert r404.status_code == 404
+    r400 = client.post(
+        "/api/push/share",
+        json={"kind": "task", "id": task["id"], "target_scope": "Nobody", "actor": "Alice"},
+    )
+    assert r400.status_code == 400
 
 
 def test_digest_settings_endpoints(tmp_path: Path) -> None:

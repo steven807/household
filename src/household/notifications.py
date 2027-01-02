@@ -10,7 +10,7 @@ import os
 import socket
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -368,10 +368,11 @@ def notify_task_assigned(
     body = f"{task['title']}{proj_suffix}"
     if is_reassignment:
         body = f"{actor_clean}: {body}"
+    task_url = f"/?task={quote(str(task['id']), safe='')}" if task.get("id") else "/"
     last_res: dict[str, Any] | None = None
     for target in targets:
         try:
-            last_res = notifier.send_push(title=title, body=body, scope=target, url="/")
+            last_res = notifier.send_push(title=title, body=body, scope=target, url=task_url)
         except Exception:
             continue
     return last_res
@@ -410,9 +411,10 @@ def notify_tasks_unblocked_by_completion(
             targets = [matched]
             title = "Task Unblocked"
         body = f"{task['title']} — {actor_clean} completed \"{completed_title}\""
+        task_url = f"/?task={quote(str(task['id']), safe='')}" if task.get("id") else "/"
         for target in targets:
             try:
-                results.append(notifier.send_push(title=title, body=body, scope=target, url="/"))
+                results.append(notifier.send_push(title=title, body=body, scope=target, url=task_url))
             except Exception:
                 continue
     return results

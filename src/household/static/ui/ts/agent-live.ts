@@ -18,6 +18,13 @@ import {
   syncAndRefresh,
 } from "./actions";
 import { closeDeleteConfirm, closeDetailModal } from "./detail-modal";
+import { closeExportModal } from "./export-modal";
+import {
+  capturePendingDeepLink,
+  closeShareModal,
+  openDeepLinkUrl,
+  openPendingDeepLinkIfReady,
+} from "./share";
 import { autoGrow } from "./detail-tabs";
 import { buttonEl, byId, maybeById, maybeInputEl } from "./dom";
 import {
@@ -432,6 +439,8 @@ function syncVisualViewport(scrollActive = false): void {
 
 const DISMISSIBLE_OVERLAYS: ReadonlyArray<{ id: string; close: () => void }> = [
   { id: "confirm-modal", close: () => closeDeleteConfirm(true) },
+  { id: "share-modal", close: () => closeShareModal() },
+  { id: "export-modal", close: () => closeExportModal() },
   { id: "qr-modal", close: () => closeQrModal() },
   { id: "detail-modal", close: () => closeDetailModal() },
   { id: "prefs-modal", close: () => closePrefsModal() },
@@ -569,13 +578,21 @@ export function boot(): void {
   }
   updateConnectionUI();
   render();
-  checkAndConsumeAuthBootstrap().then((authed) => {
+  capturePendingDeepLink();
+  checkAndConsumeAuthBootstrap().then(async (authed) => {
     if (!authed) return;
     loadHouseholdConfig();
-    syncAndRefresh(false);
     connectLiveUpdates();
+    await syncAndRefresh(false);
+    openPendingDeepLinkIfReady();
   });
   if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
+      const data = event.data as { type?: string; url?: string } | null;
+      if (data && data.type === "hh-open-url" && typeof data.url === "string") {
+        void openDeepLinkUrl(data.url);
+      }
+    });
     navigator.serviceWorker.register("/sw.js").then(updateAlertButtonState).catch(() => {});
   }
 }

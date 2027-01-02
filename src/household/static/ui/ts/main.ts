@@ -61,6 +61,13 @@ import {
   openExportModal,
   refreshExportModal,
 } from "./export-modal";
+import {
+  closeShareModal,
+  copyShareUrl,
+  nativeShareItem,
+  openExportFromShareModal,
+  sendSharePush,
+} from "./share";
 import { boot, disableAlerts, handleAlertsClick, sendAgentMessage } from "./agent-live";
 import { initDelegatedActions } from "./delegated-actions";
 import {
@@ -86,6 +93,7 @@ import {
   openProjectFromTaskDetail,
   openTasksFromProjectModal,
   openExportFromProjectModal,
+  openShareFromDetailModal,
   removeProjectBlocker,
   submitAddProjectBlocker,
   syncProjectBlockerInput,
@@ -205,6 +213,12 @@ const WINDOW_HANDLERS = {
   openProjectFromTaskDetail,
   openTasksFromProjectModal,
   openExportFromProjectModal,
+  openShareFromDetailModal,
+  closeShareModal,
+  copyShareUrl,
+  nativeShareItem,
+  sendSharePush,
+  openExportFromShareModal,
   openExportModal,
   closeExportModal,
   refreshExportModal,

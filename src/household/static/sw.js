@@ -81,19 +81,30 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const rawUrl = (event.notification.data && event.notification.data.url) || "/";
   let targetUrl = "/";
+  let targetPath = "/";
   try {
     const parsed = new URL(rawUrl, self.location.origin);
     if (parsed.origin === self.location.origin) {
       targetUrl = parsed.href;
+      targetPath = parsed.pathname + parsed.search + parsed.hash;
     }
   } catch (_) {
     targetUrl = "/";
+    targetPath = "/";
   }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ("focus" in client) {
-          client.navigate(targetUrl);
+          if (typeof client.postMessage === "function" && targetPath !== "/") {
+            try {
+              client.postMessage({ type: "hh-open-url", url: targetPath });
+            } catch (_) {
+              if ("navigate" in client) client.navigate(targetUrl);
+            }
+          } else if ("navigate" in client) {
+            client.navigate(targetUrl);
+          }
           return client.focus();
         }
       }
