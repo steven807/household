@@ -38,7 +38,8 @@ from household.auth import (
     verify_session_token,
 )
 from household.config import bootstrap_config_from_env, get_household_config, get_members, resolve_member
-from household.engine import ConflictError, HouseholdEngine
+from household.engine import ConflictError, HouseholdEngine, slugify
+from household.exporter import ExportOptions, render_project_md
 from household.gmail_client import GmailAuthError, ReadOnlyGmailClient, build_effective_query
 from household.skill import (
     build_http_skill_data,
@@ -1154,6 +1155,29 @@ def create_app(
             )
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/projects/{project_id}/export")
+    def api_export_project(
+        project_id: str,
+        include_completed: bool = Query(default=False),
+        clean: bool = Query(default=True),
+        download: bool = Query(default=False),
+    ) -> Response:
+        project = get_engine().get_project(project_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail=f"Project not found: {project_id}")
+        opts = ExportOptions(
+            include_completed=include_completed,
+            include_metadata=not clean,
+            include_ids=not clean,
+            include_frontmatter=not clean,
+        )
+        md = render_project_md(get_engine(), project, options=opts)
+        headers: dict[str, str] = {}
+        if download:
+            filename = f"{slugify(project['title'])}.md"
+            headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return PlainTextResponse(md, media_type="text/markdown; charset=utf-8", headers=headers)
 
     @app.post("/api/projects/{project_id}/move")
     def api_move_project(project_id: str, body: ProjectMove) -> dict[str, Any]:

@@ -53,6 +53,14 @@ import {
   togglePersonalOnly,
   togglePlaceShowAll,
 } from "./actions";
+import {
+  closeExportModal,
+  copyExportForGoogleDocs,
+  copyExportMarkdown,
+  downloadExportMarkdown,
+  openExportModal,
+  refreshExportModal,
+} from "./export-modal";
 import { boot, disableAlerts, handleAlertsClick, sendAgentMessage } from "./agent-live";
 import { initDelegatedActions } from "./delegated-actions";
 import {
@@ -77,6 +85,7 @@ import {
   openDetailModal,
   openProjectFromTaskDetail,
   openTasksFromProjectModal,
+  openExportFromProjectModal,
   removeProjectBlocker,
   submitAddProjectBlocker,
   syncProjectBlockerInput,
@@ -195,6 +204,13 @@ const WINDOW_HANDLERS = {
   openDetailModal,
   openProjectFromTaskDetail,
   openTasksFromProjectModal,
+  openExportFromProjectModal,
+  openExportModal,
+  closeExportModal,
+  refreshExportModal,
+  copyExportForGoogleDocs,
+  copyExportMarkdown,
+  downloadExportMarkdown,
   removeProjectBlocker,
   submitAddProjectBlocker,
   syncProjectBlockerInput,

@@ -25,7 +25,7 @@ from household.auth import (
 from household.backup import DEFAULT_KEEP, list_backups, restore_backup, run_backup
 from household.config import SHARED_SCOPE, get_members, get_project_root
 from household.engine import HouseholdEngine
-from household.exporter import export_all_markdown
+from household.exporter import ExportOptions, export_all_markdown, render_project_md
 from household.gmail_client import (
     ReadOnlyGmailClient,
     get_gmail_token_path,
@@ -402,8 +402,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # hh export
-    p_exp = sub.add_parser("export", help="Export projects and Next Actions to Markdown")
+    p_exp = sub.add_parser("export", help="Export projects/lists and Next Actions to Markdown")
     p_exp.add_argument("--dir", dest="output_dir", help="Output directory (default: ./exports)")
+    p_exp.add_argument("--project", help="Export a single project or list by ID or title to stdout")
+    p_exp.add_argument("--clean", action="store_true", help="Omit internal IDs and YAML frontmatter (for sharing)")
+    p_exp.add_argument("--no-completed", action="store_true", help="Omit completed items")
 
     # hh gmail ...
     p_gmail = sub.add_parser("gmail", help="Strictly read-only Gmail helpers")
@@ -1410,8 +1413,24 @@ def main(argv: list[str] | None = None) -> int:
             _print_output(res, as_json=args.json)
 
         elif args.command == "export":
-            res = export_all_markdown(engine, output_dir=args.output_dir)
-            _print_output(res, as_json=args.json)
+            opts = ExportOptions(
+                include_completed=not args.no_completed,
+                include_metadata=not args.clean,
+                include_ids=not args.clean,
+                include_frontmatter=not args.clean,
+            )
+            if args.project:
+                proj = engine.get_project(args.project)
+                if proj is None:
+                    raise KeyError(f"Project not found: {args.project}")
+                md = render_project_md(engine, proj, options=opts)
+                if args.json:
+                    _print_output({"project_id": proj["id"], "title": proj["title"], "markdown": md}, as_json=True)
+                else:
+                    print(md, end="")
+            else:
+                res = export_all_markdown(engine, output_dir=args.output_dir, options=opts)
+                _print_output(res, as_json=args.json)
 
         elif args.command == "gmail":
             if args.subcommand == "status":

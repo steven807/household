@@ -828,9 +828,68 @@ def test_blocker_target_status_and_delete_downstream(engine: HouseholdEngine) ->
     res = engine.delete_task(t_parent["id"], delete_downstream=True, actor="Alice")
     assert res["trashed"] is True
     assert res["downstream_deleted_ids"] == [t_child["id"]]
+
     assert engine.get_task(t_child["id"]) is None
     trash_ids = {t["id"] for t in engine.list_trash()["tasks"]}
     assert {t_parent["id"], t_child["id"]}.issubset(trash_ids)
+
+
+def test_render_project_md_clean_share_mode(engine: HouseholdEngine) -> None:
+    from household.exporter import ExportOptions, render_project_md
+
+    lst = engine.create_project("Camping Packing", scope="Shared", status="list")
+    t1 = engine.create_task("Tent", project_id=lst["id"], scope="Shared")
+    t2 = engine.create_task("Sleeping bag", project_id=lst["id"], scope="Shared")
+    engine.complete_task(t2["id"], actor="Alice")
+
+    clean_no_done = render_project_md(
+        engine,
+        lst,
+        options=ExportOptions(
+            include_completed=False,
+            include_metadata=False,
+            include_ids=False,
+            include_frontmatter=False,
+        ),
+    )
+    assert clean_no_done.startswith("# Camping Packing\n")
+    assert "---" not in clean_no_done
+    assert lst["id"] not in clean_no_done
+    assert t1["id"] not in clean_no_done
+    assert "- [ ] **Tent**" in clean_no_done
+    assert "Sleeping bag" not in clean_no_done
+    assert "Next Actions" not in clean_no_done
+
+    clean_with_done = render_project_md(
+        engine,
+        lst,
+        options=ExportOptions(
+            include_completed=True,
+            include_metadata=False,
+            include_ids=False,
+            include_frontmatter=False,
+        ),
+    )
+    assert "## Done" in clean_with_done
+    assert "- [x] **Sleeping bag**" in clean_with_done
+    assert t2["id"] not in clean_with_done
+
+    proj = engine.create_project("Deck Repair", scope="Shared", status="active")
+    pt = engine.create_task("Buy screws", project_id=proj["id"], scope="Shared")
+    proj_md = render_project_md(
+        engine,
+        proj,
+        options=ExportOptions(
+            include_completed=False,
+            include_metadata=False,
+            include_ids=False,
+            include_frontmatter=False,
+        ),
+    )
+    assert "## To Do" in proj_md
+    assert "## Waiting" in proj_md
+    assert pt["id"] not in proj_md
+    assert proj["id"] not in proj_md
 
 
 def test_list_project_keeps_items_out_of_next_actions_and_briefing(

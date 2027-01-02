@@ -84,3 +84,40 @@ export async function api<T = Record<string, unknown>>(
     clearTimeout(timer);
   }
 }
+
+export async function apiText(
+  path: string,
+  opts: RequestInit = {},
+  timeoutMs = 8000
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(path, {
+      signal: controller.signal,
+      ...opts,
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({ detail: res.statusText }))) as {
+        detail?: unknown;
+      };
+      const err = new Error(formatErrorDetail(errBody.detail) || `HTTP ${res.status}`) as ApiError;
+      err.status = res.status;
+      if (res.status === 401 && !path.startsWith("/api/auth/") && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw err;
+    }
+    return await res.text();
+  } catch (rawErr) {
+    const err = rawErr as Error;
+    if (err.name === "AbortError" || err instanceof TypeError) {
+      const netErr = new Error("Backend unreachable") as ApiError;
+      netErr.isNetworkError = true;
+      throw netErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}

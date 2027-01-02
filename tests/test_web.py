@@ -2237,3 +2237,42 @@ def test_all_warning_sources_and_visibility_filtering(tmp_path: Path) -> None:
     assert r_ok.status_code == 200
     assert not any(w["key"] == "agent_error" for w in client.get("/api/warnings").json()["warnings"])
     assert eng.get_task(ag_tracked["task"]["id"])["status"] == "done"  # type: ignore[index]
+
+
+def test_api_export_project_markdown(tmp_path: Path) -> None:
+    db_path = tmp_path / "export_web.db"
+    client = TestClient(create_app(db_path=db_path))
+
+    r_proj = client.post("/api/projects", json={"title": "Party Prep", "scope": "Shared", "status": "list"})
+    assert r_proj.status_code == 201
+    proj = r_proj.json()
+
+    r_t1 = client.post("/api/tasks", json={"title": "Balloons", "project_id": proj["id"], "scope": "Shared"})
+    assert r_t1.status_code == 201
+    t1 = r_t1.json()
+    r_t2 = client.post("/api/tasks", json={"title": "Cake", "project_id": proj["id"], "scope": "Shared"})
+    assert r_t2.status_code == 201
+    t2 = r_t2.json()
+    assert client.post(f"/api/tasks/{t2['id']}/complete", json={"actor": "Alice"}).status_code == 200
+
+    # Default: clean=true, include_completed=false
+    r_md = client.get(f"/api/projects/{proj['id']}/export")
+    assert r_md.status_code == 200
+    assert "text/markdown" in r_md.headers["content-type"]
+    text = r_md.text
+    assert text.startswith("# Party Prep\n")
+    assert "- [ ] **Balloons**" in text
+    assert "Cake" not in text
+    assert t1["id"] not in text
+    assert proj["id"] not in text
+
+    # Include completed + download header
+    r_dl = client.get(f"/api/projects/{proj['id']}/export?include_completed=true&download=true")
+    assert r_dl.status_code == 200
+    assert 'filename="party-prep.md"' in r_dl.headers.get("content-disposition", "")
+    assert "## Done" in r_dl.text
+    assert "- [x] **Cake**" in r_dl.text
+
+    # Unknown project returns 404
+    assert client.get("/api/projects/does-not-exist/export").status_code == 404
+

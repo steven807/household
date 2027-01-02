@@ -480,6 +480,13 @@
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <button id="dp-tasks-btn" type="button" class="proj-tasks-btn" style="display:none;padding:6px 11px;" onclick="openTasksFromProjectModal()">Tasks (0)</button>
+            <button id="dp-export-btn" type="button" class="icon-btn" style="display:none;" onclick="openExportFromProjectModal()" aria-label="Share or export" title="Share / export Markdown">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"></path>
+                <polyline points="16 6 12 2 8 6"></polyline>
+                <line x1="12" y1="2" x2="12" y2="15"></line>
+              </svg>
+            </button>
             <button type="button" class="icon-btn" onclick="closeDetailModal()" aria-label="Close">✕</button>
           </div>
         </div>
@@ -859,6 +866,30 @@
         <button id="confirm-cancel-btn" type="button" class="mini-btn" onclick="closeDeleteConfirm()">Cancel</button>
         <button id="confirm-secondary-btn" type="button" class="mini-btn" style="display:none;" onclick="confirmSecondary()">Discard &amp; Continue</button>
         <button id="confirm-primary-btn" type="button" class="danger-solid-btn" onclick="confirmDelete()">Yes, Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Share / Export Markdown Modal -->
+  <div id="export-modal" class="modal-backdrop" style="z-index:65;align-items:center;" role="dialog" aria-modal="true" aria-label="Share or export" onclick="if (event.target === this) closeExportModal()">
+    <div class="modal" style="max-width:480px;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px;">
+        <div style="min-width:0;">
+          <h2 id="export-title" style="margin:0;">Share List</h2>
+          <div id="export-subtitle" style="font-size:13px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+        </div>
+        <button type="button" class="icon-btn" onclick="closeExportModal()" aria-label="Close">✕</button>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;color:var(--text);cursor:pointer;">
+        <input id="export-include-completed" type="checkbox" style="width:16px;height:16px;accent-color:var(--accent);" onchange="refreshExportModal()" />
+        <span>Include completed items</span>
+      </label>
+      <div id="export-status" style="font-size:12px;color:var(--muted);margin-bottom:4px;"></div>
+      <textarea id="export-preview" rows="10" readonly style="width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.45;color:var(--text);resize:vertical;margin-bottom:12px;"></textarea>
+      <div class="modal-actions" style="flex-wrap:wrap;justify-content:flex-end;gap:8px;">
+        <button type="button" class="mini-btn" onclick="downloadExportMarkdown()">Download .md</button>
+        <button type="button" class="mini-btn" onclick="copyExportMarkdown()">Copy Markdown</button>
+        <button type="button" class="primary-btn" onclick="copyExportForGoogleDocs()">Copy for Google Docs</button>
       </div>
     </div>
   </div>

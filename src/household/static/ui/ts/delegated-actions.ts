@@ -18,8 +18,8 @@ import {
   setManualPresence,
   trackWarningAsTask,
 } from "./actions";
-import {
-  openCleanupEmptyProjectsConfirm,
+import { openExportModal } from "./export-modal";
+import { openCleanupEmptyProjectsConfirm,
   openClearBlockerConfirm,
   openDetailModal,
   removeProjectBlocker,
@@ -93,6 +93,9 @@ function handleActionClick(el: HTMLElement, e: MouseEvent): void {
       return;
     case "open-project-tasks":
       openProjectTasks(el.dataset.id || "");
+      return;
+    case "open-export":
+      openExportModal(el.dataset.id || "");
       return;
     case "open-downstream":
       openDownstreamFromCard(el.dataset.id || "");

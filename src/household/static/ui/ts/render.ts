@@ -1130,7 +1130,11 @@ function syncSubViewHeader(activeProj: Project | null): void {
   if (activeProj) {
     const isList = activeProj.status === "list";
     titleHtml = `${escapeHtml(activeProj.title)}${idTag(activeProj.id)}${sharedTitleIcon(activeProj.scope)}`;
-    rightHtml = `<button class="icon-btn subview-edit-btn" type="button" data-action="open-detail" data-kind="project" data-id="${escapeHtml(activeProj.id)}" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`;
+    rightHtml =
+      `<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">` +
+      `<button class="icon-btn subview-edit-btn" type="button" data-action="open-export" data-id="${escapeHtml(activeProj.id)}" aria-label="Share ${isList ? "list" : "project"}" title="Share / export Markdown"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg></button>` +
+      `<button class="icon-btn subview-edit-btn" type="button" data-action="open-detail" data-kind="project" data-id="${escapeHtml(activeProj.id)}" aria-label="Edit ${isList ? "list" : "project"}" title="Edit ${isList ? "list" : "project"}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg></button>` +
+      `</div>`;
   } else if (app.filterState.upcoming) {
     titleHtml = "Upcoming";
   } else if (app.filterState.blockedOnly) {

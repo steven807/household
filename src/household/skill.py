@@ -100,8 +100,8 @@ def build_skill_data() -> dict[str, Any]:
             "usage": "hh activity [--limit N] [--actor NAME] [--type task|project|dependency|system|notification] [--automations]",
         },
         "export": {
-            "summary": "Export projects and Next Actions to Markdown files",
-            "usage": "hh export [--dir PATH]",
+            "summary": "Export projects/lists and Next Actions to Markdown files or a single project/list to stdout",
+            "usage": "hh export [--dir PATH] [--project ID_OR_TITLE] [--clean] [--no-completed]",
         },
         "gmail": {
             "summary": "Strictly read-only per-member Gmail helpers (gmail.readonly only)",

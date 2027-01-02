@@ -17,11 +17,19 @@ class ExportOptions:
     scopes_order: tuple[str, ...] | None = None
     include_completed: bool = True
     include_metadata: bool = True
+    include_ids: bool = True
+    include_frontmatter: bool = True
 
 
-def _format_task_line(task: TaskDict, *, include_project: bool = True) -> str:
+def _format_task_line(
+    task: TaskDict,
+    *,
+    include_project: bool = True,
+    include_ids: bool = True,
+) -> str:
     checkbox = "[x]" if task["status"] == "done" else "[ ]"
-    parts: list[str] = [f"- {checkbox} **{task['title']}** (`{task['id']}`)"]
+    id_suffix = f" (`{task['id']}`)" if include_ids else ""
+    parts: list[str] = [f"- {checkbox} **{task['title']}**{id_suffix}"]
     badges: list[str] = []
     if include_project and task.get("project_title"):
         badges.append(f"project: {task['project_title']}")
@@ -107,7 +115,7 @@ def render_next_actions_md(
         lines.append(f"## {scope}")
         lines.append("")
         for t in tasks:
-            lines.append(_format_task_line(t, include_project=True))
+            lines.append(_format_task_line(t, include_project=True, include_ids=opts.include_ids))
             _append_task_details(lines, t)
         lines.append("")
 
@@ -129,79 +137,125 @@ def render_project_md(
     blocked = [t for t in tasks if t["status"] in ("todo", "in_progress") and not t["is_actionable"]]
     completed = [t for t in tasks if t["status"] == "done"]
 
-    lines: list[str] = [
-        "---",
-        f"id: {project['id']}",
-        f"scope: {project['scope']}",
-        f"status: {project['status']}",
-        f"priority: {project['priority']}",
-    ]
-    if project.get("due_at"):
-        lines.append(f"due_at: {project['due_at']}")
-    if project.get("defer_until"):
-        lines.append(f"defer_until: {project['defer_until']}")
-    proj_rec = project.get("recurrence")
-    if proj_rec:
-        lines.append(f"repeat: {proj_rec['frequency']}/{proj_rec['interval']} ({proj_rec['mode']})")
-    if project.get("tags"):
-        lines.append(f"tags: {', '.join(project['tags'])}")
+    lines: list[str] = []
+    if opts.include_frontmatter:
+        lines.extend([
+            "---",
+            f"id: {project['id']}",
+            f"scope: {project['scope']}",
+            f"status: {project['status']}",
+            f"priority: {project['priority']}",
+        ])
+        if project.get("due_at"):
+            lines.append(f"due_at: {project['due_at']}")
+        if project.get("defer_until"):
+            lines.append(f"defer_until: {project['defer_until']}")
+        proj_rec = project.get("recurrence")
+        if proj_rec:
+            lines.append(f"repeat: {proj_rec['frequency']}/{proj_rec['interval']} ({proj_rec['mode']})")
+        if project.get("tags"):
+            lines.append(f"tags: {', '.join(project['tags'])}")
+        lines.extend([
+            f"updated_at: {project['updated_at']}",
+            "---",
+            "",
+        ])
+
     lines.extend([
-        f"updated_at: {project['updated_at']}",
-        "---",
-        "",
         f"# {project['title']}",
         "",
     ])
     if project.get("description"):
         lines.extend([project["description"], ""])
 
-    if opts.include_metadata and project.get("metadata"):
+    if project.get("metadata"):
         notes = project["metadata"].get("notes")
-        if notes:
-            lines.append("## Notes")
-            lines.append("")
+        if notes and (opts.include_metadata or not opts.include_frontmatter):
+            if opts.include_metadata:
+                lines.append("## Notes")
+                lines.append("")
             lines.append(str(notes))
             lines.append("")
-        other_meta = {
-            k: v
-            for k, v in project["metadata"].items()
-            if k not in ("notes", "due_at", "defer_until", "recurrence", "tags", "last_roll")
-        }
-        if other_meta:
-            lines.append("## Metadata")
+        if opts.include_metadata:
+            other_meta = {
+                k: v
+                for k, v in project["metadata"].items()
+                if k not in ("notes", "due_at", "defer_until", "recurrence", "tags", "last_roll")
+            }
+            if other_meta:
+                lines.append("## Metadata")
+                lines.append("")
+                for k, v in sorted(other_meta.items()):
+                    lines.append(f"- **{k}:** {v}")
+                lines.append("")
+
+    is_share_mode = not opts.include_frontmatter
+    is_list = project.get("status") == "list"
+    scope_suffix = (lambda t: f" _[{t['scope']}]_") if opts.include_ids else (lambda _t: "")
+
+    if is_share_mode and is_list:
+        open_items = [*actionable, *blocked]
+        if open_items:
+            for t in open_items:
+                lines.append(
+                    f"{_format_task_line(t, include_project=False, include_ids=opts.include_ids)}{scope_suffix(t)}"
+                )
+                _append_task_details(lines, t)
             lines.append("")
-            for k, v in sorted(other_meta.items()):
-                lines.append(f"- **{k}:** {v}")
+        elif not (opts.include_completed and completed):
+            lines.append("_No items yet_")
             lines.append("")
 
-    lines.append(f"## Next Actions ({len(actionable)})")
+        if opts.include_completed and completed:
+            lines.append("## Done")
+            lines.append("")
+            for t in completed:
+                lines.append(
+                    f"{_format_task_line(t, include_project=False, include_ids=opts.include_ids)}{scope_suffix(t)}"
+                )
+                _append_task_details(lines, t)
+            lines.append("")
+
+        return "\n".join(lines)
+
+    next_heading = "## To Do" if is_share_mode else f"## Next Actions ({len(actionable)})"
+    blocked_heading = "## Waiting" if is_share_mode else f"## Blocked / Waiting ({len(blocked)})"
+    done_heading = "## Completed" if is_share_mode else f"## Completed ({len(completed)})"
+
+    lines.append(next_heading)
     lines.append("")
     if actionable:
         for t in actionable:
-            lines.append(f"{_format_task_line(t, include_project=False)} _[{t['scope']}]_")
+            lines.append(
+                f"{_format_task_line(t, include_project=False, include_ids=opts.include_ids)}{scope_suffix(t)}"
+            )
             _append_task_details(lines, t)
     else:
         lines.append("_None_")
     lines.append("")
 
-    lines.append(f"## Blocked / Waiting ({len(blocked)})")
+    lines.append(blocked_heading)
     lines.append("")
     if blocked:
         for t in blocked:
-            lines.append(f"{_format_task_line(t, include_project=False)} _[{t['scope']}]_")
+            lines.append(
+                f"{_format_task_line(t, include_project=False, include_ids=opts.include_ids)}{scope_suffix(t)}"
+            )
             _append_task_details(lines, t)
             for b in t["blockers"]:
-                bid = f" (`{b['id']}`)" if b.get("id") else ""
+                bid = f" (`{b['id']}`)" if (opts.include_ids and b.get("id")) else ""
                 lines.append(f"  - Blocked by [{b['dep_type']}]{bid}: {b['description']}")
     else:
         lines.append("_None_")
     lines.append("")
 
     if opts.include_completed and completed:
-        lines.append(f"## Completed ({len(completed)})")
+        lines.append(done_heading)
         lines.append("")
         for t in completed:
-            lines.append(f"{_format_task_line(t, include_project=False)} _[{t['scope']}]_")
+            lines.append(
+                f"{_format_task_line(t, include_project=False, include_ids=opts.include_ids)}{scope_suffix(t)}"
+            )
             _append_task_details(lines, t)
         lines.append("")
 

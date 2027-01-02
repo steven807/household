@@ -496,3 +496,25 @@ def test_cli_tag_list_rename_and_delete(tmp_path: Path, capsys: object) -> None:
     assert main(["--db", db, "--json", "tag", "delete", "finance"]) == 0
     dele = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
     assert dele["updated_tasks"] == 2
+
+
+def test_cli_export_single_project_clean(tmp_path: Path, capsys: object) -> None:
+    db = str(tmp_path / "cli_export.db")
+    assert main(["--db", db, "--json", "project", "add", "Grocery List", "--status", "list"]) == 0
+    proj = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+
+    assert main(["--db", db, "--json", "task", "add", "Apples", "--project", proj["id"]]) == 0
+    t1 = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert main(["--db", db, "--json", "task", "add", "Milk", "--project", proj["id"]]) == 0
+    t2 = json.loads(capsys.readouterr().out)  # type: ignore[attr-defined]
+    assert main(["--db", db, "--json", "task", "done", t2["id"]]) == 0
+    _ = capsys.readouterr()  # type: ignore[attr-defined]
+
+    assert main(["--db", db, "export", "--project", proj["id"], "--clean", "--no-completed"]) == 0
+    out = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert out.startswith("# Grocery List\n")
+    assert "- [ ] **Apples**" in out
+    assert "Milk" not in out
+    assert t1["id"] not in out
+    assert proj["id"] not in out
+
